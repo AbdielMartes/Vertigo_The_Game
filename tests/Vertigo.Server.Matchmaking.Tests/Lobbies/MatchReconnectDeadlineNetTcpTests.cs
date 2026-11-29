@@ -20,8 +20,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
     {
         MatchClock clock = new();
         await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
-        using DuplexChannelFactory<ILobbyService> channels = new(
-            new InstanceContext(new LobbyCallback()), server.Binding, server.Address);
+        using DuplexChannelFactory<ILobbyService> channels = server.CreateDuplexFactory<ILobbyService>(new LobbyCallback());
         Player[] players = Enumerable.Range(0, 3)
             .Select(_ => new Player(server.Guests.Create(), channels.CreateChannel())).ToArray();
 

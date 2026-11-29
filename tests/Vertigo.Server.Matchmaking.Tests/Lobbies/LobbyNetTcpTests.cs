@@ -86,8 +86,7 @@ public sealed class LobbyNetTcpTests
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         string token = server.Guests.Create().Token;
-        using DuplexChannelFactory<IInvalidCapacityLobby> factory = new(
-            new InstanceContext(new LobbyCallbacks()), server.Binding, server.Address);
+        using DuplexChannelFactory<IInvalidCapacityLobby> factory = server.CreateDuplexFactory<IInvalidCapacityLobby>(new LobbyCallbacks());
         IInvalidCapacityLobby channel = factory.CreateChannel();
 
         FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(

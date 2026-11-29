@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="Email.Footer" xml:space="preserve">
+    <value>Equipo de Vértigo</value>
+  </data>
+  <data name="Verification.CodeLabel" xml:space="preserve">
+    <value>Código de verificación</value>
+  </data>
+  <data name="Verification.Warning" xml:space="preserve">
+    <value>No compartas este código con nadie. Si no solicitaste esta acción, puedes ignorar este mensaje.</value>
+  </data>
+  <data name="RegistrationVerification.Subject" xml:space="preserve">
+    <value>Verifica tu correo para registrarte</value>
+  </data>
+  <data name="RegistrationVerification.Description" xml:space="preserve">
+    <value>Usa este código para confirmar tu correo y completar tu registro en Vértigo.</value>
+  </data>
+  <data name="SignInVerification.Subject" xml:space="preserve">
+    <value>Verifica tu inicio de sesión</value>
+  </data>
+  <data name="SignInVerification.Description" xml:space="preserve">
+    <value>Usa este código para verificar tu solicitud de inicio de sesión en Vértigo.</value>
+  </data>
+  <data name="PasswordChange.Subject" xml:space="preserve">
+    <value>Autoriza el cambio de contraseña</value>
+  </data>
+  <data name="PasswordChange.Description" xml:space="preserve">
+    <value>Usa este código para autorizar el cambio de contraseña de tu cuenta de Vértigo.</value>
+  </data>
+  <data name="PasswordRecovery.Subject" xml:space="preserve">
+    <value>Recupera el acceso a tu cuenta</value>
+  </data>
+  <data name="PasswordRecovery.Description" xml:space="preserve">
+    <value>Usa este código para restablecer la contraseña de tu cuenta de Vértigo.</value>
+  </data>
+  <data name="PreviousEmailAuthorization.Subject" xml:space="preserve">
+    <value>Autoriza el cambio desde tu correo actual</value>
+  </data>
+  <data name="PreviousEmailAuthorization.Description" xml:space="preserve">
+    <value>Usa este código enviado a tu correo actual para autorizar el cambio de dirección en Vértigo.</value>
+  </data>
+  <data name="NewEmailVerification.Subject" xml:space="preserve">
+    <value>Verifica tu nueva dirección de correo</value>
+  </data>
+  <data name="NewEmailVerification.Description" xml:space="preserve">
+    <value>Usa este código para confirmar que tienes acceso a la nueva dirección de tu cuenta de Vértigo.</value>
+  </data>
+  <data name="PasswordChanged.Subject" xml:space="preserve">
+    <value>Se modificó tu contraseña</value>
+  </data>
+  <data name="PasswordChanged.Description" xml:space="preserve">
+    <value>La contraseña de tu cuenta de Vértigo se modificó. Si no reconoces este cambio, contacta al equipo de soporte.</value>
+  </data>
+  <data name="EmailChanged.Subject" xml:space="preserve">
+    <value>Se modificó tu dirección de correo</value>
+  </data>
+  <data name="EmailChanged.Description" xml:space="preserve">
+    <value>Se cambió el correo asociado a tu cuenta de Vértigo. Si no reconoces este cambio, contacta al equipo de soporte.</value>
+  </data>
+</root>

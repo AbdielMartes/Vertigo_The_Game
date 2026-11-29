@@ -59,9 +59,9 @@ try
     {
         hostLobby.StartMatch(firstCode, hostToken);
     }
-    catch (FaultException<ServiceFault> fault)
+    catch (FaultException<ServiceFault> ex)
     {
-        notReadyDenied = fault.Detail.ErrorCode == ServiceErrorCodes.LobbyNotReady;
+        notReadyDenied = ex.Detail.ErrorCode == ServiceErrorCodes.LobbyNotReady;
     }
     Require(notReadyDenied, "Host could start without all players being ready");
     Console.WriteLine("PASS: NOT-READY REJECTED");
@@ -79,9 +79,9 @@ try
     {
         guestLobby.StartMatch(firstCode, guestToken);
     }
-    catch (FaultException<ServiceFault> fault)
+    catch (FaultException<ServiceFault> ex)
     {
-        guestDenied = fault.Detail.ErrorCode == ServiceErrorCodes.LobbyNotHost;
+        guestDenied = ex.Detail.ErrorCode == ServiceErrorCodes.LobbyNotHost;
     }
     Require(guestDenied, "Non-host unexpectedly started match");
     Console.WriteLine("PASS: NON-HOST REJECTED");
@@ -110,9 +110,8 @@ try
             !string.IsNullOrWhiteSpace(player.Username) && player.FloorsBuilt == 0), "Invalid public participants");
         Require(board.RoundNumber == 1 && board.Players.Any(player => player.PlayerId == board.CurrentTurnPlayerId),
             "Initial round or turn did not match the server rules");
-        Require(board.Piles.Select(pile => pile.Position).SequenceEqual(new[] { 1, 2, 3, 4 })
-            && board.Piles.All(pile => pile.CardCount == 1 && pile.TopCardNumber is not null),
-            "Initial towers did not contain one foundation each");
+        Require(board.Piles is [{ Position: 1, CardCount: 1, TopCardNumber: not null }],
+            "The initial board must contain one tower with a foundation");
     }
     Require(hostBoard.CurrentTurnPlayerId == guestBoard.CurrentTurnPlayerId, "Clients disagree on the opening turn");
     Console.WriteLine("PASS: BOTH CLIENTS READ PUBLIC BOARD");
@@ -122,9 +121,9 @@ try
     {
         hostLobby.StartMatch(firstCode, hostToken);
     }
-    catch (FaultException<ServiceFault> fault)
+    catch (FaultException<ServiceFault> ex)
     {
-        repeatStartDenied = fault.Detail.ErrorCode == ServiceErrorCodes.LobbyAlreadyInGame;
+        repeatStartDenied = ex.Detail.ErrorCode == ServiceErrorCodes.LobbyAlreadyInGame;
     }
     Require(repeatStartDenied, "Second StartMatch was not rejected as AlreadyInGame");
     LobbyPreparation afterRejectedStart = hostLobby.GetPreparation(firstCode, hostToken);
@@ -136,9 +135,9 @@ try
     {
         guestLobby.SetReady(firstCode, false, guestToken);
     }
-    catch (FaultException<ServiceFault> fault)
+    catch (FaultException<ServiceFault> ex)
     {
-        readyAfterStartDenied = fault.Detail.ErrorCode == ServiceErrorCodes.LobbyAlreadyInGame;
+        readyAfterStartDenied = ex.Detail.ErrorCode == ServiceErrorCodes.LobbyAlreadyInGame;
     }
     Require(readyAfterStartDenied, "SetReady succeeded after match start");
     Console.WriteLine("PASS: READY AFTER START REJECTED");
@@ -169,9 +168,9 @@ try
     Require(guestLobby.LeaveLobby(secondCode, guestToken), "New host could not leave");
     Console.WriteLine("PASS: Lobby preparation smoke");
 }
-catch (Exception exception)
+catch (Exception ex)
 {
-    Console.Error.WriteLine($"FAIL: {exception.GetType().Name}: {exception.Message}");
+    Console.Error.WriteLine($"FAIL: {ex.GetType().Name}: {ex.Message}");
     exitCode = 1;
 }
 finally

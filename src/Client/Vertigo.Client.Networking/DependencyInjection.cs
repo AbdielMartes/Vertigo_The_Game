@@ -1,12 +1,13 @@
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Proxies;
 using Vertigo.Client.Networking.Sessions.Interfaces;
-using Vertigo.Client.Networking.Sessions;
 using Vertigo.Client.Networking.Sessions.Services;
+using Vertigo.Client.Networking.Sessions;
+using Vertigo.Client.Networking.Transport;
 
 namespace Vertigo.Client.Networking;
 
@@ -15,6 +16,7 @@ public static class DependencyInjection
     public static IServiceCollection AddVertigoClientNetworking(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IClientNetTcpTransport>(_ => ClientNetTcpTransport.FromEnvironment());
         services.AddSingleton<PlayerSession>();
         services.AddSingleton<INavigator, Navigator>();
         services.AddSingleton<IServiceCaller, ServiceCaller>();

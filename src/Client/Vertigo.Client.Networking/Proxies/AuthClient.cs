@@ -18,7 +18,7 @@ public sealed class AuthClient : IAuthClient
     public ClientResult<UserSession> Login(LoginCredentials request)
     {
         return _serviceCaller.Call<IAuthService, LoginCredentials, UserSession>(
-            ServiceEndpoints.AuthServiceAddress,
+            ServiceEndpoints.AuthServicePath,
             LoginOperation,
             request);
     }
@@ -26,7 +26,7 @@ public sealed class AuthClient : IAuthClient
     public ClientResult<UserSession> ResumeSession(string sessionToken)
     {
         return _serviceCaller.Call<IAuthService, string, UserSession>(
-            ServiceEndpoints.AuthServiceAddress,
+            ServiceEndpoints.AuthServicePath,
             ResumeSessionOperation,
             sessionToken);
     }
@@ -34,7 +34,7 @@ public sealed class AuthClient : IAuthClient
     public ClientResult<UserSession> CreateGuestSession()
     {
         return _serviceCaller.Call<IAuthService, object?, UserSession>(
-            ServiceEndpoints.AuthServiceAddress,
+            ServiceEndpoints.AuthServicePath,
             CreateGuestSessionOperation,
             null);
     }
@@ -47,7 +47,7 @@ public sealed class AuthClient : IAuthClient
         };
 
         return _serviceCaller.Call<IAuthService, SessionLogout, bool>(
-            ServiceEndpoints.AuthServiceAddress,
+            ServiceEndpoints.AuthServicePath,
             LogoutOperation,
             request);
     }

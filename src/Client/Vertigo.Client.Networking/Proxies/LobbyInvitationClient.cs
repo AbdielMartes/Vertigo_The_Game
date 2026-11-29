@@ -18,7 +18,7 @@ public sealed class LobbyInvitationClient : ILobbyInvitationClient
     public ClientResult<List<FriendEntry>> GetInvitableFriends(string lobbyCode, string sessionToken)
     {
         return _serviceCaller.Call<ILobbyInvitationService, (string, string), List<FriendEntry>>(
-            ServiceEndpoints.LobbyInvitationServiceAddress,
+            ServiceEndpoints.LobbyInvitationServicePath,
             (channel, args) => channel.GetInvitableFriends(args.Item1, args.Item2),
             (lobbyCode, sessionToken));
     }
@@ -26,7 +26,7 @@ public sealed class LobbyInvitationClient : ILobbyInvitationClient
     public ClientResult<List<Guid>> SendLobbyInvitations(string lobbyCode, List<Guid> targetIds, string sessionToken)
     {
         return _serviceCaller.Call<ILobbyInvitationService, (string, List<Guid>, string), List<Guid>>(
-            ServiceEndpoints.LobbyInvitationServiceAddress,
+            ServiceEndpoints.LobbyInvitationServicePath,
             (channel, args) => channel.SendLobbyInvitations(args.Item1, args.Item2, args.Item3),
             (lobbyCode, targetIds, sessionToken));
     }
@@ -34,7 +34,7 @@ public sealed class LobbyInvitationClient : ILobbyInvitationClient
     public ClientResult<List<LobbyInvitationEntry>> GetPendingLobbyInvitations(string sessionToken)
     {
         return _serviceCaller.Call<ILobbyInvitationService, string, List<LobbyInvitationEntry>>(
-            ServiceEndpoints.LobbyInvitationServiceAddress,
+            ServiceEndpoints.LobbyInvitationServicePath,
             (channel, token) => channel.GetPendingLobbyInvitations(token),
             sessionToken);
     }
@@ -42,7 +42,7 @@ public sealed class LobbyInvitationClient : ILobbyInvitationClient
     public ClientResult<bool> DeclineLobbyInvitation(string lobbyCode, string sessionToken)
     {
         return _serviceCaller.Call<ILobbyInvitationService, (string, string), bool>(
-            ServiceEndpoints.LobbyInvitationServiceAddress,
+            ServiceEndpoints.LobbyInvitationServicePath,
             (channel, args) => channel.DeclineLobbyInvitation(args.Item1, args.Item2),
             (lobbyCode, sessionToken));
     }

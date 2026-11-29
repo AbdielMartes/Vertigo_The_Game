@@ -1,20 +1,21 @@
-using Vertigo.Server.CrossCutting.Recovery;
-using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using CoreWCF.Configuration;
-using CoreWCF;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Serilog;
-using Vertigo.Contracts.Endpoints;
-using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Internal;
+using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.CrossCutting.Security.Implementations;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.DataAccess;
 using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.Game.Matches.DependencyInjection;
+using Vertigo.Server.Host.Email.Configuration;
+using Vertigo.Server.Host.Email.Diagnostics;
 using Vertigo.Server.Host.Logging;
 using Vertigo.Server.Host.Matches;
 using Vertigo.Server.Host.Transport;
@@ -30,20 +31,185 @@ using Vertigo.Server.PlayerManagement.Friendships.Services;
 using Vertigo.Server.PlayerManagement.Registration.Services;
 using Vertigo.Server.PlayerManagement.Statistics;
 
-WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
-builder.Logging.ClearProviders();
-Serilog.Core.Logger logger = ServerLoggingConfiguration.CreateLogger(builder.Configuration, builder.Environment);
-builder.Services.AddSerilog(logger, dispose: false);
-
-try
+if (args.FirstOrDefault() == EmailProbe.Command)
 {
-    builder.WebHost.UseNetTcp(IPAddress.Loopback, ServiceEndpoints.TcpPort);
-    builder.Services.AddServiceModelServices();
-    builder.Services.AddVertigoDataAccess(builder.Configuration);
+    Environment.ExitCode = EmailProbe.Run(args);
+}
+else
+{
+    await RunHostAsync(args);
+}
 
-    builder.Services.AddSingleton<RecoveryDirectory>(_ => new RecoveryDirectory(
-        builder.Configuration["MatchRecovery:Directory"] ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vertigo", "Server", "Recovery")));
+static async Task RunHostAsync(string[] args)
+{
+    const int StartupFailure = 1;
+    const string UpgradeOnlyKey = "DatabaseSchema:UpgradeOnly";
+    Serilog.Core.Logger? logger = null;
+    string startupStage = "loading host configuration";
+    try
+    {
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
+        builder.Logging.ClearProviders();
+        logger = ServerLoggingConfiguration.CreateLogger(builder.Configuration, builder.Environment);
+        builder.Services.AddSerilog(logger, dispose: false);
+
+        bool upgradeOnly = builder.Configuration.GetValue<bool>(UpgradeOnlyKey);
+        startupStage = "validating NetTCP configuration";
+        using X509Certificate2? certificate = LoadNetworkCertificate(builder.Configuration, logger, upgradeOnly);
+        bool networkReady = upgradeOnly || (certificate is not null && TryConfigureListener(builder, logger));
+        if (networkReady && TryRegisterPersistence(builder, logger))
+        {
+            startupStage = "initializing server dependencies";
+            await using WebApplication app = BuildApplication(builder);
+            if (upgradeOnly)
+            {
+                startupStage = "upgrading the database schema";
+                UpgradeDatabaseSchema(app.Services);
+            }
+            else
+            {
+                startupStage = "registering CoreWCF endpoints";
+                ILogger<ServiceDispatchErrors> dispatchLogger = app.Services
+                    .GetRequiredService<ILogger<ServiceDispatchErrors>>();
+                ((IApplicationBuilder)app).UseServiceModel(
+                    services => ServerNetTcpTransport.ConfigureServices(services, dispatchLogger, certificate!));
+                startupStage = "running the NetTCP host";
+                await app.StartAsync();
+                await app.WaitForShutdownAsync();
+            }
+        }
+        else
+        {
+            Environment.ExitCode = StartupFailure;
+        }
+    }
+    catch (Exception ex) when (ex is AddressInUseException or IOException { InnerException: AddressInUseException })
+    {
+        ReportFailure(logger, "The NetTCP port is already in use. Check Network:Port.");
+        Environment.ExitCode = StartupFailure;
+    }
+    catch (Exception ex)
+    {
+        ReportFailure(logger, $"Server failed while {startupStage} ({ex.GetType().Name}).");
+        Environment.ExitCode = StartupFailure;
+    }
+    finally
+    {
+        try
+        {
+            logger?.Dispose();
+        }
+        catch (Exception)
+        {
+            Console.Error.WriteLine("Logging shutdown failed; some events may be missing.");
+        }
+    }
+}
+
+static WebApplication BuildApplication(WebApplicationBuilder builder)
+{
+    builder.Services.AddEmailServices(builder.Configuration, builder.Environment);
+    RegisterServices(builder);
+    builder.Host.UseDefaultServiceProvider(options =>
+    {
+        options.ValidateOnBuild = true;
+        options.ValidateScopes = true;
+    });
+    return builder.Build();
+}
+
+static void UpgradeDatabaseSchema(IServiceProvider services)
+{
+    using IServiceScope scope = services.CreateScope();
+    VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+    database.UpgradeExistingSchema();
+    Console.WriteLine("Vértigo database schema is up to date.");
+}
+
+static bool TryRegisterPersistence(WebApplicationBuilder builder, Serilog.ILogger logger)
+{
+    bool registered = false;
+    try
+    {
+        builder.Services.AddVertigoDataAccess(builder.Configuration);
+        registered = true;
+    }
+    catch (InvalidOperationException ex)
+    {
+        ReportFailure(logger, ex.Message);
+    }
+
+    return registered;
+}
+
+static X509Certificate2? LoadNetworkCertificate(IConfiguration configuration, Serilog.ILogger logger, bool upgradeOnly)
+{
+    X509Certificate2? certificate = null;
+    if (!upgradeOnly)
+    {
+        try
+        {
+            certificate = ServerCertificateLoader.Load(configuration);
+            ReportUpcomingExpiration(logger, certificate);
+        }
+        catch (InvalidOperationException ex)
+        {
+            ReportFailure(logger, ex.Message);
+        }
+    }
+
+    return certificate;
+}
+
+static void ReportUpcomingExpiration(Serilog.ILogger logger, X509Certificate2 certificate)
+{
+    const int CertificateWarningDays = 30;
+    DateTime expiresUtc = certificate.NotAfter.ToUniversalTime();
+    DateTime warningThreshold = DateTime.UtcNow.AddDays(CertificateWarningDays);
+    if (expiresUtc <= warningThreshold)
+    {
+        EventId eventId = new(2502, "ServerCertificateExpiring");
+        logger.Warning("{@EventId} NetTCP certificate expires at {CertificateExpiresUtc}.", eventId, expiresUtc);
+    }
+}
+
+static bool TryConfigureListener(WebApplicationBuilder builder, Serilog.ILogger logger)
+{
+    bool configured = false;
+    try
+    {
+        ServerNetworkSettings network = ServerNetworkSettings.Read(builder.Configuration);
+        ServerNetTcpTransport.ConfigureListener(builder.WebHost, network);
+        builder.Services.AddServiceModelServices();
+        configured = true;
+    }
+    catch (InvalidOperationException ex)
+    {
+        ReportFailure(logger, ex.Message);
+    }
+
+    return configured;
+}
+
+static void ReportFailure(Serilog.ILogger? logger, string message)
+{
+    if (logger is null)
+    {
+        Console.Error.WriteLine(message);
+    }
+    else
+    {
+        EventId eventId = new(2501, "ServerStartupFailed");
+        logger.Fatal("{@EventId} {StartupFailure}", eventId, message);
+    }
+}
+
+static void RegisterServices(WebApplicationBuilder builder)
+{
+    string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    string recoveryPath = builder.Configuration["MatchRecovery:Directory"]
+        ?? Path.Combine(localData, "Vertigo", "Server", "Recovery");
+    builder.Services.AddSingleton<RecoveryDirectory>(_ => new RecoveryDirectory(recoveryPath));
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<IPasswordHasher, PasswordHasher>();
     builder.Services.AddSingleton<ITokenGenerator, TokenGenerator>();
@@ -82,70 +248,4 @@ try
     builder.Services.AddSingleton(new ChatLanguageFilter(blockedChatTerms));
     builder.Services.AddScoped<ChatServiceDependencies>();
     builder.Services.AddTransient<ChatService>();
-
-    await using WebApplication app = builder.Build();
-    if (builder.Configuration.GetValue<bool>("DatabaseSchema:UpgradeOnly"))
-    {
-        using IServiceScope scope = app.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>().UpgradeExistingSchema();
-        Console.WriteLine("Vértigo database schema is up to date.");
-    }
-    else
-    {
-        ILogger<ServiceDispatchErrors> dispatchLogger = app.Services.GetRequiredService<ILogger<ServiceDispatchErrors>>();
-        ((IApplicationBuilder)app).UseServiceModel(services => ConfigureServices(services, dispatchLogger));
-        app.Run();
-    }
-}
-finally
-{
-    try
-    {
-        logger.Dispose();
-    }
-    // At the Host shutdown boundary, sink disposal must not mask a startup or runtime failure.
-    catch (Exception)
-    {
-        Console.Error.WriteLine("Logging shutdown failed; some events may be missing.");
-    }
-}
-
-static void ConfigureServices(IServiceBuilder services, ILogger<ServiceDispatchErrors> dispatchLogger)
-{
-    NetTcpBinding binding = new NetTcpBinding(SecurityMode.None);
-    services.AddService<AccountService>()
-        .AddServiceEndpoint<AccountService, IAccountService>(binding, ServiceEndpoints.AccountServiceAddress);
-    services.AddService<AuthenticationService>()
-        .AddServiceEndpoint<AuthenticationService, IAuthService>(binding, ServiceEndpoints.AuthServiceAddress);
-    services.AddService<StatisticsService>()
-        .AddServiceEndpoint<StatisticsService, IStatisticsService>(binding, ServiceEndpoints.StatisticsServiceAddress);
-    services.AddService<BlockedPlayerService>()
-        .AddServiceEndpoint<BlockedPlayerService, IBlockedPlayerService>(
-            binding, ServiceEndpoints.BlockedPlayerServiceAddress);
-    services.AddService<FriendshipService>()
-        .AddServiceEndpoint<FriendshipService, IFriendshipService>(binding, ServiceEndpoints.FriendshipServiceAddress);
-    services.AddService<FriendshipNotificationService>()
-        .AddServiceEndpoint<FriendshipNotificationService, IFriendshipNotificationService>(
-            binding, ServiceEndpoints.FriendshipNotificationServiceAddress);
-    services.AddService<ChatService>()
-        .AddServiceEndpoint<ChatService, IChatService>(binding, ServiceEndpoints.ChatServiceAddress);
-    services.AddService<LobbyService>()
-        .AddServiceEndpoint<LobbyService, ILobbyService>(binding, ServiceEndpoints.LobbyServiceAddress);
-    services.AddService<LobbyInvitationService>()
-        .AddServiceEndpoint<LobbyInvitationService, ILobbyInvitationService>(
-            binding, ServiceEndpoints.LobbyInvitationServiceAddress);
-    AddDispatchErrors<AccountService>(services, dispatchLogger);
-    AddDispatchErrors<AuthenticationService>(services, dispatchLogger);
-    AddDispatchErrors<StatisticsService>(services, dispatchLogger);
-    AddDispatchErrors<BlockedPlayerService>(services, dispatchLogger);
-    AddDispatchErrors<FriendshipService>(services, dispatchLogger);
-    AddDispatchErrors<FriendshipNotificationService>(services, dispatchLogger);
-    AddDispatchErrors<ChatService>(services, dispatchLogger);
-    AddDispatchErrors<LobbyService>(services, dispatchLogger);
-    AddDispatchErrors<LobbyInvitationService>(services, dispatchLogger);
-}
-
-static void AddDispatchErrors<T>(IServiceBuilder services, ILogger<ServiceDispatchErrors> logger) where T : class
-{
-    services.ConfigureServiceHostBase<T>(host => host.Description.Behaviors.Add(new ServiceDispatchErrors(logger)));
 }

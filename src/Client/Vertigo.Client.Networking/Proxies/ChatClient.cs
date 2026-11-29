@@ -18,7 +18,7 @@ public sealed class ChatClient : IChatClient
     public ClientResult<bool> SendMatchMessage(MatchChatRequest request)
     {
         return _serviceCaller.Call<IChatService, MatchChatRequest, bool>(
-            ServiceEndpoints.ChatServiceAddress,
+            ServiceEndpoints.ChatServicePath,
             (channel, message) => channel.SendMatchMessage(message),
             request);
     }
@@ -26,7 +26,7 @@ public sealed class ChatClient : IChatClient
     public ClientResult<bool> SendMessage(string lobbyCode, string text, string sessionToken)
     {
         return _serviceCaller.Call<IChatService, (string, string, string), bool>(
-            ServiceEndpoints.ChatServiceAddress,
+            ServiceEndpoints.ChatServicePath,
             (channel, args) => channel.SendMessage(args.Item1, args.Item2, args.Item3),
             (lobbyCode, text, sessionToken));
     }

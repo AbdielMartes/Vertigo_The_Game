@@ -1,33 +1,27 @@
 using System.ServiceModel;
 using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Client.Networking.Interfaces;
-using Vertigo.Contracts.Models;
+using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Endpoints;
 using Vertigo.Contracts.Interfaces;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.Networking.Proxies;
 
 public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
 {
-    private const int OperationTimeoutSeconds = 15;
-
-    private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(OperationTimeoutSeconds);
+    private readonly IClientNetTcpTransport _transport;
+    private readonly object _syncRoot = new();
 
     private FriendshipCallbackHandler? _callbackHandler;
     private DuplexChannelFactory<IFriendshipNotificationService>? _channelFactory;
-    private readonly object _syncRoot = new();
     private IFriendshipNotificationService? _channel;
     private bool _isDisposed;
-
-    public FriendshipNotificationClient()
-    {
-    }
 
     private event EventHandler<FriendshipInvitationEntry>? _friendRequestReceived;
     private event EventHandler<FriendEntry>? _friendshipEstablished;
     private event EventHandler<LobbyInvitationEntry>? _lobbyInvitationReceived;
     private event EventHandler<string>? _lobbyInvitationWithdrawn;
-
 
     public event EventHandler<FriendshipInvitationEntry>? FriendRequestReceived
     {
@@ -53,19 +47,27 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
         remove => _lobbyInvitationWithdrawn -= value;
     }
 
+    public FriendshipNotificationClient(IClientNetTcpTransport transport)
+    {
+        _transport = transport ?? throw new ArgumentNullException(nameof(transport));
+    }
+
     public bool Subscribe(string sessionToken)
     {
         IFriendshipNotificationService channel = GetOrCreateChannel();
+        bool result;
 
         try
         {
-            return channel.Subscribe(sessionToken);
+            result = channel.Subscribe(sessionToken);
         }
-        catch (Exception exception) when (IsTransportFailure(exception))
+        catch (Exception ex) when (IsTransportFailure(ex))
         {
             AbortChannel(channel);
             throw;
         }
+
+        return result;
     }
 
     public void Unsubscribe()
@@ -76,7 +78,7 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
         {
             channel.Unsubscribe();
         }
-        catch (Exception exception) when (IsTransportFailure(exception))
+        catch (Exception ex) when (IsTransportFailure(ex))
         {
             AbortChannel(channel);
         }
@@ -94,24 +96,29 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
             _channelFactory = null;
             _callbackHandler = null;
         }
-        (oldChannel as ICommunicationObject)?.Abort();
-        if (oldFactory is not null)
+        try
         {
-            oldFactory.Abort();
+            (oldChannel as ICommunicationObject)?.Abort();
+        }
+        finally
+        {
+            oldFactory?.Abort();
         }
     }
 
     public void Dispose()
     {
+        bool shouldDisconnect;
         lock (_syncRoot)
         {
-            if (_isDisposed)
-            {
-                return;
-            }
+            shouldDisconnect = !_isDisposed;
             _isDisposed = true;
         }
-        Disconnect();
+
+        if (shouldDisconnect)
+        {
+            Disconnect();
+        }
     }
 
     private static bool IsTransportFailure(Exception exception)
@@ -131,22 +138,6 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
         return isUnusable;
     }
 
-    private static void CloseSafely(ICommunicationObject communicationObject)
-    {
-        try
-        {
-            communicationObject.Close();
-        }
-        catch (CommunicationException)
-        {
-            communicationObject.Abort();
-        }
-        catch (TimeoutException)
-        {
-            communicationObject.Abort();
-        }
-    }
-
     private IFriendshipNotificationService GetOrCreateChannel()
     {
         lock (_syncRoot)
@@ -164,58 +155,89 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
     private IFriendshipNotificationService OpenChannel()
     {
         _channelFactory?.Abort();
-        _callbackHandler = new FriendshipCallbackHandler();
-        FriendshipCallbackHandler handler = _callbackHandler;
-        handler.FriendRequestReceived += (sender, value) =>
+        _channelFactory = null;
+        _callbackHandler = null;
+        FriendshipCallbackHandler handler = new();
+        handler.FriendRequestReceived += OnFriendRequestReceived;
+        handler.FriendshipEstablished += OnFriendshipEstablished;
+        handler.LobbyInvitationReceived += OnLobbyInvitationReceived;
+        handler.LobbyInvitationWithdrawn += OnLobbyInvitationWithdrawn;
+        NetTcpBinding binding = _transport.CreateBinding();
+        EndpointAddress endpoint = _transport.CreateEndpoint(ServiceEndpoints.FriendshipNotificationServicePath);
+        InstanceContext context = new(handler);
+        DuplexChannelFactory<IFriendshipNotificationService> factory = new(context, binding, endpoint);
+        IFriendshipNotificationService? channel = null;
+        try
         {
-            if (ReferenceEquals(_callbackHandler, handler))
+            _transport.ConfigureCredentials(factory.Credentials);
+            channel = factory.CreateChannel();
+        }
+        finally
+        {
+            if (channel is null)
             {
-                _friendRequestReceived?.Invoke(this, value);
+                factory.Abort();
             }
-        };
-        handler.FriendshipEstablished += (sender, value) =>
-        {
-            if (ReferenceEquals(_callbackHandler, handler))
-            {
-                _friendshipEstablished?.Invoke(this, value);
-            }
-        };
-        handler.LobbyInvitationReceived += (sender, value) =>
-        {
-            if (ReferenceEquals(_callbackHandler, handler))
-            {
-                _lobbyInvitationReceived?.Invoke(this, value);
-            }
-        };
-        handler.LobbyInvitationWithdrawn += (sender, value) =>
-        {
-            if (ReferenceEquals(_callbackHandler, handler))
-            {
-                _lobbyInvitationWithdrawn?.Invoke(this, value);
-            }
-        };
-        NetTcpBinding binding = new(SecurityMode.None)
-        {
-            OpenTimeout = OperationTimeout,
-            SendTimeout = OperationTimeout
-        };
-        _channelFactory = new DuplexChannelFactory<IFriendshipNotificationService>(
-            new InstanceContext(handler), binding,
-            new EndpointAddress(ServiceEndpoints.FriendshipNotificationServiceAddress));
-        IFriendshipNotificationService channel = _channelFactory.CreateChannel();
+        }
+
+        _callbackHandler = handler;
+        _channelFactory = factory;
         return channel;
+    }
+
+    private void OnFriendRequestReceived(object? sender, FriendshipInvitationEntry notification)
+    {
+        if (sender is FriendshipCallbackHandler && ReferenceEquals(_callbackHandler, sender))
+        {
+            _friendRequestReceived?.Invoke(this, notification);
+        }
+    }
+
+    private void OnFriendshipEstablished(object? sender, FriendEntry notification)
+    {
+        if (sender is FriendshipCallbackHandler && ReferenceEquals(_callbackHandler, sender))
+        {
+            _friendshipEstablished?.Invoke(this, notification);
+        }
+    }
+
+    private void OnLobbyInvitationReceived(object? sender, LobbyInvitationEntry notification)
+    {
+        if (sender is FriendshipCallbackHandler && ReferenceEquals(_callbackHandler, sender))
+        {
+            _lobbyInvitationReceived?.Invoke(this, notification);
+        }
+    }
+
+    private void OnLobbyInvitationWithdrawn(object? sender, string notification)
+    {
+        if (sender is FriendshipCallbackHandler && ReferenceEquals(_callbackHandler, sender))
+        {
+            _lobbyInvitationWithdrawn?.Invoke(this, notification);
+        }
     }
 
     private void AbortChannel(IFriendshipNotificationService channel)
     {
-        ((ICommunicationObject)channel).Abort();
-
-        lock (_syncRoot)
+        DuplexChannelFactory<IFriendshipNotificationService>? oldFactory = null;
+        try
         {
-            if (ReferenceEquals(_channel, channel))
+            ((ICommunicationObject)channel).Abort();
+        }
+        finally
+        {
+            lock (_syncRoot)
             {
-                _channel = null;
+                if (ReferenceEquals(_channel, channel))
+                {
+                    oldFactory = _channelFactory;
+                    _channel = null;
+                    _channelFactory = null;
+                    _callbackHandler = null;
+                }
             }
+
+            oldFactory?.Abort();
         }
     }
 }

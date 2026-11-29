@@ -22,10 +22,8 @@ public sealed class ChatNetTcpTests
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ChatCallbacks hostCallbacks = new();
         ChatCallbacks guestCallbacks = new();
-        using DuplexChannelFactory<ILobbyService> hostFactory = new(
-            new InstanceContext(hostCallbacks), server.Binding, server.Address);
-        using DuplexChannelFactory<ILobbyService> guestFactory = new(
-            new InstanceContext(guestCallbacks), server.Binding, server.Address);
+        using DuplexChannelFactory<ILobbyService> hostFactory = server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
+        using DuplexChannelFactory<ILobbyService> guestFactory = server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
         using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
         ILobbyService host = hostFactory.CreateChannel();
         ILobbyService guest = guestFactory.CreateChannel();
@@ -240,8 +238,7 @@ public sealed class ChatNetTcpTests
 
     private static ChannelFactory<IChatService> CreateChatFactory(LobbyHarness server)
     {
-        UriBuilder address = new(server.Address.Uri) { Path = "/ChatService" };
-        return new ChannelFactory<IChatService>(server.Binding, new EndpointAddress(address.Uri));
+        return server.CreateFactory<IChatService>("/ChatService");
     }
 
     private static async Task SendBatchAsync((ChatPlayer Player, int Index) sender, ChatRoom room, Task start)
@@ -344,8 +341,7 @@ public sealed class ChatNetTcpTests
         public ChatPlayer(LobbyHarness server, ChannelFactory<IChatService> chatFactory,
             AuthenticatedSession? session = null)
         {
-            _factory = new DuplexChannelFactory<ILobbyService>(new InstanceContext(Callbacks), server.Binding,
-                server.Address);
+            _factory = server.CreateDuplexFactory<ILobbyService>(Callbacks);
             Lobby = _factory.CreateChannel();
             Chat = chatFactory.CreateChannel();
             Session = session ?? server.Guests.Create();

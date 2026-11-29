@@ -279,8 +279,7 @@ public sealed class MatchSyncLongGameNetTcpTests
 
     private static async Task VerifyRankingAsync(LobbyHarness server, CompletedMatch result, string token)
     {
-        UriBuilder address = new(server.Address.Uri) { Path = "/StatisticsService" };
-        using ChannelFactory<IStatisticsService> factory = new(server.Binding, new EndpointAddress(address.Uri));
+        using ChannelFactory<IStatisticsService> factory = server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService channel = factory.CreateChannel();
         try
         {
@@ -430,8 +429,7 @@ public sealed class MatchSyncLongGameNetTcpTests
 
         public PlayerChannels(LobbyHarness server, int playerCount, AuthenticatedSession? host = null)
         {
-            _factory = new DuplexChannelFactory<ILobbyService>(
-                new InstanceContext(new Callbacks()), server.Binding, server.Address);
+            _factory = server.CreateDuplexFactory<ILobbyService>(new Callbacks());
             for (int index = 0; index < playerCount; index++)
             {
                 AuthenticatedSession session = index == 0 && host is not null ? host : server.Guests.Create();

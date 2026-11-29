@@ -1,18 +1,17 @@
-using System.ServiceModel;
 using System.ServiceModel.Channels;
+using System.ServiceModel;
 using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Client.Networking.Interfaces;
-using Vertigo.Contracts.Models;
+using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Endpoints;
 using Vertigo.Contracts.Interfaces;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.Networking.Proxies;
 
 public sealed class LobbyClient : ILobbyClient
 {
-    private const int OperationTimeoutSeconds = 15;
-
-    private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(OperationTimeoutSeconds);
+    private readonly IClientNetTcpTransport _transport;
 
     private LobbyCallbackHandler? _callbackHandler;
     private DuplexChannelFactory<ILobbyService>? _channelFactory;
@@ -27,8 +26,9 @@ public sealed class LobbyClient : ILobbyClient
     private ILobbyService? _channel;
     private bool _isDisposed;
 
-    public LobbyClient()
+    public LobbyClient(IClientNetTcpTransport transport)
     {
+        _transport = transport ?? throw new ArgumentNullException(nameof(transport));
     }
 
     public event EventHandler<LobbyMember>? PlayerJoined
@@ -128,15 +128,18 @@ public sealed class LobbyClient : ILobbyClient
         ArgumentNullException.ThrowIfNull(request);
         Disconnect();
         ILobbyService channel = GetOrCreateChannel();
+        LobbyAdmission result;
         try
         {
-            return channel.ReconnectMatch(request);
+            result = channel.ReconnectMatch(request);
         }
         catch (Exception ex) when (IsTransportFailure(ex))
         {
             AbortChannel(channel);
             throw;
         }
+
+        return result;
     }
 
     public MatchBoardSnapshot ConfirmMatchPresence(MatchPresenceRequest request)
@@ -149,47 +152,57 @@ public sealed class LobbyClient : ILobbyClient
     {
         ClearPendingEvents();
         ILobbyService channel = GetOrCreateChannel();
+        string result;
         try
         {
             using OperationContextScope operation = new((IClientChannel)channel);
-            MessageHeader header = MessageHeader.CreateHeader(SessionHeader.Name, SessionHeader.Namespace, sessionToken);
+            MessageHeader header = MessageHeader.CreateHeader(
+                SessionHeader.Name, SessionHeader.Namespace, sessionToken);
             OperationContext.Current.OutgoingMessageHeaders.Add(header);
-            return channel.CreateLobby(isPublic, maxPlayers, null);
+            result = channel.CreateLobby(isPublic, maxPlayers, null);
         }
         catch (Exception ex) when (IsTransportFailure(ex))
         {
             AbortChannel(channel);
             throw;
         }
+
+        return result;
     }
 
     public LobbyAdmission JoinLobby(string lobbyCode, string sessionToken)
     {
         ClearPendingEvents();
         ILobbyService channel = GetOrCreateChannel();
+        LobbyAdmission result;
         try
         {
-            return channel.JoinLobby(lobbyCode, sessionToken);
+            result = channel.JoinLobby(lobbyCode, sessionToken);
         }
         catch (Exception ex) when (IsTransportFailure(ex))
         {
             AbortChannel(channel);
             throw;
         }
+
+        return result;
     }
 
     public bool LeaveLobby(string lobbyCode, string sessionToken)
     {
         ILobbyService channel = GetOrCreateChannel();
+        bool result;
         try
         {
-            return channel.LeaveLobby(lobbyCode, sessionToken);
+            result = channel.LeaveLobby(lobbyCode, sessionToken);
         }
         catch (Exception ex) when (IsTransportFailure(ex))
         {
             AbortChannel(channel);
             throw;
         }
+
+        return result;
     }
 
     public bool LeaveMatch(MatchLeaveRequest request)
@@ -219,15 +232,18 @@ public sealed class LobbyClient : ILobbyClient
     public LobbyPreparation GetPreparation(string lobbyCode, string sessionToken)
     {
         ILobbyService channel = GetOrCreateChannel();
+        LobbyPreparation result;
         try
         {
-            return channel.GetPreparation(lobbyCode, sessionToken);
+            result = channel.GetPreparation(lobbyCode, sessionToken);
         }
         catch (Exception ex) when (IsTransportFailure(ex))
         {
             AbortChannel(channel);
             throw;
         }
+
+        return result;
     }
 
     public MatchSyncUpdate GetMatchUpdate(MatchSyncRequest request)
@@ -277,63 +293,61 @@ public sealed class LobbyClient : ILobbyClient
 
     // The normal duplex channel is occupied by callbacks. Reusing it from a
     // callback-driven navigation can trigger WCF's Single-concurrency deadlock guard.
-    private static TResult ReadOnIndependentChannel<TResult>(Func<ILobbyService, TResult> read)
+    private TResult ReadOnIndependentChannel<TResult>(Func<ILobbyService, TResult> read)
     {
-        DuplexChannelFactory<ILobbyService>? factory = null;
+        EndpointAddress endpoint = _transport.CreateEndpoint(ServiceEndpoints.LobbyServicePath);
+        NetTcpBinding binding = _transport.CreateBinding();
+        InstanceContext context = new(new LobbyCallbackHandler());
+        DuplexChannelFactory<ILobbyService> factory = new(context, binding, endpoint);
         ICommunicationObject? communication = null;
+        TResult result;
         try
         {
-            NetTcpBinding binding = new(SecurityMode.None)
-            {
-                OpenTimeout = OperationTimeout,
-                SendTimeout = OperationTimeout
-            };
-            factory = new DuplexChannelFactory<ILobbyService>(
-                new InstanceContext(new LobbyCallbackHandler()), binding,
-                new EndpointAddress(ServiceEndpoints.LobbyServiceAddress));
+            _transport.ConfigureCredentials(factory.Credentials);
             ILobbyService channel = factory.CreateChannel();
             communication = (ICommunicationObject)channel;
-            return read(channel);
+            result = read(channel);
         }
         finally
         {
-            if (communication is not null)
-            {
-                CloseSafely(communication);
-            }
-            if (factory is not null)
-            {
-                CloseSafely(factory);
-            }
+            CommunicationCleanup.CloseChannelAndFactory(communication, factory);
         }
+
+        return result;
     }
 
     public LobbyPreparation SetReady(string lobbyCode, bool isReady, string sessionToken)
     {
         ILobbyService channel = GetOrCreateChannel();
+        LobbyPreparation result;
         try
         {
-            return channel.SetReady(lobbyCode, isReady, sessionToken);
+            result = channel.SetReady(lobbyCode, isReady, sessionToken);
         }
         catch (Exception ex) when (IsTransportFailure(ex))
         {
             AbortChannel(channel);
             throw;
         }
+
+        return result;
     }
 
     public LobbyPreparation StartMatch(string lobbyCode, string sessionToken)
     {
         ILobbyService channel = GetOrCreateChannel();
+        LobbyPreparation result;
         try
         {
-            return channel.StartMatch(lobbyCode, sessionToken);
+            result = channel.StartMatch(lobbyCode, sessionToken);
         }
         catch (Exception ex) when (IsTransportFailure(ex))
         {
             AbortChannel(channel);
             throw;
         }
+
+        return result;
     }
 
     public void ReplayPendingEvents()
@@ -376,22 +390,30 @@ public sealed class LobbyClient : ILobbyClient
             _channelFactory = null;
             _callbackHandler = null;
         }
-        (oldChannel as ICommunicationObject)?.Abort();
-        oldFactory?.Abort();
-        ClearPendingEvents();
+        try
+        {
+            (oldChannel as ICommunicationObject)?.Abort();
+        }
+        finally
+        {
+            oldFactory?.Abort();
+            ClearPendingEvents();
+        }
     }
 
     public void Dispose()
     {
+        bool shouldDisconnect;
         lock (_syncRoot)
         {
-            if (_isDisposed)
-            {
-                return;
-            }
+            shouldDisconnect = !_isDisposed;
             _isDisposed = true;
         }
-        Disconnect();
+
+        if (shouldDisconnect)
+        {
+            Disconnect();
+        }
     }
 
     private static bool IsTransportFailure(Exception exception)
@@ -420,56 +442,44 @@ public sealed class LobbyClient : ILobbyClient
     private ILobbyService OpenChannel()
     {
         _channelFactory?.Abort();
+        _channelFactory = null;
+        _callbackHandler = null;
         LobbyCallbackHandler handler = new();
+        handler.PlayerJoined += OnPlayerJoined;
+        handler.PlayerLeft += OnPlayerLeft;
+        handler.PreparationChanged += OnPreparationChanged;
+        handler.MessageReceived += OnChatReceived;
+        handler.MatchBoardUpdated += OnMatchBoardUpdated;
+        NetTcpBinding binding = _transport.CreateBinding();
+        EndpointAddress endpoint = _transport.CreateEndpoint(ServiceEndpoints.LobbyServicePath);
+        InstanceContext context = new(handler);
+        DuplexChannelFactory<ILobbyService> factory = new(context, binding, endpoint);
+        ILobbyService? channel = null;
+        try
+        {
+            _transport.ConfigureCredentials(factory.Credentials);
+            channel = factory.CreateChannel();
+        }
+        finally
+        {
+            if (channel is null)
+            {
+                factory.Abort();
+            }
+        }
+
         _callbackHandler = handler;
-        handler.PlayerJoined += (sender, player) =>
-        {
-            if (ReferenceEquals(_callbackHandler, handler))
-            {
-                OnPlayerJoined(sender, player);
-            }
-        };
-        handler.PlayerLeft += (sender, playerId) =>
-        {
-            if (ReferenceEquals(_callbackHandler, handler))
-            {
-                OnPlayerLeft(sender, playerId);
-            }
-        };
-        handler.PreparationChanged += (sender, preparation) =>
-        {
-            if (ReferenceEquals(_callbackHandler, handler))
-            {
-                OnPreparationChanged(sender, preparation);
-            }
-        };
-        handler.MessageReceived += (sender, message) =>
-        {
-            if (ReferenceEquals(_callbackHandler, handler))
-            {
-                OnChatReceived(sender, message);
-            }
-        };
-        handler.MatchBoardUpdated += (sender, change) =>
-        {
-            if (ReferenceEquals(_callbackHandler, handler))
-            {
-                OnMatchBoardUpdated(change);
-            }
-        };
-        NetTcpBinding binding = new(SecurityMode.None)
-        {
-            OpenTimeout = OperationTimeout,
-            SendTimeout = OperationTimeout
-        };
-        _channelFactory = new DuplexChannelFactory<ILobbyService>(
-            new InstanceContext(handler), binding,
-            new EndpointAddress(ServiceEndpoints.LobbyServiceAddress));
-        ILobbyService channel = _channelFactory.CreateChannel();
-        ICommunicationObject transport = (ICommunicationObject)channel;
+        _channelFactory = factory;
+        ICommunicationObject communication = (ICommunicationObject)channel;
         _channel = channel;
-        transport.Faulted += (_, _) => OnConnectionLost(channel);
-        transport.Closed += (_, _) => OnConnectionLost(channel);
+        communication.Faulted += HandleChannelEnded;
+        communication.Closed += HandleChannelEnded;
+
+        void HandleChannelEnded(object? sender, EventArgs eventArgs)
+        {
+            OnConnectionLost(channel);
+        }
+
         return channel;
     }
 
@@ -483,14 +493,25 @@ public sealed class LobbyClient : ILobbyClient
 
     private void AbortChannel(ILobbyService channel)
     {
-        ((ICommunicationObject)channel).Abort();
-
-        lock (_syncRoot)
+        DuplexChannelFactory<ILobbyService>? oldFactory = null;
+        try
         {
-            if (ReferenceEquals(_channel, channel))
+            ((ICommunicationObject)channel).Abort();
+        }
+        finally
+        {
+            lock (_syncRoot)
             {
-                _channel = null;
+                if (ReferenceEquals(_channel, channel))
+                {
+                    oldFactory = _channelFactory;
+                    _channel = null;
+                    _channelFactory = null;
+                    _callbackHandler = null;
+                }
             }
+
+            oldFactory?.Abort();
         }
     }
 
@@ -501,22 +522,6 @@ public sealed class LobbyClient : ILobbyClient
             or CommunicationState.Closed;
 
         return isUnusable;
-    }
-
-    private static void CloseSafely(ICommunicationObject communicationObject)
-    {
-        try
-        {
-            communicationObject.Close();
-        }
-        catch (CommunicationException)
-        {
-            communicationObject.Abort();
-        }
-        catch (TimeoutException)
-        {
-            communicationObject.Abort();
-        }
     }
 
     private void ClearPendingEvents()
@@ -531,67 +536,83 @@ public sealed class LobbyClient : ILobbyClient
     // subscribers must only marshal to the UI thread (Dispatcher.Post) and return.
     private void OnPlayerJoined(object? sender, LobbyMember player)
     {
-        lock (_eventLock)
+        if (sender is LobbyCallbackHandler && ReferenceEquals(_callbackHandler, sender))
         {
-            if (_playerJoined is null)
+            lock (_eventLock)
             {
-                _pendingEvents.Enqueue(new PendingLobbyEvent { Joined = player });
-            }
-            else
-            {
-                _playerJoined.Invoke(this, player);
+                if (_playerJoined is null)
+                {
+                    _pendingEvents.Enqueue(new PendingLobbyEvent { Joined = player });
+                }
+                else
+                {
+                    _playerJoined.Invoke(this, player);
+                }
             }
         }
     }
 
     private void OnPlayerLeft(object? sender, Guid playerId)
     {
-        lock (_eventLock)
+        if (sender is LobbyCallbackHandler && ReferenceEquals(_callbackHandler, sender))
         {
-            if (_playerLeft is null)
+            lock (_eventLock)
             {
-                _pendingEvents.Enqueue(new PendingLobbyEvent { LeftPlayerId = playerId });
-            }
-            else
-            {
-                _playerLeft.Invoke(this, playerId);
-            }
-        }
-    }
-    private void OnPreparationChanged(object? sender, LobbyPreparation preparation)
-    {
-        lock (_eventLock)
-        {
-            if (_preparationChanged is null)
-            {
-                _pendingEvents.Enqueue(new PendingLobbyEvent { Preparation = preparation });
-            }
-            else
-            {
-                _preparationChanged.Invoke(this, preparation);
+                if (_playerLeft is null)
+                {
+                    _pendingEvents.Enqueue(new PendingLobbyEvent { LeftPlayerId = playerId });
+                }
+                else
+                {
+                    _playerLeft.Invoke(this, playerId);
+                }
             }
         }
     }
 
-    private void OnMatchBoardUpdated(MatchBoardChanged change)
+    private void OnPreparationChanged(object? sender, LobbyPreparation preparation)
     {
-        lock (_eventLock)
+        if (sender is LobbyCallbackHandler && ReferenceEquals(_callbackHandler, sender))
         {
-            _matchBoardUpdated?.Invoke(this, change);
+            lock (_eventLock)
+            {
+                if (_preparationChanged is null)
+                {
+                    _pendingEvents.Enqueue(new PendingLobbyEvent { Preparation = preparation });
+                }
+                else
+                {
+                    _preparationChanged.Invoke(this, preparation);
+                }
+            }
+        }
+    }
+
+    private void OnMatchBoardUpdated(object? sender, MatchBoardChanged change)
+    {
+        if (sender is LobbyCallbackHandler && ReferenceEquals(_callbackHandler, sender))
+        {
+            lock (_eventLock)
+            {
+                _matchBoardUpdated?.Invoke(this, change);
+            }
         }
     }
 
     private void OnChatReceived(object? sender, LobbyChatMessage message)
     {
-        lock (_eventLock)
+        if (sender is LobbyCallbackHandler && ReferenceEquals(_callbackHandler, sender))
         {
-            if (_messageReceived is null)
+            lock (_eventLock)
             {
-                _pendingEvents.Enqueue(new PendingLobbyEvent { Chat = message });
-            }
-            else
-            {
-                _messageReceived.Invoke(this, message);
+                if (_messageReceived is null)
+                {
+                    _pendingEvents.Enqueue(new PendingLobbyEvent { Chat = message });
+                }
+                else
+                {
+                    _messageReceived.Invoke(this, message);
+                }
             }
         }
     }

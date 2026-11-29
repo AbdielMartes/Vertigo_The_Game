@@ -25,8 +25,7 @@ public sealed class MatchStatisticsTests
         string withoutStatistics = server.SeedRegisteredSession(expiration, false);
         string guest = server.Guests.Create().Token;
         await SetProfileDataAsync(server, withStatistics, withoutStatistics);
-        UriBuilder address = new(server.Address.Uri) { Path = "/StatisticsService" };
-        using ChannelFactory<IStatisticsService> factory = new(server.Binding, new EndpointAddress(address.Uri));
+        using ChannelFactory<IStatisticsService> factory = server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService channel = factory.CreateChannel();
 
         try

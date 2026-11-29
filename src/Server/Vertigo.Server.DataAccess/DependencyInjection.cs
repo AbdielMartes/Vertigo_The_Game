@@ -10,11 +10,16 @@ namespace Vertigo.Server.DataAccess;
 
 public static class DependencyInjection
 {
+    private const string ConnectionStringKey = "ConnectionStrings:VertigoDb";
+
     public static IServiceCollection AddVertigoDataAccess(
         this IServiceCollection services, IConfiguration configuration)
     {
-        string connectionString = configuration.GetConnectionString("VertigoDb")
-            ?? throw new InvalidOperationException("Connection string 'VertigoDb' is missing.");
+        string? connectionString = configuration[ConnectionStringKey];
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException($"Missing configuration key '{ConnectionStringKey}'.");
+        }
 
         services.AddDbContext<VertigoDatabaseContext>(options => options.UseSqlServer(connectionString));
         services.AddScoped<IPlayerRepository, PlayerRepository>();

@@ -492,3 +492,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Private TLS material
+*.pfx
+*.p12
+*.key
+/certificates-private/

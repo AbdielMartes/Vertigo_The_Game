@@ -25,8 +25,7 @@ public sealed class ServiceDispatchNetTcpTests
             await transport.ConnectAsync(server.Address.Uri.Host, server.Address.Uri.Port);
         }
 
-        EndpointAddress endpoint = GetStatisticsAddress(server);
-        using ChannelFactory<IEmptyStatistics> factory = new(server.Binding, endpoint);
+        using ChannelFactory<IEmptyStatistics> factory = server.CreateFactory<IEmptyStatistics>("/StatisticsService");
         IEmptyStatistics channel = factory.CreateChannel();
         using Message request = Message.CreateMessage(MessageVersion.Soap12WSAddressing10, RankingAction);
         try
@@ -47,7 +46,7 @@ public sealed class ServiceDispatchNetTcpTests
         Assert.Contains("GetRanking", Assert.Single(server.Log.Messages(2101)), StringComparison.Ordinal);
         Assert.Empty(server.Log.Messages(2003));
         Assert.Empty(server.Log.Messages(2102));
-        VerifyValidRanking(server, endpoint);
+        VerifyValidRanking(server);
     }
 
     [Fact]
@@ -86,8 +85,7 @@ public sealed class ServiceDispatchNetTcpTests
     private static async Task VerifyDatabaseFailureAsync(Serilog.ILogger logger)
     {
         await using LobbyHarness server = await LobbyHarness.StartWithTechnicalLogAsync(logger);
-        EndpointAddress endpoint = GetStatisticsAddress(server);
-        using ChannelFactory<IStatisticsService> factory = new(server.Binding, endpoint);
+        using ChannelFactory<IStatisticsService> factory = server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService channel = factory.CreateChannel();
         string token = server.Guests.Create().Token;
         using IServiceScope scope = server.Services.CreateScope();
@@ -111,9 +109,9 @@ public sealed class ServiceDispatchNetTcpTests
         }
     }
 
-    private static void VerifyValidRanking(LobbyHarness server, EndpointAddress endpoint)
+    private static void VerifyValidRanking(LobbyHarness server)
     {
-        using ChannelFactory<IStatisticsService> factory = new(server.Binding, endpoint);
+        using ChannelFactory<IStatisticsService> factory = server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService channel = factory.CreateChannel();
         try
         {
@@ -127,11 +125,6 @@ public sealed class ServiceDispatchNetTcpTests
             ((IClientChannel)channel).Abort();
             factory.Abort();
         }
-    }
-
-    private static EndpointAddress GetStatisticsAddress(LobbyHarness server)
-    {
-        return new EndpointAddress(new UriBuilder(server.Address.Uri) { Path = "/StatisticsService" }.Uri);
     }
 
     private const string RankingAction = "http://tempuri.org/IStatisticsService/GetRanking";

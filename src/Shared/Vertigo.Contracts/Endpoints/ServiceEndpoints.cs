@@ -2,15 +2,29 @@ namespace Vertigo.Contracts.Endpoints;
 
 public static class ServiceEndpoints
 {
+    public const string ServerIdentity = "vertigo-server";
     public const int TcpPort = 8081;
 
-    public static readonly string AccountServiceAddress = $"net.tcp://localhost:{TcpPort}/AccountService";
-    public static readonly string AuthServiceAddress = $"net.tcp://localhost:{TcpPort}/AuthService";
-    public static readonly string FriendshipServiceAddress = $"net.tcp://localhost:{TcpPort}/FriendshipService";
-    public static readonly string FriendshipNotificationServiceAddress = $"net.tcp://localhost:{TcpPort}/FriendshipNotificationService";
-    public static readonly string LobbyInvitationServiceAddress = $"net.tcp://localhost:{TcpPort}/LobbyInvitationService";
-    public static readonly string BlockedPlayerServiceAddress = $"net.tcp://localhost:{TcpPort}/BlockedPlayerService";
-    public static readonly string ChatServiceAddress = $"net.tcp://localhost:{TcpPort}/ChatService";
-    public static readonly string LobbyServiceAddress = $"net.tcp://localhost:{TcpPort}/LobbyService";
-    public static readonly string StatisticsServiceAddress = $"net.tcp://localhost:{TcpPort}/StatisticsService";
+    public const string AccountServicePath = "/AccountService";
+    public const string AuthServicePath = "/AuthService";
+    public const string FriendshipServicePath = "/FriendshipService";
+    public const string FriendshipNotificationServicePath = "/FriendshipNotificationService";
+    public const string LobbyInvitationServicePath = "/LobbyInvitationService";
+    public const string BlockedPlayerServicePath = "/BlockedPlayerService";
+    public const string ChatServicePath = "/ChatService";
+    public const string LobbyServicePath = "/LobbyService";
+    public const string StatisticsServicePath = "/StatisticsService";
+
+    public static bool IsServicePath(string? path)
+    {
+        return path is AccountServicePath or
+            AuthServicePath or
+            FriendshipServicePath or
+            FriendshipNotificationServicePath or
+            LobbyInvitationServicePath or
+            BlockedPlayerServicePath or
+            ChatServicePath or
+            LobbyServicePath or
+            StatisticsServicePath;
+    }
 }

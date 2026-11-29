@@ -88,10 +88,9 @@ public sealed class ProfileUpdateNetTcpTests
         }
     }
 
-    private static ChannelFactory<T> OpenFactory<T>(LobbyHarness server, string path)
+    private static ChannelFactory<T> OpenFactory<T>(LobbyHarness server, string path) where T : class
     {
-        UriBuilder address = new(server.Address.Uri) { Path = path };
-        return new ChannelFactory<T>(server.Binding, new EndpointAddress(address.Uri));
+        return server.CreateFactory<T>(path);
     }
 
     private static void VerifyFault(IAccountService account, string token, ProfileUpdate edit, string errorCode)

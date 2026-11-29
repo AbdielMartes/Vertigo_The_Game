@@ -18,7 +18,7 @@ public sealed class FriendshipClient : IFriendshipClient
     public ClientResult<List<FriendEntry>> GetFriends(string sessionToken)
     {
         return _serviceCaller.Call<IFriendshipService, string, List<FriendEntry>>(
-            ServiceEndpoints.FriendshipServiceAddress,
+            ServiceEndpoints.FriendshipServicePath,
             (channel, token) => channel.GetFriends(token),
             sessionToken);
     }
@@ -26,7 +26,7 @@ public sealed class FriendshipClient : IFriendshipClient
     public ClientResult<List<PlayerSearchEntry>> SearchPlayers(string searchTerm, string sessionToken)
     {
         return _serviceCaller.Call<IFriendshipService, (string, string), List<PlayerSearchEntry>>(
-            ServiceEndpoints.FriendshipServiceAddress,
+            ServiceEndpoints.FriendshipServicePath,
             (channel, args) => channel.SearchPlayers(args.Item1, args.Item2),
             (searchTerm, sessionToken));
     }
@@ -34,7 +34,7 @@ public sealed class FriendshipClient : IFriendshipClient
     public ClientResult<PlayerRelation> SendFriendRequest(Guid targetPlayerId, string sessionToken)
     {
         return _serviceCaller.Call<IFriendshipService, (Guid, string), PlayerRelation>(
-            ServiceEndpoints.FriendshipServiceAddress,
+            ServiceEndpoints.FriendshipServicePath,
             (channel, args) => channel.SendFriendRequest(args.Item1, args.Item2),
             (targetPlayerId, sessionToken));
     }
@@ -42,7 +42,7 @@ public sealed class FriendshipClient : IFriendshipClient
     public ClientResult<List<FriendshipInvitationEntry>> GetPendingFriendRequests(string sessionToken)
     {
         return _serviceCaller.Call<IFriendshipService, string, List<FriendshipInvitationEntry>>(
-            ServiceEndpoints.FriendshipServiceAddress,
+            ServiceEndpoints.FriendshipServicePath,
             (channel, token) => channel.GetPendingFriendRequests(token),
             sessionToken);
     }
@@ -50,7 +50,7 @@ public sealed class FriendshipClient : IFriendshipClient
     public ClientResult<bool> RespondToFriendship(Guid senderPlayerId, bool accept, string sessionToken)
     {
         return _serviceCaller.Call<IFriendshipService, (Guid, bool, string), bool>(
-            ServiceEndpoints.FriendshipServiceAddress,
+            ServiceEndpoints.FriendshipServicePath,
             (channel, args) => channel.RespondToFriendship(args.Item1, args.Item2, args.Item3),
             (senderPlayerId, accept, sessionToken));
     }
@@ -58,7 +58,7 @@ public sealed class FriendshipClient : IFriendshipClient
     public ClientResult<bool> RemoveFriendship(Guid otherPlayerId, string sessionToken)
     {
         return _serviceCaller.Call<IFriendshipService, (Guid, string), bool>(
-            ServiceEndpoints.FriendshipServiceAddress,
+            ServiceEndpoints.FriendshipServicePath,
             (channel, args) => channel.RemoveFriendship(args.Item1, args.Item2),
             (otherPlayerId, sessionToken));
     }

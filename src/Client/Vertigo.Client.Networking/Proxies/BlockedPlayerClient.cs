@@ -18,7 +18,7 @@ public sealed class BlockedPlayerClient : IBlockedPlayerClient
     public ClientResult<List<BlockedPlayerSummary>> GetBlockedPlayers(string sessionToken)
     {
         return _serviceCaller.Call<IBlockedPlayerService, string, List<BlockedPlayerSummary>>(
-            ServiceEndpoints.BlockedPlayerServiceAddress,
+            ServiceEndpoints.BlockedPlayerServicePath,
             (channel, token) => channel.GetBlockedPlayers(token),
             sessionToken);
     }
@@ -26,7 +26,7 @@ public sealed class BlockedPlayerClient : IBlockedPlayerClient
     public ClientResult<bool> BlockPlayer(Guid otherPlayerId, string sessionToken)
     {
         return _serviceCaller.Call<IBlockedPlayerService, (Guid, string), bool>(
-            ServiceEndpoints.BlockedPlayerServiceAddress,
+            ServiceEndpoints.BlockedPlayerServicePath,
             (channel, args) => channel.BlockPlayer(args.Item1, args.Item2),
             (otherPlayerId, sessionToken));
     }
@@ -34,7 +34,7 @@ public sealed class BlockedPlayerClient : IBlockedPlayerClient
     public ClientResult<bool> UnblockPlayer(Guid otherPlayerId, string sessionToken)
     {
         return _serviceCaller.Call<IBlockedPlayerService, (Guid, string), bool>(
-            ServiceEndpoints.BlockedPlayerServiceAddress,
+            ServiceEndpoints.BlockedPlayerServicePath,
             (channel, args) => channel.UnblockPlayer(args.Item1, args.Item2),
             (otherPlayerId, sessionToken));
     }

@@ -18,7 +18,7 @@ public sealed class AccountClient : IAccountClient
     public ClientResult<bool> RegisterAccount(AccountRegistration request)
     {
         return _serviceCaller.Call<IAccountService, AccountRegistration, bool>(
-            ServiceEndpoints.AccountServiceAddress,
+            ServiceEndpoints.AccountServicePath,
             RegisterAccountOperation,
             request);
     }
@@ -26,7 +26,7 @@ public sealed class AccountClient : IAccountClient
     public ClientResult<bool> ChangePassword(PasswordChange change, string sessionToken)
     {
         return _serviceCaller.Call<IAccountService, (PasswordChange, string), bool>(
-            ServiceEndpoints.AccountServiceAddress,
+            ServiceEndpoints.AccountServicePath,
             (channel, args) => channel.ChangePassword(args.Item1, args.Item2),
             (change, sessionToken));
     }
@@ -34,7 +34,7 @@ public sealed class AccountClient : IAccountClient
     public ClientResult<bool> UpdateProfile(ProfileUpdate profile, string sessionToken)
     {
         return _serviceCaller.Call<IAccountService, (ProfileUpdate Profile, string Token), bool>(
-            ServiceEndpoints.AccountServiceAddress,
+            ServiceEndpoints.AccountServicePath,
             (channel, args) => channel.UpdateProfile(args.Profile, args.Token),
             (profile, sessionToken));
     }
