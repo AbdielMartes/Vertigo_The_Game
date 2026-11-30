@@ -14,12 +14,12 @@ internal sealed class MatchBoardRetry(TimeProvider clock)
 
     public bool IsPending => _scheduledAt.HasValue;
 
-    public bool TrySchedule()
+    public bool TrySchedule(bool reconnecting = false)
     {
-        bool scheduled = _attempts < MaximumAttempts;
+        bool scheduled = reconnecting || _attempts < MaximumAttempts;
         if (scheduled)
         {
-            _attempts++;
+            _attempts = Math.Min(_attempts + 1, MaximumAttempts);
             _delaySeconds = _delaySeconds == 0
                 ? InitialDelaySeconds : Math.Min(MaximumDelaySeconds, _delaySeconds * 2);
             _scheduledAt = clock.GetTimestamp();

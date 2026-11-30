@@ -201,7 +201,12 @@
                                         IsVisible="{Binding NeedsReconnect}"
                                         AutomationProperties.LiveSetting="Polite">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                                <TextBlock Classes="vertigo-message-text" Text="{Binding ConnectionText}"/>
+                                <StackPanel Spacing="3">
+                                    <TextBlock Classes="vertigo-message-text" FontWeight="SemiBold"
+                                               Text="{Binding ConnectionTitle}"/>
+                                    <TextBlock Classes="vertigo-message-text" Text="{Binding ConnectionText}"/>
+                                    <TextBlock Classes="vertigo-message-text" Text="{Binding ConnectionStatus}"/>
+                                </StackPanel>
                                 <Button Grid.Column="1" Classes="vertigo-button primary match-compact"
                                         Content="{Binding ReconnectText}" Command="{Binding ReconnectCommand}"/>
                             </Grid>

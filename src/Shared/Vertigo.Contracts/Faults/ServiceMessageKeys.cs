@@ -13,6 +13,7 @@ public static class ServiceMessageKeys
     public const string InvalidLobbyCapacity = "MSG-ROOM-011";
     public const string RankingCountryRequired = "Ranking.CountryRequired";
     public const string InvalidData = "ErrorInvalidData";
+    public const string DependencyUnavailable = "Error.ServiceUnavailable";
     public const string Unexpected = "Error.Unknown";
     public const string UserNotFound = "ErrorUserNotFound";
     public const string InvalidCode = "ErrorInvalidCode";

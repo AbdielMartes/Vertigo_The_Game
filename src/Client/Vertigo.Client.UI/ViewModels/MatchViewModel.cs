@@ -41,6 +41,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     private int? _presenceSeconds;
     private bool _wasExpelledForInactivity;
     private bool _needsReconnect;
+    private bool _infrastructureSuspended;
+    private long _infrastructureRevision;
+    private bool _replaceMatchChannel;
     private bool _matchUnavailable;
     private int _connectionLossCount;
     private readonly MatchMasterPlanDraft _masterPlanDraft = new();
@@ -223,6 +226,8 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         _presenceClock.SetDeadline(null, null);
         _wasExpelledForInactivity = false;
         SetMatchUnavailable(false);
+        _infrastructureRevision = 0;
+        SetInfrastructureSuspended(false);
         SetNeedsReconnect(false);
         RefreshTurnCountdown();
         OnPropertyChanged(nameof(CurrentTurnLabel));
@@ -288,7 +293,8 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         {
             if (IsCurrent(session, _matchId, generation) && _matchId != Guid.Empty)
             {
-                SetNeedsReconnect(true);
+                _connectionLossCount++;
+                BeginBoardRecovery(replaceChannel: true);
             }
         });
     }
@@ -307,9 +313,25 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
                     Math.Max(_currentBoardRevision, _readDemand.RequiredRevision)))
             {
                 _readDemand.Require(change.Revision);
+                ObserveInfrastructureTransition(change);
                 QueueBoardRefresh();
             }
         });
+    }
+
+    internal void ObserveInfrastructureTransition(MatchBoardChanged change)
+    {
+        if (change.ActionKind == MatchBoardActionKind.InfrastructureSuspended)
+        {
+            _infrastructureRevision = change.Revision;
+            SetInfrastructureSuspended(true);
+            BeginBoardRecovery(replaceChannel: false);
+        }
+        else if (change.ActionKind == MatchBoardActionKind.InfrastructureRestored && NeedsReconnect)
+        {
+            _infrastructureRevision = change.Revision;
+            _ = ReconnectAsync();
+        }
     }
 
     private void QueueBoardRefresh()
@@ -351,7 +373,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private Task ReconnectAsync()
     {
-        return RequestBoardAsync(reconnect: true);
+        return _isSubmittingTurn || _isLeavingMatch ? Task.CompletedTask : RequestBoardAsync(reconnect: true);
     }
 
     private async Task RequestBoardAsync(bool reconnect)
@@ -382,8 +404,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             ? cached.Cursor : null;
         try
         {
+            bool replaceChannel = options.Reconnect && _replaceMatchChannel;
             var state = await Task.Run(() => _session!.RunWithToken(request.Session,
-                token => ReadBoard((options.LobbyCode, options.Reconnect, known), request, token)));
+                token => ReadBoard((options.LobbyCode, replaceChannel, known), request, token)));
             await Dispatcher.UIThread.InvokeAsync(() =>
                 ApplyLoadedBoard(state, request, (options.Reconnect, lossCount)));
         }
@@ -395,6 +418,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
                 if (IsCurrent(request.Session, request.MatchId, request.Generation))
                 {
                     SetMatchUnavailable(true);
+                    SetInfrastructureSuspended(false);
                     SetNeedsReconnect(false);
                     ErrorMessage = string.Empty;
                 }
@@ -428,16 +452,28 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             if (ApplyMatchUpdate(update, response.ReceivedAt, previous))
             {
                 _syncCursor = (request.Session, update.Cursor!);
-                _boardRetry.Reset();
-                if (reconnect.Requested && sameConnection)
-                {
-                    SetNeedsReconnect(false);
-                }
-                else if (NeedsReconnect)
-                {
-                    _hasCurrentHand = false;
-                }
+                CompleteBoardRecovery(reconnect.Requested && sameConnection);
             }
+        }
+    }
+
+    private void CompleteBoardRecovery(bool reconnected)
+    {
+        if (_infrastructureSuspended)
+        {
+            BeginBoardRecovery(replaceChannel: false);
+        }
+        else if (reconnected)
+        {
+            SetNeedsReconnect(false);
+        }
+        else if (NeedsReconnect)
+        {
+            _hasCurrentHand = false;
+        }
+        else
+        {
+            _boardRetry.Reset();
         }
     }
 
@@ -518,9 +554,16 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         if (update.Revision < _currentBoardRevision)
         {
             _readDemand.Reset(update.Revision);
+            _infrastructureRevision = 0;
         }
 
         _turn = update.Turn ?? _turn;
+        if (update.Turn is not null && update.Revision >= _infrastructureRevision)
+        {
+            _infrastructureRevision = update.Revision;
+            SetInfrastructureSuspended(_turn.InfrastructureSuspended);
+        }
+
         _presence = update.Presence ?? _presence;
         _voting.ApplyGroups(update, localPlayer);
     }
@@ -612,36 +655,49 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         {
             if (IsCurrent(request.Session, request.MatchId, request.Generation))
             {
-                bool awaitingNotifiedRevision = _readDemand.RequiredRevision > _currentBoardRevision;
-                FailureKind failure = CommunicationFailureClassifier.Classify(exception);
-                bool canRetry = IsRetryableBoardFailure(exception, isBoardRead, awaitingNotifiedRevision);
-                bool scheduled = !NeedsReconnect && canRetry && _boardRetry.TrySchedule();
-                if (!scheduled)
-                {
-                    StopBoardRetry(failure);
-                }
-
-                ErrorMessage = _boardRetry.IsPending ? _text.Get("Match.Connection.SyncRetry")
-                    : _errors?.FromException(exception, "Error.Unknown") ?? _text.Get("Error.Unknown");
-                if (_errors?.IsUnauthorized(exception) == true)
-                {
-                    _guard?.Invalidate(request.Session);
-                }
+                ApplyBoardFailure(exception, request.Session, isBoardRead);
             }
         });
     }
 
-    private void StopBoardRetry(FailureKind failure)
+    internal void ApplyBoardFailure(Exception exception, long session, bool isBoardRead)
     {
-        _boardRetry.CancelPending();
+        FailureKind failure = CommunicationFailureClassifier.Classify(exception);
         if (CommunicationFailureClassifier.CanReconnect(failure))
         {
-            SetNeedsReconnect(true);
+            BeginBoardRecovery(failure != FailureKind.DependencyUnavailable);
+        }
+        else if (!NeedsReconnect && IsRetryableBoardFailure(exception, isBoardRead,
+            _readDemand.RequiredRevision > _currentBoardRevision) && _boardRetry.TrySchedule())
+        {
+            ErrorMessage = _text.Get("Match.Connection.SyncRetry");
         }
         else
         {
-            _readDemand.ClearPending();
-            _isBoardInvalidated = false;
+            StopBoardRecovery(exception, session);
+        }
+    }
+
+    private void StopBoardRecovery(Exception exception, long session)
+    {
+        SetNeedsReconnect(false);
+        _readDemand.ClearPending();
+        _isBoardInvalidated = false;
+        ErrorMessage = _errors?.FromException(exception, "Error.Unknown") ?? _text.Get("Error.Unknown");
+        if (_errors?.IsUnauthorized(exception) == true)
+        {
+            _guard?.Invalidate(session);
+        }
+    }
+
+    private void BeginBoardRecovery(bool replaceChannel)
+    {
+        _replaceMatchChannel |= replaceChannel;
+        SetNeedsReconnect(true);
+        ErrorMessage = string.Empty;
+        if (!_boardRetry.IsPending)
+        {
+            _boardRetry.TrySchedule(reconnecting: true);
         }
     }
 
@@ -728,7 +784,30 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         }
     }
     public string ReconnectText => _text.Get("Match.Connection.Reconnect");
-    public string ConnectionText => _text.Get("Match.Connection.Lost");
+    public string ConnectionTitle => RecoveryText("Title");
+    public string ConnectionText => RecoveryText("Message");
+    public string ConnectionStatus => RecoveryText("Status");
+
+    private string RecoveryText(string part)
+    {
+        string category = _infrastructureSuspended ? "Infrastructure" : "Interrupted";
+        return _text.Get($"Match.Connection.{category}.{part}");
+    }
+
+    private void SetInfrastructureSuspended(bool value)
+    {
+        if (SetProperty(ref _infrastructureSuspended, value, nameof(ConnectionTitle)))
+        {
+            OnPropertyChanged(nameof(ConnectionText));
+            OnPropertyChanged(nameof(ConnectionStatus));
+            if (value)
+            {
+                _turnClock.SetDeadline(null, null);
+                _presenceClock.SetDeadline(null, null);
+                RefreshTurnCountdown();
+            }
+        }
+    }
     public string ConfirmPresenceText => _text.Get("Match.Presence.Confirm");
     public bool ShowConfirmPresence => _presenceSeconds is > 0 && !_isMyTurn && !NeedsReconnect && !MatchUnavailable;
     public bool HasPresenceNotice => !MatchUnavailable && (_wasExpelledForInactivity || _presenceSeconds.HasValue);
@@ -739,15 +818,13 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private void SetNeedsReconnect(bool value)
     {
-        if (value)
+        if (!value)
         {
-            if (_boardRetry.IsPending)
-            {
-                ErrorMessage = string.Empty;
-            }
-
             _boardRetry.Reset();
-            _connectionLossCount++;
+            _replaceMatchChannel = false;
+        }
+        else
+        {
             _hasCurrentHand = false;
         }
 
@@ -1093,15 +1170,21 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     {
         RefreshTurnCountdown();
         Results.UpdateRoundPreview();
-        if (!IsLoadingBoard && !NeedsReconnect && !MatchUnavailable && !_isLeavingMatch && !_isSubmittingTurn
-            && _boardRetry.IsDue)
+        if (!IsLoadingBoard && !MatchUnavailable && !_isLeavingMatch && !_isSubmittingTurn && _boardRetry.IsDue)
         {
-            _ = RefreshBoardAsync();
+            _ = NeedsReconnect ? ReconnectAsync() : RefreshBoardAsync();
         }
     }
 
     private void SetBoardClocks(Guid playerId, DateTimeOffset? serverTime, long? receivedAt)
     {
+        if (_infrastructureSuspended)
+        {
+            _turnClock.SetDeadline(null, null);
+            _presenceClock.SetDeadline(null, null);
+            return;
+        }
+
         _turnClock.SetDeadline(_turn.DeadlineUtc, serverTime, receivedAt);
         DateTimeOffset? presenceDeadline = null;
         if (_presence.DeadlinesUtc.TryGetValue(playerId, out DateTimeOffset deadline))
@@ -1262,7 +1345,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     {
         Results.RefreshLocalization();
         OnPropertyChanged(nameof(ReconnectText));
+        OnPropertyChanged(nameof(ConnectionTitle));
         OnPropertyChanged(nameof(ConnectionText));
+        OnPropertyChanged(nameof(ConnectionStatus));
         OnPropertyChanged(nameof(MatchUnavailableText));
         OnPropertyChanged(nameof(ReturnToMenuText));
         OnPropertyChanged(nameof(ConfirmPresenceText));

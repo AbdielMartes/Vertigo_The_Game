@@ -49,17 +49,26 @@ public sealed class ClientErrorText : IClientErrorText
     {
         return failure switch
         {
+            FailureKind.DependencyUnavailable => ServiceMessageKeys.DependencyUnavailable,
             FailureKind.Timeout => "Error.Timeout",
             FailureKind.MessageLimit => "Error.MessageLimit",
             FailureKind.ServerUnreachable => "Error.Connection",
+            FailureKind.ProtocolFailure or FailureKind.SerializationFailure => "Error.ProtocolFailure",
+            FailureKind.TransportFailure or FailureKind.ChannelClosed or FailureKind.ChannelFaulted
+                => "Error.TransportFailure",
+            _ => GetSecurityOrConfigurationMessageKey(failure) ?? fallbackKey
+        };
+    }
+
+    private static string? GetSecurityOrConfigurationMessageKey(FailureKind failure)
+    {
+        return failure switch
+        {
             FailureKind.SecurityFailure => "Error.SecureConnection",
             FailureKind.CertificateFailure => "Error.Certificate",
             FailureKind.ServerIdentityFailure => "Error.ServerIdentity",
-            FailureKind.ProtocolFailure or FailureKind.SerializationFailure => "Error.ProtocolFailure",
             FailureKind.ConfigurationFailure => "Error.ConnectionConfiguration",
-            FailureKind.TransportFailure or FailureKind.ChannelClosed or FailureKind.ChannelFaulted
-                => "Error.TransportFailure",
-            _ => fallbackKey
+            _ => null
         };
     }
 }

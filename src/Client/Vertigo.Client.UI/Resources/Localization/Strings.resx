@@ -962,4 +962,25 @@
   <data name="Connection.SaveSettings" xml:space="preserve"><value>Guardar ajustes</value></data>
   <data name="Connection.Cancel" xml:space="preserve"><value>Cancelar</value></data>
   <data name="Connection.Check" xml:space="preserve"><value>Comprobar conexión</value></data>
+  <data name="Error.ServiceUnavailable" xml:space="preserve">
+    <value>El servicio no está disponible temporalmente.</value>
+  </data>
+  <data name="Match.Connection.Infrastructure.Title" xml:space="preserve">
+    <value>Partida temporalmente suspendida</value>
+  </data>
+  <data name="Match.Connection.Infrastructure.Message" xml:space="preserve">
+    <value>El servidor está experimentando problemas temporales. Tu partida continuará cuando se restablezca el servicio.</value>
+  </data>
+  <data name="Match.Connection.Infrastructure.Status" xml:space="preserve">
+    <value>Intentando restablecer el servicio...</value>
+  </data>
+  <data name="Match.Connection.Interrupted.Title" xml:space="preserve">
+    <value>Conexión interrumpida</value>
+  </data>
+  <data name="Match.Connection.Interrupted.Message" xml:space="preserve">
+    <value>Se perdió la comunicación con el servidor. Estamos intentando reconectarte a la partida.</value>
+  </data>
+  <data name="Match.Connection.Interrupted.Status" xml:space="preserve">
+    <value>Intentando reconectar...</value>
+  </data>
 </root>

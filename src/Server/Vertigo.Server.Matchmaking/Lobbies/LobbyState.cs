@@ -21,6 +21,8 @@ public sealed class LobbyState
 
     public Guid MatchId => _matchId;
 
+    internal bool NeedsDatabase => _connections.Any(connection => !connection.Member.IsGuest);
+
     public IReadOnlyDictionary<Guid, LobbyMember> MatchPlayers { get; private set; } =
         new Dictionary<Guid, LobbyMember>();
 

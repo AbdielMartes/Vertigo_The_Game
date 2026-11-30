@@ -31,6 +31,30 @@ public sealed class MatchBoardRetryTests
         Assert.True(retry.IsDue);
     }
 
+    [Fact]
+    public void TrySchedule_ProlongedRecovery_RetainsMaximumDelayUntilCancelled()
+    {
+        TestClock clock = new();
+        MatchBoardRetry retry = new(clock);
+        for (int attempt = 0; attempt < 7; attempt++)
+        {
+            Assert.True(retry.TrySchedule(reconnecting: true));
+            clock.Advance(30);
+            Assert.True(retry.IsDue);
+            retry.CancelPending();
+        }
+
+        Assert.True(retry.TrySchedule(reconnecting: true));
+        clock.Advance(29);
+        Assert.False(retry.IsDue);
+        clock.Advance(1);
+        Assert.True(retry.IsDue);
+        retry.Reset();
+
+        Assert.False(retry.IsPending);
+        Assert.False(retry.IsDue);
+    }
+
     private sealed class TestClock : TimeProvider
     {
         private long _timestamp;

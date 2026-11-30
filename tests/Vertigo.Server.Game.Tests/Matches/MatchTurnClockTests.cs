@@ -1,6 +1,7 @@
 using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
+using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Game.Matches.Models;
 using Xunit;
@@ -10,6 +11,123 @@ namespace Vertigo.Server.Game.Tests.Matches;
 public sealed class MatchTurnClockTests
 {
     private static readonly DateTimeOffset StartTime = DateTimeOffset.UnixEpoch;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TrySetInfrastructureAvailability_DuringDeadline_PreservesRemainingTime(bool duringGrace)
+    {
+        ManualClock clock = new();
+        var (game, matchId) = StartMatch(clock, 3);
+        MatchObservation opening = game.ReadBoard(matchId)!;
+        Guid active = opening.CurrentTurnPlayerId;
+        if (duringGrace)
+        {
+            clock.Set(opening.TurnDeadlineUtc!.Value);
+            Assert.Equal(active, game.TryExpireTurn(matchId));
+        }
+
+        MatchObservation before = game.ReadBoard(matchId)!;
+        DateTimeOffset deadline = duringGrace ? before.PresenceDeadlinesUtc[active] : before.TurnDeadlineUtc!.Value;
+        DateTimeOffset failure = deadline.AddSeconds(-18);
+        clock.Set(deadline);
+        Assert.Null(game.TryExpireTurn(matchId, failure));
+        Assert.True(game.TrySetInfrastructureAvailability(matchId, false, failure));
+
+        clock.Set(deadline.AddMinutes(3));
+        Assert.Null(game.TryExpireTurn(matchId));
+        Assert.False(game.TrySetInfrastructureAvailability(matchId, false, clock.GetUtcNow()));
+        Assert.True(game.TrySetInfrastructureAvailability(matchId, true, clock.GetUtcNow()));
+
+        MatchObservation recovered = game.ReadBoard(matchId)!;
+        DateTimeOffset resumed = duringGrace
+            ? recovered.PresenceDeadlinesUtc[active] : recovered.TurnDeadlineUtc!.Value;
+        Assert.Equal(clock.GetUtcNow().AddSeconds(18), resumed);
+        Assert.Equal(before.CurrentTurnPlayerId, recovered.CurrentTurnPlayerId);
+        Assert.Empty(recovered.InactivePlayerIds);
+        Assert.NotNull(game.GetPrivateHand(matchId, active));
+    }
+
+    [Fact]
+    public void TrySetInfrastructureAvailability_OneMatchUnavailable_LeavesAnotherClockIndependent()
+    {
+        ManualClock clock = new();
+        var (game, matchId) = StartMatch(clock, 3);
+        Guid otherId = StartMatch(game, 3);
+        MatchObservation unaffected = game.ReadBoard(otherId)!;
+        clock.Set(StartTime.AddSeconds(8));
+
+        Assert.True(game.TrySetInfrastructureAvailability(matchId, false, clock.GetUtcNow()));
+        Assert.True(game.TryDisconnect(matchId, game.ReadBoard(matchId)!.CurrentTurnPlayerId));
+        clock.Set(unaffected.TurnDeadlineUtc!.Value);
+
+        Assert.Null(game.TryExpireTurn(matchId));
+        Assert.Equal(unaffected.CurrentTurnPlayerId, game.TryExpireTurn(otherId));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReadUpdate_ReplayedInfrastructureOrShutdown_ResumesOriginalTurnAndPrivateHand(bool shutdown)
+    {
+        ManualClock clock = new();
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            (Guid MatchId, Guid Player, int[] Hand) initial;
+            using (RecoveryDirectory writer = new(directory.FullName))
+            {
+                var (game, matchId) = StartMatch(clock, 3, writer);
+                Guid player = game.ReadBoard(matchId)!.CurrentTurnPlayerId;
+                initial = (matchId, player, game.GetPrivateHand(matchId, player)!.Cards.ToArray());
+                clock.Set(StartTime.AddSeconds(12));
+                if (shutdown)
+                {
+                    game.PauseForHostShutdown(matchId);
+                }
+                else
+                {
+                    Assert.True(game.TrySetInfrastructureAvailability(matchId, false, clock.GetUtcNow()));
+                }
+            }
+
+            clock.Set(StartTime.AddHours(1));
+            using RecoveryDirectory reader = new(directory.FullName);
+            InMemoryMatchSessionStarter recovered = new(clock, reader);
+            Assert.Null(recovered.TryExpireTurn(initial.MatchId));
+            Assert.Equal(MatchReconnectResult.Reconnected, recovered.TryReconnect(initial.MatchId, initial.Player));
+            Assert.Equal(!shutdown,
+                recovered.TrySetInfrastructureAvailability(initial.MatchId, true, clock.GetUtcNow()));
+
+            MatchObservation board = recovered.ReadBoard(initial.MatchId)!;
+            Assert.Equal(initial.Player, board.CurrentTurnPlayerId);
+            Assert.Equal(clock.GetUtcNow().AddSeconds(18), board.TurnDeadlineUtc);
+            Assert.Equal(initial.Hand, recovered.GetPrivateHand(initial.MatchId, initial.Player)!.Cards);
+            Assert.Empty(board.RecentMoves);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TryLeaveMatch_ExpiryNotConfirmed_RecordsOnlyVoluntaryDeparture()
+    {
+        ManualClock clock = new();
+        var (game, matchId) = StartMatch(clock, 3);
+        MatchObservation board = game.ReadBoard(matchId)!;
+        Guid departing = board.Players.First(player => player.PlayerId != board.CurrentTurnPlayerId).PlayerId;
+        clock.Set(board.TurnDeadlineUtc!.Value);
+
+        MatchDepartureResult result = game.TryLeaveMatch(matchId, departing, expireDueTurn: false);
+
+        Assert.True(result.IsAccepted);
+        MatchObservation after = game.ReadBoard(matchId)!;
+        Assert.Equal(departing, Assert.Single(after.RecentMoves).PlayerId);
+        Assert.Equal(MatchBoardActionKind.LeftMatch, after.RecentMoves[0].ActionKind);
+        Assert.Empty(after.PresenceDeadlinesUtc);
+    }
 
     [Fact]
     public void TryExpireTurn_AtDeadline_SkipsOnceAndStartsNextTurn()
@@ -362,9 +480,15 @@ public sealed class MatchTurnClockTests
                 board.Revision)) == MatchPlacementResult.Applied;
     }
 
-    private static (InMemoryMatchSessionStarter Game, Guid MatchId) StartMatch(ManualClock clock, int playerCount)
+    private static (InMemoryMatchSessionStarter Game, Guid MatchId) StartMatch(ManualClock clock, int playerCount,
+        RecoveryDirectory? recovery = null)
     {
-        InMemoryMatchSessionStarter game = new(clock);
+        InMemoryMatchSessionStarter game = new(clock, recovery);
+        return (game, StartMatch(game, playerCount));
+    }
+
+    private static Guid StartMatch(InMemoryMatchSessionStarter game, int playerCount)
+    {
         Guid[] players = Enumerable.Range(0, playerCount).Select(_ => Guid.NewGuid()).ToArray();
         MatchStartRequest request = new()
         {
@@ -374,7 +498,7 @@ public sealed class MatchTurnClockTests
             PlayerIds = players
         };
 
-        return (game, game.StartObserved(request).MatchId);
+        return game.StartObserved(request).MatchId;
     }
 
     private sealed class ManualClock : TimeProvider

@@ -89,24 +89,61 @@ internal sealed class MatchJournal
 
     public static void Apply(MatchRecord record, Entry entry)
     {
+        if (!ApplyPlayerAction(record, entry))
+        {
+            ApplyLifecycleEvent(record, entry);
+        }
+    }
+
+    private static bool ApplyPlayerAction(MatchRecord record, Entry entry)
+    {
         Action action = entry.Action;
         DateTimeOffset now = entry.Time;
         Guid player = action.PlayerId;
+        bool applied = true;
         switch (action.Kind)
         {
             case nameof(record.TryPlace): record.TryPlace(player, Read<MatchPlacement>(action), now); break;
             case nameof(record.TryUseMasterPlan): record.TryUseMasterPlan(player, Read<MatchMasterPlan>(action), now); break;
             case nameof(record.TryDismantle): record.TryDismantle(player, Read<MatchDismantle>(action), now); break;
             case nameof(record.TryVoteToExpel): record.TryVoteToExpel(player, Read<MatchExpulsionVote>(action), now); break;
-            case nameof(record.TryLeaveMatch): record.TryLeaveMatch(player, now); break;
-            case nameof(record.TryExpireTurn): record.TryExpireTurn(now); break;
             case nameof(record.TryConfirmPresence): record.TryConfirmPresence(player, now); break;
+            default: applied = false; break;
+        }
+
+        return applied;
+    }
+
+    private static void ApplyLifecycleEvent(MatchRecord record, Entry entry)
+    {
+        Action action = entry.Action;
+        DateTimeOffset now = entry.Time;
+        Guid player = action.PlayerId;
+        switch (action.Kind)
+        {
+            case nameof(record.TryLeaveMatch):
+                record.TryLeaveMatch(player, now, ReadOptional<bool>(action) ?? true);
+                break;
+            case nameof(record.TryExpireTurn):
+                record.TryExpireTurn(now, ReadOptional<DateTimeOffset>(action));
+                break;
+            case nameof(record.SetInfrastructureAvailability):
+                MatchInfrastructureChange change = Read<MatchInfrastructureChange>(action);
+                record.SetInfrastructureAvailability(change.Available, change.ObservedAt, now);
+                break;
             case nameof(record.TrySetConnected): record.TrySetConnected(player, false, now); break;
             case nameof(record.TryReconnect): record.TryReconnect(player, now); break;
             case nameof(record.TryTransition): record.TryTransition(Read<MatchLifecycleStatus>(action), now); break;
-            case nameof(record.PauseForRecovery): record.PauseForRecovery(now); break;
+            case nameof(record.PauseForRecovery):
+                record.PauseForRecovery(now, ReadOptional<bool>(action) ?? false);
+                break;
             default: throw new InvalidDataException("Unknown match recovery event.");
         }
+    }
+
+    private static T? ReadOptional<T>(Action action) where T : struct
+    {
+        return action.Payload.HasValue ? Read<T>(action) : null;
     }
 
     private static T Read<T>(Action action)

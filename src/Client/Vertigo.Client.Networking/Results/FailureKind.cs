@@ -16,5 +16,6 @@ public enum FailureKind
     ChannelFaulted,
     ChannelClosed,
     ConfigurationFailure,
-    TransportFailure
+    TransportFailure,
+    DependencyUnavailable
 }

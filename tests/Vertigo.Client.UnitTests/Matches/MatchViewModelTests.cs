@@ -23,6 +23,44 @@ namespace Vertigo.Client.UnitTests.Matches;
 public sealed class MatchViewModelTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApplyBoardFailure_DependencyUnavailable_WaitsForAuthoritativeSuspension(bool readingBoard)
+    {
+        CultureInfo previousCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("es-MX");
+            MatchViewModel model = new(new TextLocalizer());
+            FaultException<ServiceFault> fault = new(new ServiceFault
+            {
+                ErrorCode = ServiceErrorCodes.DependencyUnavailable,
+                MessageKey = ServiceMessageKeys.DependencyUnavailable
+            });
+
+            model.ApplyBoardFailure(fault, 1, readingBoard);
+            Assert.True(model.NeedsReconnect);
+            Assert.Equal("Conexión interrumpida", model.ConnectionTitle);
+
+            model.ObserveInfrastructureTransition(new MatchBoardChanged
+            {
+                LobbyCode = "ABC234",
+                PlayerUsername = string.Empty,
+                Revision = 2,
+                ActionKind = MatchBoardActionKind.InfrastructureSuspended
+            });
+
+            Assert.True(model.NeedsReconnect);
+            Assert.Equal("Partida temporalmente suspendida", model.ConnectionTitle);
+            Assert.Equal("Intentando restablecer el servicio...", model.ConnectionStatus);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previousCulture;
+        }
+    }
+
+    [Theory]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]

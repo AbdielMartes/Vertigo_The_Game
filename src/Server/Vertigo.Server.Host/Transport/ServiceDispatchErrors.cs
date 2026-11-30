@@ -7,6 +7,7 @@ using CoreWCF;
 using CoreWCF.Channels;
 using CoreWCF.Description;
 using CoreWCF.Dispatcher;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
@@ -31,6 +32,7 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
     private readonly Dictionary<string, (string Operation, string FaultAction)> _operations = new();
     private int _invalidMessageCount;
     private int _quotaRejectionCount;
+    private int _databaseUnavailableCount;
 
     public ServiceDispatchErrors(ILogger<ServiceDispatchErrors> logger)
     {
@@ -132,17 +134,39 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         }
         else
         {
-            Exception cause = error.GetBaseException();
-            EventId diagnostic = GetDiagnostic(error);
-            LogLevel level = diagnostic == ServiceCommunicationFailedEvent ? LogLevel.Warning : LogLevel.Error;
-            _logger.Log(level, diagnostic, "Operation {Operation} failed with {ErrorType} ({HResult}).",
-                contract.Operation, cause.GetType().FullName, cause.HResult);
-            detail.ErrorCode = ServiceErrorCodes.Unexpected;
-            detail.MessageKey = ServiceMessageKeys.Unexpected;
+            DescribeOperationFailure(error, contract.Operation, detail);
         }
 
         FaultException<ServiceFault> response = new(detail, new FaultReason(detail.ErrorCode));
         return Message.CreateMessage(version, response.CreateMessageFault(), contract.FaultAction);
+    }
+
+    private void DescribeOperationFailure(Exception error, string operation, ServiceFault detail)
+    {
+        SqlException? sql = FindCause<SqlException>(error);
+        SocketException? socket = FindCause<SocketException>(error);
+        bool unavailable = sql is not null && IsDatabaseUnavailable(sql, socket);
+        detail.ErrorCode = unavailable ? ServiceErrorCodes.DependencyUnavailable : ServiceErrorCodes.Unexpected;
+        detail.MessageKey = unavailable ? ServiceMessageKeys.DependencyUnavailable : ServiceMessageKeys.Unexpected;
+        if (!unavailable || ShouldLogRejection(ref _databaseUnavailableCount))
+        {
+            Exception cause = error.GetBaseException();
+            EventId diagnostic = GetDiagnostic(error);
+            LogLevel level = unavailable || diagnostic == ServiceCommunicationFailedEvent
+                ? LogLevel.Warning : LogLevel.Error;
+            _logger.Log(level, diagnostic,
+                "Operation {Operation} failed with {ErrorType} ({HResult}). " +
+                "SocketErrorCode: {SocketErrorCode}. SqlNumber: {SqlNumber}. " +
+                "SqlClass: {SqlClass}. Category: {FailureCategory}.",
+                operation, cause.GetType().FullName, cause.HResult, socket?.SocketErrorCode, sql?.Number,
+                sql?.Class, unavailable ? nameof(ServiceErrorCodes.DependencyUnavailable) : diagnostic.Name);
+        }
+    }
+
+    private static bool IsDatabaseUnavailable(SqlException sql, SocketException? socket)
+    {
+        // SqlClient can report a provider connection failure without a nested SocketException during startup.
+        return sql.IsTransient || socket is not null || sql.Number is -2 or 0 or 2 or 26 or 40 or 53 or 64 or 233;
     }
 
     private static bool ShouldLogRejection(ref int counter)
@@ -181,10 +205,15 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
 
     private static bool HasCause<T>(Exception error) where T : Exception
     {
-        bool found = false;
-        for (Exception? cause = error; cause is not null && !found; cause = cause.InnerException)
+        return FindCause<T>(error) is not null;
+    }
+
+    private static T? FindCause<T>(Exception error) where T : Exception
+    {
+        T? found = null;
+        for (Exception? cause = error; cause is not null && found is null; cause = cause.InnerException)
         {
-            found = cause is T;
+            found = cause as T;
         }
 
         return found;

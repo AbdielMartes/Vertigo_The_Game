@@ -5,11 +5,32 @@ using System.ServiceModel;
 using System.ServiceModel.Security;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
+using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UnitTests.Errors;
 
 public sealed class CommunicationFailureClassifierTests
 {
+    [Theory]
+    [InlineData(ServiceErrorCodes.DependencyUnavailable, FailureKind.DependencyUnavailable)]
+    [InlineData(ServiceErrorCodes.Unauthorized, FailureKind.Unexpected)]
+    [InlineData(ServiceErrorCodes.Unexpected, FailureKind.Unexpected)]
+    public void Classify_ServiceFault_PreservesTheRecoveryBoundary(string code, FailureKind expected)
+    {
+        FaultException<ServiceFault> fault = new(new ServiceFault
+        {
+            ErrorCode = code,
+            MessageKey = ServiceMessageKeys.DependencyUnavailable
+        });
+
+        FailureKind result = CommunicationFailureClassifier.Classify(fault);
+
+        Assert.Equal(expected, result);
+        Assert.Equal(expected == FailureKind.DependencyUnavailable, CommunicationFailureClassifier.CanReconnect(result));
+        Assert.False(CommunicationFailureClassifier.IsTransportFailure(fault));
+    }
+
     [Fact]
     public void Classify_WrappedCertificateFailure_ReturnsCertificateFailure()
     {

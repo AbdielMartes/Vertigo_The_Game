@@ -262,7 +262,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             }
             else if (lobby.Status == LobbyStatus.InGame && request.MatchId == lobby.MatchId)
             {
-                MatchDepartureResult departure = _gameOperations.TryLeaveMatch(lobby.MatchId, identity.PlayerId);
+                MatchDepartureResult departure = _gameOperations.TryLeaveMatch(lobby, identity.PlayerId);
                 if (departure.IsAccepted)
                 {
                     left = lobby.Remove(identity.PlayerId);
@@ -528,7 +528,38 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         return receipt;
     }
 
+    public void PersistMatchClocksForShutdown()
+    {
+        lock (_lobbyLock)
+        {
+            foreach (LobbyState lobby in _lobbies.Values.Where(lobby => lobby.Status == LobbyStatus.InGame))
+            {
+                try
+                {
+                    _gameOperations.PauseForHostShutdown(lobby.MatchId);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    ReportClockStorageFailure(lobby.MatchId, ex);
+                }
+            }
+        }
+    }
+
+    public bool HasDatabaseDependentMatch()
+    {
+        lock (_lobbyLock)
+        {
+            return _lobbies.Values.Any(lobby => lobby.Status == LobbyStatus.InGame && lobby.NeedsDatabase);
+        }
+    }
+
     public void ProcessExpiredMatchTurns()
+    {
+        ProcessMatchClocks((true, DateTimeOffset.MaxValue));
+    }
+
+    public void ProcessMatchClocks((bool Available, DateTimeOffset ObservedAt)? database)
     {
         List<(List<ILobbyCallback> Callbacks, MatchBoardChanged Notice)> notifications = new();
         lock (_lobbyLock)
@@ -537,13 +568,9 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
                 !_lobbies.Values.Any(lobby => lobby.MatchId == matchId));
             foreach (LobbyState lobby in _lobbies.Values)
             {
-                if (lobby.Status == LobbyStatus.InGame
-                    && TryExpireMatchTurn(lobby.MatchId) is Guid affectedPlayerId)
+                if (lobby.Status == LobbyStatus.InGame)
                 {
-                    if (CreateDepartureNotice(lobby, affectedPlayerId) is { } notice)
-                    {
-                        notifications.Add((lobby.GetCallbacksExcept(Guid.Empty), notice));
-                    }
+                    AdvanceMatchClock(lobby, database, notifications);
                 }
             }
         }
@@ -554,27 +581,84 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
-    private Guid? TryExpireMatchTurn(Guid matchId)
+    private void AdvanceMatchClock(LobbyState lobby, (bool Available, DateTimeOffset ObservedAt)? database,
+        List<(List<ILobbyCallback> Callbacks, MatchBoardChanged Notice)> notifications)
+    {
+        var sample = lobby.NeedsDatabase ? database : (true, DateTimeOffset.MaxValue);
+        if (sample is not { } health)
+        {
+            return;
+        }
+
+        if (TryApplyInfrastructureHealth(lobby, health))
+        {
+            MatchBoardChanged notice = CreateAvailabilityNotice(lobby, health.Available);
+            notifications.Add((lobby.GetCallbacksExcept(Guid.Empty), notice));
+        }
+
+        DateTimeOffset? cutoff = health.ObservedAt == DateTimeOffset.MaxValue ? null : health.ObservedAt;
+        if (health.Available && TryExpireMatchTurn(lobby.MatchId, cutoff) is Guid affectedPlayerId
+            && CreateDepartureNotice(lobby, affectedPlayerId) is { } departure)
+        {
+            notifications.Add((lobby.GetCallbacksExcept(Guid.Empty), departure));
+        }
+    }
+
+    private MatchBoardChanged CreateAvailabilityNotice(LobbyState lobby, bool available)
+    {
+        Guid matchId = lobby.MatchId;
+        return new MatchBoardChanged
+        {
+            LobbyCode = lobby.LobbyCode,
+            MatchId = matchId,
+            Revision = _gameOperations.ReadLatestActivity(matchId)?.Revision ?? 0,
+            PlayerUsername = string.Empty,
+            ActionKind = available ? MatchBoardActionKind.InfrastructureRestored
+                : MatchBoardActionKind.InfrastructureSuspended
+        };
+    }
+
+    private bool TryApplyInfrastructureHealth(LobbyState lobby, (bool Available, DateTimeOffset ObservedAt) health)
+    {
+        bool changed = false;
+        try
+        {
+            changed = _gameOperations.SetInfrastructureAvailability(lobby.MatchId, health.Available, health.ObservedAt);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ReportClockStorageFailure(lobby.MatchId, ex);
+        }
+
+        return changed;
+    }
+
+    private Guid? TryExpireMatchTurn(Guid matchId, DateTimeOffset? confirmedThrough)
     {
         Guid? affectedPlayerId = null;
         try
         {
-            affectedPlayerId = _gameOperations.TryExpireTurn(matchId);
+            affectedPlayerId = _gameOperations.TryExpireTurn(matchId, confirmedThrough);
             _turnClockWriteFailures.Remove(matchId);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            if (_turnClockWriteFailures.Add(matchId))
-            {
-                using IServiceScope scope = _scopeFactory.CreateScope();
-                ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
-                logger.LogWarning(TurnStorageFailedEvent,
-                    "Could not persist turn expiration for match {MatchId}. Cause: {ErrorType}. The clock will retry.",
-                    matchId, ex.GetType().Name);
-            }
+            ReportClockStorageFailure(matchId, ex);
         }
 
         return affectedPlayerId;
+    }
+
+    private void ReportClockStorageFailure(Guid matchId, Exception ex)
+    {
+        if (_turnClockWriteFailures.Add(matchId))
+        {
+            using IServiceScope scope = _scopeFactory.CreateScope();
+            ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
+            logger.LogWarning(TurnStorageFailedEvent,
+                "Could not persist the clock update for match {MatchId}. Cause: {ErrorType}. The clock will retry.",
+                matchId, ex.GetType().Name);
+        }
     }
 
     public LobbyPreparation SetReady(string lobbyCode, bool isReady, string sessionToken)

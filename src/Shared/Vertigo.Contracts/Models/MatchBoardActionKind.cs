@@ -30,5 +30,11 @@ public enum MatchBoardActionKind
     TurnSkipped,
 
     [EnumMember]
-    PresenceConfirmed
+    PresenceConfirmed,
+
+    [EnumMember]
+    InfrastructureSuspended,
+
+    [EnumMember]
+    InfrastructureRestored
 }

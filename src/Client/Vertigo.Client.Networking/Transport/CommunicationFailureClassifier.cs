@@ -6,6 +6,8 @@ using System.ServiceModel;
 using System.ServiceModel.Security;
 using System.Xml;
 using Vertigo.Client.Networking.Results;
+using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.Networking.Transport;
 
@@ -14,6 +16,12 @@ public static class CommunicationFailureClassifier
     public static FailureKind Classify(Exception exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
+        return exception is FaultException<ServiceFault> { Detail.ErrorCode: ServiceErrorCodes.DependencyUnavailable }
+            ? FailureKind.DependencyUnavailable : ClassifyTransportChain(exception);
+    }
+
+    private static FailureKind ClassifyTransportChain(Exception exception)
+    {
         FailureKind failure = FailureKind.Unexpected;
         for (Exception? cause = exception; cause is not null && cause is not FaultException;
              cause = cause.InnerException)
@@ -30,13 +38,13 @@ public static class CommunicationFailureClassifier
 
     public static bool IsTransportFailure(Exception exception)
     {
-        return Classify(exception) != FailureKind.Unexpected;
+        return Classify(exception) is not (FailureKind.Unexpected or FailureKind.DependencyUnavailable);
     }
 
     public static bool CanReconnect(FailureKind failure)
     {
         return failure is FailureKind.ServerUnreachable or FailureKind.TransportFailure or FailureKind.Timeout
-            or FailureKind.ChannelFaulted or FailureKind.ChannelClosed;
+            or FailureKind.ChannelFaulted or FailureKind.ChannelClosed or FailureKind.DependencyUnavailable;
     }
 
     private static int GetPriority(FailureKind failure)

@@ -43,6 +43,8 @@ internal sealed class MatchRecord
     private long _latestGameplayRevision = InitialBoardRevision;
     private long _votingRevision;
     private DateTimeOffset? _recoveryPausedAt;
+    private bool _preserveTurnAfterRestart;
+    private DateTimeOffset? _infrastructurePausedAt;
     private readonly Guid _readInstance = Guid.NewGuid();
     private readonly Dictionary<Guid, long> _handRevisions = new();
     private long _pileRevision = 1;
@@ -249,7 +251,8 @@ internal sealed class MatchRecord
         {
             RoundNumber = _roundNumber,
             CurrentTurnPlayerId = _currentTurnPlayerId,
-            DeadlineUtc = _turnDeadlineUtc,
+            DeadlineUtc = _infrastructurePausedAt.HasValue || _recoveryPausedAt.HasValue ? null : _turnDeadlineUtc,
+            InfrastructureSuspended = _infrastructurePausedAt.HasValue,
             EndReason = _endReason,
             WinnerIds = _winnerIds.ToList()
         };
@@ -532,13 +535,17 @@ internal sealed class MatchRecord
         pile.CardCount = pile.TopCardNumber.HasValue ? 1 : 0;
     }
 
-    public MatchDepartureResult TryLeaveMatch(Guid playerId, DateTimeOffset now)
+    public MatchDepartureResult TryLeaveMatch(Guid playerId, DateTimeOffset now, bool expireDueTurn = true)
     {
         bool accepted = Creation.PlayerIds.Contains(playerId);
         long previousRevision = _boardRevision;
         if (accepted && !IsTerminal && _activePlayerIds.Contains(playerId))
         {
-            TryExpireTurn(now);
+            if (expireDueTurn)
+            {
+                TryExpireTurn(now);
+            }
+
             if (!IsTerminal && _activePlayerIds.Contains(playerId))
             {
                 RemoveActivePlayer(playerId, MatchBoardActionKind.LeftMatch, now);
@@ -548,13 +555,15 @@ internal sealed class MatchRecord
         return new MatchDepartureResult(accepted, _boardRevision != previousRevision);
     }
 
-    public Guid? TryExpireTurn(DateTimeOffset now)
+    public Guid? TryExpireTurn(DateTimeOffset now, DateTimeOffset? confirmedThrough = null)
     {
         Guid? affectedPlayerId = null;
-        if (!IsTerminal && !_recoveryPausedAt.HasValue)
+        if (!IsTerminal && !_recoveryPausedAt.HasValue && !_infrastructurePausedAt.HasValue)
         {
+            DateTimeOffset cutoff = confirmedThrough.HasValue && confirmedThrough.Value < now
+                ? confirmedThrough.Value : now;
             Guid expiredPlayerId = _presenceDeadlinesUtc
-                .Where(entry => entry.Value <= now)
+                .Where(entry => entry.Value <= cutoff)
                 .OrderBy(entry => entry.Value)
                 .Select(entry => entry.Key)
                 .FirstOrDefault();
@@ -564,7 +573,7 @@ internal sealed class MatchRecord
                 RemoveActivePlayer(expiredPlayerId, MatchBoardActionKind.TurnExpired, now);
                 affectedPlayerId = expiredPlayerId;
             }
-            else if (IsTurnExpired(now))
+            else if (IsTurnExpired(cutoff))
             {
                 Guid skippedPlayerId = _currentTurnPlayerId;
                 _presenceDeadlinesUtc.Add(skippedPlayerId, _turnDeadlineUtc!.Value + PresenceGraceDuration);
@@ -581,7 +590,7 @@ internal sealed class MatchRecord
 
     public bool TryConfirmPresence(Guid playerId, DateTimeOffset now)
     {
-        bool confirmed = !IsTerminal && playerId != _currentTurnPlayerId
+        bool confirmed = !IsTerminal && !_infrastructurePausedAt.HasValue && playerId != _currentTurnPlayerId
             && !_disconnectedPlayerIds.Contains(playerId)
             && _presenceDeadlinesUtc.TryGetValue(playerId, out DateTimeOffset deadline) && now < deadline;
         if (confirmed)
@@ -720,9 +729,7 @@ internal sealed class MatchRecord
             ContinueRound(playerId, now, advanceTurn: wasCurrentPlayer);
             if (!IsTerminal)
             {
-                MatchLifecycleStatus status = _disconnectedPlayerIds.Count == _activePlayerIds.Count
-                        ? MatchLifecycleStatus.Suspended : MatchLifecycleStatus.Running;
-                AdvanceLifecycle(status, now);
+                AdvanceLifecycle(GetConnectedLifecycle(), now);
             }
         }
     }
@@ -865,9 +872,7 @@ internal sealed class MatchRecord
                 : _disconnectedPlayerIds.Add(playerId);
             if (changed)
             {
-                MatchLifecycleStatus status = _disconnectedPlayerIds.Count == _activePlayerIds.Count
-                    ? MatchLifecycleStatus.Suspended : MatchLifecycleStatus.Running;
-                AdvanceLifecycle(status, now);
+                AdvanceLifecycle(GetConnectedLifecycle(), now);
             }
         }
 
@@ -878,12 +883,12 @@ internal sealed class MatchRecord
     {
         MatchReconnectResult result = MatchReconnectResult.Rejected;
         if (!IsTerminal && _activePlayerIds.Contains(playerId)
-            && !HasPresenceExpired(playerId, _recoveryPausedAt ?? now))
+            && !HasPresenceExpired(playerId, _infrastructurePausedAt ?? _recoveryPausedAt ?? now))
         {
             if (_disconnectedPlayerIds.Remove(playerId))
             {
                 ResumeAfterRecovery(now);
-                AdvanceLifecycle(MatchLifecycleStatus.Running, now);
+                AdvanceLifecycle(GetConnectedLifecycle(), now);
                 result = MatchReconnectResult.Reconnected;
             }
             else
@@ -895,14 +900,19 @@ internal sealed class MatchRecord
         return result;
     }
 
-    public bool PauseForRecovery(DateTimeOffset lastEvent)
+    public bool PauseForRecovery(DateTimeOffset lastEvent, bool preserveTurn = false)
     {
         bool paused = !IsTerminal && !_recoveryPausedAt.HasValue;
         if (paused)
         {
             _disconnectedPlayerIds.UnionWith(_activePlayerIds);
             _recoveryPausedAt = lastEvent;
-            _turnDeadlineUtc = null;
+            _preserveTurnAfterRestart = preserveTurn;
+            if (!preserveTurn && !_infrastructurePausedAt.HasValue)
+            {
+                _turnDeadlineUtc = null;
+            }
+
             _turnRevision++;
             AdvanceGameplayRevision();
             AdvanceLifecycle(MatchLifecycleStatus.Suspended, lastEvent);
@@ -913,24 +923,121 @@ internal sealed class MatchRecord
 
     private void ResumeAfterRecovery(DateTimeOffset now)
     {
-        if (_recoveryPausedAt is DateTimeOffset pausedAt)
+        if (_infrastructurePausedAt.HasValue)
         {
-            TimeSpan elapsed = now >= pausedAt ? now - pausedAt : TimeSpan.Zero;
-            foreach (Guid playerId in _presenceDeadlinesUtc.Keys.ToArray())
-            {
-                _presenceDeadlinesUtc[playerId] += elapsed;
-            }
-
-            if (_presenceDeadlinesUtc.Count > 0 && elapsed > TimeSpan.Zero)
-            {
-                _presenceRevision++;
-            }
-
             _recoveryPausedAt = null;
-            BeginTurn(_currentTurnPlayerId, now);
+        }
+        else if (_recoveryPausedAt is DateTimeOffset pausedAt)
+        {
+            RestoreAfterHostPause(now, pausedAt);
+        }
+
+        _preserveTurnAfterRestart = false;
+    }
+
+    private void RestoreAfterHostPause(DateTimeOffset now, DateTimeOffset pausedAt)
+    {
+        _recoveryPausedAt = null;
+        if (_preserveTurnAfterRestart)
+        {
+            RestoreDeadlines(now, pausedAt);
+            _turnRevision++;
+            _presenceRevision++;
             AdvanceGameplayRevision();
+            return;
+        }
+
+        // Legacy recovery entries did not store the live turn deadline.
+        RestoreLegacyRecovery(now, pausedAt);
+    }
+
+    private void RestoreLegacyRecovery(DateTimeOffset now, DateTimeOffset pausedAt)
+    {
+        TimeSpan elapsed = now >= pausedAt ? now - pausedAt : TimeSpan.Zero;
+        foreach (Guid playerId in _presenceDeadlinesUtc.Keys.ToArray())
+        {
+            _presenceDeadlinesUtc[playerId] += elapsed;
+        }
+
+        if (_presenceDeadlinesUtc.Count > 0 && elapsed > TimeSpan.Zero)
+        {
+            _presenceRevision++;
+        }
+
+        BeginTurn(_currentTurnPlayerId, now);
+        AdvanceGameplayRevision();
+    }
+
+    private MatchLifecycleStatus GetConnectedLifecycle()
+    {
+        return _infrastructurePausedAt.HasValue || _disconnectedPlayerIds.Count == _activePlayerIds.Count
+            ? MatchLifecycleStatus.Suspended : MatchLifecycleStatus.Running;
+    }
+
+    public bool SetInfrastructureAvailability(bool available, DateTimeOffset observedAt, DateTimeOffset now)
+    {
+        bool changed = false;
+        if (!IsTerminal)
+        {
+            changed = available
+                ? ResumeInfrastructure(now)
+                : PauseInfrastructure(observedAt);
+            if (changed)
+            {
+                _turnRevision++;
+                _presenceRevision++;
+                AdvanceGameplayRevision();
+                AdvanceLifecycle(GetConnectedLifecycle(), now);
+            }
+        }
+
+        return changed;
+    }
+
+    private bool PauseInfrastructure(DateTimeOffset observedAt)
+    {
+        bool changed = !_infrastructurePausedAt.HasValue && !_recoveryPausedAt.HasValue;
+        if (changed)
+        {
+            _infrastructurePausedAt = observedAt;
+        }
+
+        return changed;
+    }
+
+    private bool ResumeInfrastructure(DateTimeOffset now)
+    {
+        bool resumed = _infrastructurePausedAt is not null && !_recoveryPausedAt.HasValue;
+        if (resumed && _infrastructurePausedAt is DateTimeOffset pausedAt)
+        {
+            RestoreDeadlines(now, pausedAt);
+            _infrastructurePausedAt = null;
+        }
+
+        return resumed;
+    }
+
+    private void RestoreDeadlines(DateTimeOffset now, DateTimeOffset pausedAt)
+    {
+        if (_turnDeadlineUtc is DateTimeOffset deadline)
+        {
+            _turnDeadlineUtc = now + Remaining(deadline, pausedAt, TurnDuration);
+        }
+
+        foreach (Guid playerId in _presenceDeadlinesUtc.Keys.ToArray())
+        {
+            _presenceDeadlinesUtc[playerId] =
+                now + Remaining(_presenceDeadlinesUtc[playerId], pausedAt, PresenceGraceDuration);
         }
     }
+
+    private static TimeSpan Remaining(DateTimeOffset deadline, DateTimeOffset pausedAt, TimeSpan maximum)
+    {
+        long ticks = Math.Clamp((deadline - pausedAt).Ticks, 0, maximum.Ticks);
+        return TimeSpan.FromTicks(ticks);
+    }
+
+    public bool IsInfrastructureSuspended => _infrastructurePausedAt.HasValue;
 
     public bool IsTerminal => LifecycleStatus is MatchLifecycleStatus.Finished or MatchLifecycleStatus.Cancelled;
 
@@ -940,6 +1047,7 @@ internal sealed class MatchRecord
         if (!IsTerminal && (next is MatchLifecycleStatus.Finished or MatchLifecycleStatus.Cancelled))
         {
             _turnDeadlineUtc = null;
+            _infrastructurePausedAt = null;
             _turnRevision++;
             ClearTransientGroups();
             AdvanceLifecycle(next, changedAtUtc);

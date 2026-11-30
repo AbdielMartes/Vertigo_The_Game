@@ -3,6 +3,7 @@ using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
+using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.Networking.Proxies;
@@ -62,7 +63,9 @@ public sealed class ServiceCaller : IServiceCaller
         catch (FaultException<ServiceFault> ex) when (ex.Detail is { } detail
             && !string.IsNullOrWhiteSpace(detail.ErrorCode) && !string.IsNullOrWhiteSpace(detail.MessageKey))
         {
-            result = ClientResult<TResult>.BusinessFailure(detail.ErrorCode, detail.MessageKey);
+            result = detail.ErrorCode == ServiceErrorCodes.DependencyUnavailable
+                ? ClientResult<TResult>.TechnicalFailure(FailureKind.DependencyUnavailable)
+                : ClientResult<TResult>.BusinessFailure(detail.ErrorCode, detail.MessageKey);
         }
         catch (Exception ex)
         {

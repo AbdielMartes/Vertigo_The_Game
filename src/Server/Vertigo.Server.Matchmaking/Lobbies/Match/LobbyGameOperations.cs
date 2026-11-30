@@ -120,14 +120,24 @@ public sealed class LobbyGameOperations
         return _commands.TryConfirmPresence(matchId, playerId);
     }
 
-    public Guid? TryExpireTurn(Guid matchId)
+    public Guid? TryExpireTurn(Guid matchId, DateTimeOffset? confirmedThrough)
     {
-        return _commands.TryExpireTurn(matchId);
+        return _commands.TryExpireTurn(matchId, confirmedThrough);
     }
 
-    public MatchDepartureResult TryLeaveMatch(Guid matchId, Guid playerId)
+    public void PauseForHostShutdown(Guid matchId)
     {
-        return _commands.TryLeaveMatch(matchId, playerId);
+        _commands.PauseForHostShutdown(matchId);
+    }
+
+    public bool SetInfrastructureAvailability(Guid matchId, bool available, DateTimeOffset observedAt)
+    {
+        return _commands.TrySetInfrastructureAvailability(matchId, available, observedAt);
+    }
+
+    public MatchDepartureResult TryLeaveMatch(LobbyState lobby, Guid playerId)
+    {
+        return _commands.TryLeaveMatch(lobby.MatchId, playerId, expireDueTurn: !lobby.NeedsDatabase);
     }
 
     public bool TryReconnect(LobbyState lobby, Guid playerId)

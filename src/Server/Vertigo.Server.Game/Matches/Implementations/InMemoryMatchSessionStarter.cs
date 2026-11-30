@@ -56,7 +56,7 @@ public sealed class InMemoryMatchSessionStarter :
                 _matchesByLobby.Add(header.Session.LobbyInstanceId, record);
                 DateTimeOffset lastEvent = _journalPositions[id].LastEvent;
                 Apply(record, new(lastEvent, new(nameof(MatchRecord.PauseForRecovery), Guid.Empty)),
-                    record.PauseForRecovery);
+                    now => record.PauseForRecovery(now));
                 if (header.Lobby is not null)
                 {
                     _recoveredMatches.Add((header.Session, header.Lobby, record.ActivePlayers));
@@ -325,33 +325,65 @@ public sealed class InMemoryMatchSessionStarter :
         return result;
     }
 
-    public MatchDepartureResult TryLeaveMatch(Guid matchId, Guid playerId)
+    public MatchDepartureResult TryLeaveMatch(Guid matchId, Guid playerId, bool expireDueTurn = true)
     {
         MatchDepartureResult result = default;
         lock (_syncRoot)
         {
             if (_matchesById.TryGetValue(matchId, out MatchRecord? record))
             {
-                result = Apply(record, Entry(nameof(MatchRecord.TryLeaveMatch), playerId),
-                    now => record.TryLeaveMatch(playerId, now));
+                MatchJournal.Entry entry = Entry(nameof(MatchRecord.TryLeaveMatch), playerId, expireDueTurn);
+                result = Apply(record, entry, now => record.TryLeaveMatch(playerId, now, expireDueTurn));
             }
         }
 
         return result;
     }
 
-    public Guid? TryExpireTurn(Guid matchId)
+    public Guid? TryExpireTurn(Guid matchId, DateTimeOffset? confirmedThrough = null)
     {
         Guid? affectedPlayerId = null;
         lock (_syncRoot)
         {
             if (_matchesById.TryGetValue(matchId, out MatchRecord? record))
             {
-                affectedPlayerId = Apply(record, Entry(nameof(MatchRecord.TryExpireTurn), Guid.Empty), record.TryExpireTurn);
+                MatchJournal.Entry entry = confirmedThrough.HasValue
+                    ? Entry(nameof(MatchRecord.TryExpireTurn), Guid.Empty, confirmedThrough.Value)
+                    : Entry(nameof(MatchRecord.TryExpireTurn), Guid.Empty);
+                affectedPlayerId = Apply(record, entry, now => record.TryExpireTurn(now, confirmedThrough));
             }
         }
 
         return affectedPlayerId;
+    }
+
+    public void PauseForHostShutdown(Guid matchId)
+    {
+        lock (_syncRoot)
+        {
+            if (_matchesById.TryGetValue(matchId, out MatchRecord? record))
+            {
+                Apply(record, Entry(nameof(MatchRecord.PauseForRecovery), Guid.Empty, true),
+                    now => record.PauseForRecovery(now, preserveTurn: true));
+            }
+        }
+    }
+
+    public bool TrySetInfrastructureAvailability(Guid matchId, bool available, DateTimeOffset observedAt)
+    {
+        bool changed = false;
+        lock (_syncRoot)
+        {
+            if (_matchesById.TryGetValue(matchId, out MatchRecord? record)
+                && available == record.IsInfrastructureSuspended)
+            {
+                MatchInfrastructureChange change = new(available, observedAt);
+                changed = Apply(record, Entry(nameof(MatchRecord.SetInfrastructureAvailability), Guid.Empty, change),
+                    now => record.SetInfrastructureAvailability(change.Available, change.ObservedAt, now));
+            }
+        }
+
+        return changed;
     }
 
     public (MatchLifecycleStatus Status, long Revision)? ReadLifecycle(Guid matchId)

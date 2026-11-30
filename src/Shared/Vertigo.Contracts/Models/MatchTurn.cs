@@ -14,6 +14,9 @@ public sealed class MatchTurn
     [DataMember(EmitDefaultValue = false)]
     public DateTimeOffset? DeadlineUtc { get; set; }
 
+    [DataMember(EmitDefaultValue = false)]
+    public bool InfrastructureSuspended { get; set; }
+
     [DataMember]
     public MatchEndReason EndReason { get; set; }
 

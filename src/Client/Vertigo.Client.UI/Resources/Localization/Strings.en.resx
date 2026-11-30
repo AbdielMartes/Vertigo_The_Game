@@ -962,4 +962,25 @@
   <data name="Connection.SaveSettings" xml:space="preserve"><value>Save settings</value></data>
   <data name="Connection.Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Connection.Check" xml:space="preserve"><value>Check connection</value></data>
+  <data name="Error.ServiceUnavailable" xml:space="preserve">
+    <value>The service is temporarily unavailable.</value>
+  </data>
+  <data name="Match.Connection.Infrastructure.Title" xml:space="preserve">
+    <value>Match temporarily suspended</value>
+  </data>
+  <data name="Match.Connection.Infrastructure.Message" xml:space="preserve">
+    <value>The server is experiencing temporary problems. Your match will continue when service is restored.</value>
+  </data>
+  <data name="Match.Connection.Infrastructure.Status" xml:space="preserve">
+    <value>Trying to restore service...</value>
+  </data>
+  <data name="Match.Connection.Interrupted.Title" xml:space="preserve">
+    <value>Connection interrupted</value>
+  </data>
+  <data name="Match.Connection.Interrupted.Message" xml:space="preserve">
+    <value>Communication with the server was lost. We are trying to reconnect you to the match.</value>
+  </data>
+  <data name="Match.Connection.Interrupted.Status" xml:space="preserve">
+    <value>Trying to reconnect...</value>
+  </data>
 </root>
