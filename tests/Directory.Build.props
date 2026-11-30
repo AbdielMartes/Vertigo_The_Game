@@ -1,0 +1,28 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Vertigo.Server.Game.Tests'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Server.Matchmaking.Tests'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.UnitTests'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.MatchBoard.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.LobbyPreparation.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.Reconnection.Smoke'">
+    <Compile Include="$(MSBuildThisFileDirectory)Support/MatchObservation.cs" Link="Support/MatchObservation.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Support/MatchRead.cs" Link="Support/MatchRead.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Support/MatchReads.cs" Link="Support/MatchReads.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Vertigo.Server.Matchmaking.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Support/ServiceMatchReads.cs" Link="Support/ServiceMatchReads.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Vertigo.Client.MatchBoard.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.LobbyPreparation.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.Reconnection.Smoke'">
+    <Compile Include="$(MSBuildThisFileDirectory)Support/ProxyMatchReads.cs" Link="Support/ProxyMatchReads.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Vertigo.Client.UnitTests'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.LobbyPreparation.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.Multiplayer.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.Networking.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.PrivateInvitations.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.Reconnection.Smoke'">
+    <Compile Include="$(MSBuildThisFileDirectory)Support/SmokeDiagnostic.cs" Link="Support/SmokeDiagnostic.cs" />
+  </ItemGroup>
+</Project>

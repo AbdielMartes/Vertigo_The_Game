@@ -6,6 +6,26 @@ namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 
 public sealed class LobbyStateTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public void Constructor_InvalidMaxPlayers_IdentifiesSettingsArgument(int maxPlayers)
+    {
+        LobbySettings settings = new()
+        {
+            LobbyCode = "ABC234",
+            HostPlayerId = Guid.NewGuid(),
+            IsPublic = true,
+            MaxPlayers = maxPlayers,
+            CreatedAtUtc = DateTimeOffset.UnixEpoch
+        };
+
+        ArgumentOutOfRangeException error = Assert.Throws<ArgumentOutOfRangeException>(() => new LobbyState(settings));
+
+        Assert.Equal(nameof(settings), error.ParamName);
+        Assert.Contains("MaxPlayers must be between 2 and 6.", error.Message);
+    }
+
     [Fact]
     public void Remove_Host_TransfersHostToLongestPresentPlayer()
     {

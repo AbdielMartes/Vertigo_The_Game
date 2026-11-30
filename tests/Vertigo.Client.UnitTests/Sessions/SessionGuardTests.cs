@@ -3,6 +3,7 @@ using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Sessions.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Services;
 using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UnitTests.Sessions;
 
@@ -12,14 +13,14 @@ public sealed class SessionGuardTests
     public void Invalidate_CurrentSession_ClosesChannelsAndNavigatesToAccess()
     {
         PlayerSession sessions = new(TimeProvider.System);
-        SessionSnapshot current = PlayerSessionTests.CreateSnapshot("token-1");
+        UserSession current = PlayerSessionTests.CreateSession("token-1");
         sessions.SetSession(current);
         Navigator navigator = new();
         navigator.NavigateTo(NavigationPage.Home);
         FakeTransportCleaner transport = new();
         SessionGuard guard = new(sessions, navigator, transport);
 
-        guard.Invalidate(current, ServiceMessageKeys.Unauthorized);
+        guard.Invalidate(sessions.Generation, ServiceMessageKeys.Unauthorized);
 
         Assert.False(sessions.IsAuthenticated);
         Assert.Equal(NavigationPage.Access, navigator.CurrentPage);
@@ -32,18 +33,19 @@ public sealed class SessionGuardTests
     public void Invalidate_StaleResponse_DoesNotCloseNewSessionOrTransport()
     {
         PlayerSession sessions = new(TimeProvider.System);
-        SessionSnapshot previous = PlayerSessionTests.CreateSnapshot("token-1");
-        SessionSnapshot current = PlayerSessionTests.CreateSnapshot("token-2");
+        UserSession previous = PlayerSessionTests.CreateSession("token-1");
+        UserSession current = PlayerSessionTests.CreateSession("token-2");
         sessions.SetSession(previous);
+        long? previousGeneration = sessions.Generation;
         sessions.SetSession(current);
         Navigator navigator = new();
         navigator.NavigateTo(NavigationPage.Home);
         FakeTransportCleaner transport = new();
         SessionGuard guard = new(sessions, navigator, transport);
 
-        guard.Invalidate(previous, ServiceMessageKeys.Unauthorized);
+        guard.Invalidate(previousGeneration, ServiceMessageKeys.Unauthorized);
 
-        Assert.Same(current, sessions.GetActiveSession());
+        Assert.Equal(current.PlayerId, sessions.PlayerId);
         Assert.Equal(NavigationPage.Home, navigator.CurrentPage);
         Assert.Equal(0, transport.DisconnectCount);
         Assert.Null(guard.TakeInvalidationMessage());
@@ -65,13 +67,39 @@ public sealed class SessionGuardTests
         Assert.Equal(1, transport.DisconnectCount);
     }
 
+    [Fact]
+    public void Invalidate_WhileDisconnecting_RejectsReplacementUntilCleanupCompletes()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        sessions.SetSession(PlayerSessionTests.CreateSession("token-1"));
+        long? generation = sessions.Generation;
+        UserSession replacement = PlayerSessionTests.CreateSession("token-2");
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new()
+        {
+            Disconnecting = () => Assert.False(sessions.TrySetSession(replacement))
+        };
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(generation);
+        guard.Invalidate(generation);
+        Assert.True(sessions.TrySetSession(replacement));
+
+        Assert.Equal(NavigationPage.Access, navigator.CurrentPage);
+        Assert.Equal(1, transport.DisconnectCount);
+        Assert.Equal(replacement.PlayerId, sessions.PlayerId);
+    }
+
     private sealed class FakeTransportCleaner : ISessionTransportCleaner
     {
         public int DisconnectCount { get; private set; }
+        public Action? Disconnecting { get; init; }
 
         public void DisconnectAll()
         {
             DisconnectCount++;
+            Disconnecting?.Invoke();
         }
     }
 }

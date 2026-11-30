@@ -29,6 +29,20 @@ public class FriendshipService : IFriendshipService
         return _queries.GetFriendsForPlayer(identity.PlayerId);
     }
 
+    public DirectoryPage<FriendEntry, PlayerDirectoryCursor> GetFriendsPage(
+        DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken)
+    {
+        SessionIdentity identity = _sessions.RequireRegistered(sessionToken);
+        return _queries.GetFriendsPage(identity.PlayerId, request);
+    }
+
+    public DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor> GetPendingFriendRequestsPage(
+        DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken)
+    {
+        SessionIdentity identity = _sessions.RequireRegistered(sessionToken);
+        return _queries.GetPendingRequestsPage(identity.PlayerId, request);
+    }
+
     public List<PlayerSearchEntry> SearchPlayers(string searchTerm, string sessionToken)
     {
         SessionIdentity identity = _sessions.RequireRegistered(sessionToken);

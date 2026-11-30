@@ -1,11 +1,13 @@
 using System.ServiceModel;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
-using Vertigo.Client.Networking;
+using Vertigo.Client.MatchBoard.Smoke;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Sessions.Interfaces;
-using Vertigo.Contracts.Models;
+using Vertigo.Client.Networking;
 using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 const int MaximumMatchAttempts = 12;
 
@@ -30,7 +32,7 @@ catch (FaultException<ServiceFault> exception)
 }
 catch (TimeoutException)
 {
-    Console.Error.WriteLine("FAIL TIMEOUT: GetMatchBoard smoke timed out.");
+    Console.Error.WriteLine("FAIL TIMEOUT: Match group smoke timed out.");
     exitCode = 1;
 }
 catch (CommunicationException exception)
@@ -63,7 +65,7 @@ static async Task<bool> RunMatchAsync()
         SmokeParticipant hostPlayer = new(hostLobby, hostSession);
         SmokeParticipant memberPlayer = new(memberLobby, memberSession);
         (string lobbyCode, Guid matchId) = StartSmokeMatch(hostPlayer, new[] { memberPlayer });
-        (MatchBoardSnapshot first, MatchBoardSnapshot second) =
+        (MatchObservation first, MatchObservation second) =
             VerifyOpeningBoards(hostPlayer, memberPlayer, (lobbyCode, matchId));
         (MatchPrivateHand hostHand, MatchPrivateHand memberHand) =
             VerifyOpeningHands(hostPlayer, memberPlayer, (lobbyCode, first, second));
@@ -135,7 +137,7 @@ static (string LobbyCode, Guid MatchId) StartSmokeMatch(
     return (lobbyCode, started.MatchId);
 }
 
-static (MatchBoardSnapshot Host, MatchBoardSnapshot Member) VerifyOpeningBoards(
+static (MatchObservation Host, MatchObservation Member) VerifyOpeningBoards(
     SmokeParticipant host, SmokeParticipant member, (string LobbyCode, Guid MatchId) match)
 {
     string lobbyCode = match.LobbyCode;
@@ -146,8 +148,8 @@ static (MatchBoardSnapshot Host, MatchBoardSnapshot Member) VerifyOpeningBoards(
     Require(membership?.LobbyCode == lobbyCode && membership.MatchId == matchId,
         "Current lobby does not match the running match.");
 
-    MatchBoardSnapshot first = host.Lobby.GetMatchBoard(lobbyCode, host.Session.Token);
-    MatchBoardSnapshot second = member.Lobby.GetMatchBoard(lobbyCode, member.Session.Token);
+    MatchObservation first = host.Lobby.ReadBoard(lobbyCode, host.Session.Token);
+    MatchObservation second = member.Lobby.ReadBoard(lobbyCode, member.Session.Token);
     Require(first.MatchId == matchId, "Host board has wrong MatchId.");
     Require(second.MatchId == matchId, "Member board has wrong MatchId.");
     Require(first.Players.Count == 2 && second.Players.Count == 2,
@@ -161,11 +163,11 @@ static (MatchBoardSnapshot Host, MatchBoardSnapshot Member) VerifyOpeningBoards(
 
 static (MatchPrivateHand Host, MatchPrivateHand Member) VerifyOpeningHands(
     SmokeParticipant host, SmokeParticipant member,
-    (string LobbyCode, MatchBoardSnapshot Host, MatchBoardSnapshot Member) match)
+    (string LobbyCode, MatchObservation Host, MatchObservation Member) match)
 {
     string lobbyCode = match.LobbyCode;
-    MatchBoardSnapshot first = match.Host;
-    MatchBoardSnapshot second = match.Member;
+    MatchObservation first = match.Host;
+    MatchObservation second = match.Member;
     MatchPrivateHand hostHand = host.Lobby.GetMatchPrivateHand(lobbyCode, host.Session.Token);
     MatchPrivateHand memberHand = member.Lobby.GetMatchPrivateHand(lobbyCode, member.Session.Token);
     Require(first.ServerTimeUtc.HasValue && first.ServerTimeUtc < first.TurnDeadlineUtc,
@@ -206,14 +208,14 @@ static void VerifyWrongTurn(
     }
 
     Require(wrongTurnDenied, "Placement outside the player's turn was not rejected.");
-    Require(host.Lobby.GetMatchBoard(match.LobbyCode, host.Session.Token).Revision == match.HostRevision,
+    Require(host.Lobby.ReadBoard(match.LobbyCode, host.Session.Token).Revision == match.HostRevision,
         "Rejected placement changed the board revision.");
     Console.WriteLine("PASS: WRONG TURN REJECTED WITHOUT CHANGING BOARD");
 }
 
 static void VerifyUnearnedMasterPlan(
     (SmokeParticipant Player, MatchPrivateHand Hand) opening,
-    MatchBoardSnapshot first, string lobbyCode)
+    MatchObservation first, string lobbyCode)
 {
     bool planRequired = false;
     try
@@ -234,7 +236,7 @@ static void VerifyUnearnedMasterPlan(
     }
 
     Require(planRequired, "Using a master plan without earning one did not return the expected fault.");
-    MatchBoardSnapshot afterRejectedPlan = opening.Player.Lobby.GetMatchBoard(lobbyCode, opening.Player.Session.Token);
+    MatchObservation afterRejectedPlan = opening.Player.Lobby.ReadBoard(lobbyCode, opening.Player.Session.Token);
     Require(afterRejectedPlan.Revision == first.Revision && afterRejectedPlan.RecentMoves.Count == 0,
         "The rejected master plan changed the revision or added a move.");
     Console.WriteLine("PASS: MASTER PLAN REQUIRED FAULT LEAVES HISTORY UNCHANGED");
@@ -282,7 +284,7 @@ static void VerifyReconnectedMember(
     MatchPrivateHand resumedHand = member.Lobby.GetMatchPrivateHand(state.LobbyCode, member.Session.Token);
     Require(resumedHand.MatchId == state.OriginalHand.MatchId && resumedHand.PlayerId == state.OriginalHand.PlayerId
         && resumedHand.Cards.SequenceEqual(state.ExpectedCards), "Private hand changed after reconnecting.");
-    MatchBoardMove latest = member.Lobby.GetMatchBoard(state.LobbyCode, member.Session.Token).RecentMoves.Last();
+    MatchBoardMove latest = member.Lobby.ReadBoard(state.LobbyCode, member.Session.Token).RecentMoves.Last();
     Require(latest.ActionKind == MatchBoardActionKind.Placement && latest.PlayerId == opening.Session.PlayerId
         && latest.PlayerUsername == opening.Session.Username && latest.PilePosition == opening.Move.PilePosition
         && latest.CardNumbers.SequenceEqual(new[] { opening.Move.CardNumber }),
@@ -390,7 +392,7 @@ static async Task RunExpulsionVoteAsync()
 
     SmokeParticipant host = clients[0];
     string lobbyCode = StartSmokeMatch(host, clients[1..]).LobbyCode;
-    MatchBoardSnapshot initial = host.Lobby.GetMatchBoard(lobbyCode, host.Session.Token);
+    MatchObservation initial = host.Lobby.ReadBoard(lobbyCode, host.Session.Token);
     SmokeParticipant target = clients.First(client =>
         client.Session.PlayerId != initial.CurrentTurnPlayerId);
     SmokeParticipant[] voters = clients.Where(client =>
@@ -408,13 +410,16 @@ static async Task RunExpulsionVoteAsync()
             ExpectedVotingRevision = initial.VotingRevision
         };
         VerifyRejectedVotes(request, voters[0], (outsiderLobby, outsiderToken));
-        MatchBoardSnapshot unchanged = host.Lobby.GetMatchBoard(lobbyCode, host.Session.Token);
+        MatchObservation unchanged = host.Lobby.ReadBoard(lobbyCode, host.Session.Token);
         Require(unchanged.Revision == initial.Revision && unchanged.ExpulsionVotes.Count == 0,
             "A rejected vote changed the board.");
-        MatchBoardSnapshot recorded = RecordFirstVote(request, voters, target.Session.PlayerId);
+        MatchObservation recorded = RecordFirstVote(request, voters, target.Session.PlayerId);
 
         request.SessionToken = voters[1].Session.Token;
-        MatchBoardSnapshot expelled = voters[1].Lobby.VoteToExpelMatchPlayer(request);
+        MatchActionReceipt receipt = voters[1].Lobby.VoteToExpelMatchPlayer(request);
+        MatchObservation expelled = voters[1].Lobby.ReadBoard(lobbyCode, request.SessionToken);
+        Require(receipt.MatchId == expelled.MatchId && receipt.Revision == expelled.Revision,
+            "The expulsion receipt did not identify the resulting board.");
         Require(expelled.ExpelledPlayerIds.SequenceEqual(new[] { target.Session.PlayerId })
             && expelled.ExpulsionVotes.Count == 0 && initial.CurrentTurnPlayerId == expelled.CurrentTurnPlayerId
             && initial.TurnDeadlineUtc == expelled.TurnDeadlineUtc,
@@ -464,11 +469,14 @@ static void VerifyRejectedVotes(
     request.SessionToken = voter.Session.Token;
 }
 
-static MatchBoardSnapshot RecordFirstVote(
+static MatchObservation RecordFirstVote(
     MatchExpulsionVoteRequest request, SmokeParticipant[] voters, Guid targetId)
 {
     string lobbyCode = request.LobbyCode;
-    MatchBoardSnapshot recorded = voters[0].Lobby.VoteToExpelMatchPlayer(request);
+    MatchActionReceipt receipt = voters[0].Lobby.VoteToExpelMatchPlayer(request);
+    MatchObservation recorded = voters[0].Lobby.ReadBoard(lobbyCode, request.SessionToken);
+    Require(receipt.MatchId == recorded.MatchId && receipt.Revision == recorded.Revision,
+        "The voting receipt did not identify the resulting board.");
     Require(recorded.ExpulsionVotesRequired == 2 && recorded.ExpulsionVotes.Single().VoteCount == 1,
         "The first vote did not produce a pending tally.");
     VerifyRejectedVote(voters[0].Lobby, request, "MATCH_ALREADY_VOTED");
@@ -485,7 +493,7 @@ static MatchBoardSnapshot RecordFirstVote(
 
 static async Task VerifyVoteNoticesAsync(
     ChannelReader<MatchBoardChanged> notices,
-    (MatchBoardSnapshot Recorded, MatchBoardSnapshot Expelled) boards, string targetUsername)
+    (MatchObservation Recorded, MatchObservation Expelled) boards, string targetUsername)
 {
     using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
     MatchBoardChanged firstNotice = await notices.ReadAsync(timeout.Token);
@@ -500,10 +508,10 @@ static async Task VerifyVoteNoticesAsync(
 static void VerifyExpelledPlayerExit(
     SmokeParticipant target,
     SmokeParticipant remaining,
-    (string LobbyCode, MatchBoardSnapshot Board) result)
+    (string LobbyCode, MatchObservation Board) result)
 {
     string lobbyCode = result.LobbyCode;
-    MatchBoardSnapshot expelled = result.Board;
+    MatchObservation expelled = result.Board;
     MatchLeaveRequest leave = new()
     {
         LobbyCode = lobbyCode,
@@ -512,7 +520,7 @@ static void VerifyExpelledPlayerExit(
     };
     Require(target.Lobby.LeaveMatch(leave) && target.Lobby.GetCurrentLobby(target.Session.Token) is null,
         "The expelled player could not leave the match.");
-    MatchBoardSnapshot afterExit = remaining.Lobby.GetMatchBoard(lobbyCode, remaining.Session.Token);
+    MatchObservation afterExit = remaining.Lobby.ReadBoard(lobbyCode, remaining.Session.Token);
     Require(afterExit.Revision == expelled.Revision && afterExit.EndReason == MatchEndReason.None
         && afterExit.CurrentTurnPlayerId == expelled.CurrentTurnPlayerId
         && afterExit.TurnDeadlineUtc == expelled.TurnDeadlineUtc && afterExit.Players.Count == 2,
@@ -565,7 +573,7 @@ static async Task RunMatchExitAsync()
                 "The remaining client did not receive the departure notification.");
             Require(leaving.GetCurrentLobby(firstSession.Token) is null, "The departure did not clear membership.");
             Require(leaving.LeaveMatch(request), "Retrying the completed departure failed.");
-            Require(staying.GetMatchBoard(code, secondSession.Token).Revision == notice.Revision,
+            Require(staying.ReadBoard(code, secondSession.Token).Revision == notice.Revision,
                 "Retrying the departure changed the board.");
 
             bool rejoinDenied = false;
@@ -581,7 +589,7 @@ static async Task RunMatchExitAsync()
             Require(rejoinDenied, "The departed player was able to rejoin the old match.");
             staying.Disconnect();
             staying.JoinLobby(code, secondSession.Token);
-            MatchBoardSnapshot result = staying.GetMatchBoard(code, secondSession.Token);
+            MatchObservation result = staying.ReadBoard(code, secondSession.Token);
             Require(result.EndReason == MatchEndReason.Abandonment
                 && result.WinnerIds.Count == 0
                 && result.Players.Single().PlayerId == secondSession.PlayerId
@@ -589,8 +597,8 @@ static async Task RunMatchExitAsync()
                 "After reconnecting, the remaining client did not recover the unranked result and departure.");
 
             request.SessionToken = secondSession.Token;
-            Require(staying.LeaveMatch(request) && staying.LeaveMatch(request),
-                "Leaving a finished match or retrying the request failed.");
+            Require(staying.LeaveMatch(request), "The first request to leave the finished match failed.");
+            Require(staying.LeaveMatch(request), "Retrying the same request to leave the finished match failed.");
             Require(staying.GetCurrentLobby(secondSession.Token) is null, "Finished match membership was retained.");
             string next = staying.CreateLobby(true, 2, secondSession.Token);
             leaving.JoinLobby(next, firstSession.Token);
@@ -618,7 +626,7 @@ static async Task RunMatchExitAsync()
     }
 }
 
-static (int CardNumber, int PilePosition) FindPlacement(MatchBoardSnapshot board, MatchPrivateHand hand)
+static (int CardNumber, int PilePosition) FindPlacement(MatchObservation board, MatchPrivateHand hand)
 {
     const int MaximumCardDifference = 10;
     var placements = from card in hand.Cards
@@ -631,10 +639,10 @@ static (int CardNumber, int PilePosition) FindPlacement(MatchBoardSnapshot board
 
 static async Task VerifyPlacementAsync(
     SmokeParticipant active, SmokeParticipant waiting,
-    (string LobbyCode, MatchBoardSnapshot Board, MatchPrivateHand Hand,
+    (string LobbyCode, MatchObservation Board, MatchPrivateHand Hand,
         (int CardNumber, int PilePosition) Move) opening)
 {
-    MatchBoardSnapshot initial = opening.Board;
+    MatchObservation initial = opening.Board;
     TaskCompletionSource<MatchBoardChanged> activeUpdate = new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskCompletionSource<MatchBoardChanged> waitingUpdate = new(TaskCreationOptions.RunContinuationsAsynchronously);
     active.Lobby.MatchBoardUpdated += RecordActiveUpdate;
@@ -650,15 +658,16 @@ static async Task VerifyPlacementAsync(
             PilePosition = opening.Move.PilePosition,
             ExpectedRevision = initial.Revision
         };
-        MatchBoardSnapshot placed = active.Lobby.PlaceMatchCard(request);
+        MatchActionReceipt placed = active.Lobby.PlaceMatchCard(request);
         MatchBoardChanged[] changes = await Task.WhenAll(activeUpdate.Task, waitingUpdate.Task)
             .WaitAsync(TimeSpan.FromSeconds(15));
 
+        Require(placed.MatchId == initial.MatchId, "The placement receipt identified a different match.");
         VerifyPlacementNotices(changes, (initial.Revision, placed.Revision), (request, active.Session.Username));
 
-        MatchBoardSnapshot activeBoard = active.Lobby.GetMatchBoard(request.LobbyCode, active.Session.Token);
-        MatchBoardSnapshot waitingBoard = waiting.Lobby.GetMatchBoard(request.LobbyCode, waiting.Session.Token);
-        foreach (MatchBoardSnapshot board in new[] { placed, activeBoard, waitingBoard })
+        MatchObservation activeBoard = active.Lobby.ReadBoard(request.LobbyCode, active.Session.Token);
+        MatchObservation waitingBoard = waiting.Lobby.ReadBoard(request.LobbyCode, waiting.Session.Token);
+        foreach (MatchObservation board in new[] { activeBoard, waitingBoard })
         {
             VerifyPlacedBoard(board, (initial.MatchId, placed.Revision, waiting.Session.PlayerId), request);
             VerifyPlacedBoardPlayers(board, active.Session, waiting.Session);
@@ -706,7 +715,7 @@ static void VerifyPlacementNotices(
 }
 
 static void VerifyPlacedBoard(
-    MatchBoardSnapshot board, (Guid MatchId, long Revision, Guid NextPlayerId) expected, MatchPlaceRequest request)
+    MatchObservation board, (Guid MatchId, long Revision, Guid NextPlayerId) expected, MatchPlaceRequest request)
 {
     Require(board.MatchId == expected.MatchId && board.Revision == expected.Revision
         && board.CurrentTurnPlayerId == expected.NextPlayerId
@@ -715,7 +724,7 @@ static void VerifyPlacedBoard(
         "A client received an incorrect board after the move.");
 }
 
-static void VerifyPlacedBoardPlayers(MatchBoardSnapshot board, UserSession active, UserSession waiting)
+static void VerifyPlacedBoardPlayers(MatchObservation board, UserSession active, UserSession waiting)
 {
     Require(board.Players.Count == 2
         && board.Players.Any(player => player.PlayerId == active.PlayerId
@@ -750,5 +759,3 @@ static void Require(bool condition, string message)
         throw new InvalidOperationException(message);
     }
 }
-
-internal sealed record SmokeParticipant(ILobbyClient Lobby, UserSession Session);

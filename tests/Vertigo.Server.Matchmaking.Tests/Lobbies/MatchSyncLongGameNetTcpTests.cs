@@ -1,4 +1,4 @@
-using System.Runtime.Serialization;
+using Vertigo.Testing;
 using System.ServiceModel;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +9,6 @@ using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
-using Vertigo.Contracts.Synchronization;
 using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.Game.Matches.Models;
@@ -17,6 +16,7 @@ using Vertigo.Server.Host.Matches;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Statistics;
+using Vertigo.Server.Matchmaking.Tests.Transport;
 using Xunit.Abstractions;
 
 namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
@@ -43,8 +43,8 @@ public sealed class MatchSyncLongGameNetTcpTests
         await using LobbyHarness server = await LobbyHarness.StartAsync(clock: new FixedClock(DateTimeOffset.UnixEpoch));
         using PlayerChannels players = new(server, playerCount);
         MatchIdentity match = players.StartMatch();
-        Dictionary<Guid, MatchSyncState> baselines = ReadInitialStates(players, match);
-        MatchBoardSnapshot board = baselines[players.Host.Session.PlayerId].Board;
+        Dictionary<Guid, MatchRead> baselines = ReadInitialStates(players, match);
+        MatchObservation board = baselines[players.Host.Session.PlayerId].Board;
         Assert.Equal(playerCount, board.Players.Count);
         VerifyUpdates(players, match, baselines);
         bool measuredThirdRoundTurn = false;
@@ -62,6 +62,9 @@ public sealed class MatchSyncLongGameNetTcpTests
             else if (!measuredThirdRoundTurn && completedRounds == RoundCount - 1)
             {
                 VerifyUpdates(players, match, baselines);
+                MatchActionReceipt receipt = new() { MatchId = board.MatchId, Revision = board.Revision };
+                long receiptBytes = BinaryPayloadSize.Measure(receipt);
+                _output.WriteLine($"Turn response, {playerCount} players: {receiptBytes} binary XML bytes.");
                 measuredThirdRoundTurn = true;
             }
         }
@@ -74,14 +77,14 @@ public sealed class MatchSyncLongGameNetTcpTests
         Assert.All(baselines.Values, state => Assert.Equal(board.Revision, state.Board.Revision));
     }
 
-    private static Dictionary<Guid, MatchSyncState> ReadInitialStates(PlayerChannels players, MatchIdentity match)
+    private static Dictionary<Guid, MatchRead> ReadInitialStates(PlayerChannels players, MatchIdentity match)
     {
-        Dictionary<Guid, MatchSyncState> states = new();
+        Dictionary<Guid, MatchRead> states = new();
         foreach (PlayerChannel player in players.All)
         {
             Guid playerId = player.Session.PlayerId;
             MatchSyncUpdate update = player.Channel.GetMatchUpdate(Request(match, player.Session));
-            states.Add(playerId, MatchSynchronization.Apply(update, null, playerId));
+            states.Add(playerId, MatchReads.Apply(update, null, playerId));
         }
 
         return states;
@@ -97,7 +100,7 @@ public sealed class MatchSyncLongGameNetTcpTests
         MatchIdentity match = players.StartMatch();
         PlayerChannel guest = players.All[1];
         string token = players.Host.Session.Token;
-        MatchBoardSnapshot active = players.Host.Channel.GetMatchBoard(match.LobbyCode, token);
+        MatchObservation active = players.Host.Channel.ReadBoard(match.LobbyCode, token);
         for (int turn = 0; roundClosed && turn < TurnLimit && active.RoundSummaries.Count == 0; turn++)
         {
             active = PlayTurn(players.For(active.CurrentTurnPlayerId), match.LobbyCode, active);
@@ -111,7 +114,7 @@ public sealed class MatchSyncLongGameNetTcpTests
         });
 
         Assert.True(left);
-        MatchBoardSnapshot board = players.Host.Channel.GetMatchBoard(match.LobbyCode, token);
+        MatchObservation board = players.Host.Channel.ReadBoard(match.LobbyCode, token);
         Assert.Equal(MatchEndReason.Abandonment, board.EndReason);
         Assert.Equal(roundClosed ? new[] { players.Host.Session.PlayerId } : Array.Empty<Guid>(), board.WinnerIds);
         Assert.Equal(roundClosed ? 1 : null, Assert.Single(board.Players).FinalPosition);
@@ -147,6 +150,7 @@ public sealed class MatchSyncLongGameNetTcpTests
 
             Assert.Equal(new[] { second, first }, source.GetPendingResults(16).Select(result => result.MatchId));
             Assert.Empty(await database.MatchHistory.ToListAsync());
+            Assert.Empty(await database.PlayerStats.AsNoTracking().ToListAsync());
             string warning = Assert.Single(server.Log.Messages(2301));
             Assert.Contains("7200 seconds", warning, StringComparison.Ordinal);
             Assert.DoesNotContain("rejected result", warning, StringComparison.Ordinal);
@@ -219,7 +223,7 @@ public sealed class MatchSyncLongGameNetTcpTests
         using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
         MatchIdentity match = players.StartMatch();
         AuthenticatedSession host = players.Host.Session;
-        MatchBoardSnapshot board = FinishMatch(players, match);
+        MatchObservation board = FinishMatch(players, match);
         CompletedMatch result = Assert.Single(
             server.Services.GetRequiredService<ICompletedMatchSource>().GetPendingResults(16));
         CompletedMatchPlayer player = Assert.Single(result.Players);
@@ -231,9 +235,9 @@ public sealed class MatchSyncLongGameNetTcpTests
         return (result, host.Token);
     }
 
-    private static MatchBoardSnapshot FinishMatch(PlayerChannels players, MatchIdentity match)
+    private static MatchObservation FinishMatch(PlayerChannels players, MatchIdentity match)
     {
-        MatchBoardSnapshot board = players.Host.Channel.GetMatchBoard(match.LobbyCode, players.Host.Session.Token);
+        MatchObservation board = players.Host.Channel.ReadBoard(match.LobbyCode, players.Host.Session.Token);
         for (int turn = 0; turn < TurnLimit && board.EndReason == MatchEndReason.None; turn++)
         {
             board = PlayTurn(players.For(board.CurrentTurnPlayerId), match.LobbyCode, board);
@@ -305,37 +309,37 @@ public sealed class MatchSyncLongGameNetTcpTests
         }
     }
 
-    private void VerifyUpdates(PlayerChannels players, MatchIdentity match, Dictionary<Guid, MatchSyncState> baselines)
+    private void VerifyUpdates(PlayerChannels players, MatchIdentity match, Dictionary<Guid, MatchRead> baselines)
     {
         foreach (PlayerChannel player in players.All)
         {
             Guid playerId = player.Session.PlayerId;
-            MatchSyncState baseline = baselines[playerId];
-            (MatchSyncState merged, TransferSizes sizes) = VerifyPlayerUpdate(player, match, baseline);
+            MatchRead baseline = baselines[playerId];
+            (MatchRead merged, TransferSizes sizes) = VerifyPlayerUpdate(player, match, baseline);
             baselines[playerId] = merged;
             if (player == players.Host)
             {
                 _output.WriteLine($"{players.All.Count} jugadores, rondas cerradas: {merged.Board.RoundSummaries.Count}, "
                     + $"revisión {baseline.Board.Revision} → {merged.Board.Revision}: "
-                    + $"completa {sizes.Full}, incremental {sizes.Delta}, sin cambios {sizes.Unchanged} bytes XML.");
+                    + $"completa {sizes.Full}, incremental {sizes.Delta}, sin cambios {sizes.Unchanged} bytes de XML binario (solicitud y respuesta).");
             }
         }
     }
 
-    private static (MatchSyncState State, TransferSizes Sizes) VerifyPlayerUpdate(
-        PlayerChannel player, MatchIdentity match, MatchSyncState baseline)
+    private static (MatchRead State, TransferSizes Sizes) VerifyPlayerUpdate(
+        PlayerChannel player, MatchIdentity match, MatchRead baseline)
     {
         ILobbyService channel = player.Channel;
         Guid playerId = player.Session.PlayerId;
         MatchSyncRequest initial = Request(match, player.Session);
         MatchSyncRequest incremental = Request(match, player.Session);
-        incremental.Known = MatchSynchronization.Describe(baseline);
+        incremental.Known = MatchReads.Describe(baseline);
 
         MatchSyncUpdate full = channel.GetMatchUpdate(initial);
         MatchSyncUpdate delta = channel.GetMatchUpdate(incremental);
         MatchPrivateHand privateHand = channel.GetMatchPrivateHand(match.LobbyCode, player.Session.Token);
-        MatchSyncState merged = MatchSynchronization.Apply(delta, baseline, playerId);
-        MatchSyncState expected = MatchSynchronization.Apply(full, null, playerId);
+        MatchRead merged = MatchReads.Apply(delta, baseline, playerId);
+        MatchRead expected = MatchReads.Apply(full, null, playerId);
         Assert.Equal(match.MatchId, merged.Board.MatchId);
         Assert.Equal(baseline.Board.Revision, delta.BaseRevision);
         Assert.Equal(playerId, full.PlayerId);
@@ -346,8 +350,8 @@ public sealed class MatchSyncLongGameNetTcpTests
         Assert.Equivalent(privateHand, expected.Hand, strict: true);
         Assert.Equivalent(privateHand, merged.Hand, strict: true);
 
-        long deltaBytes = Bytes(incremental) + Bytes(delta);
-        incremental.Known = MatchSynchronization.Describe(merged);
+        long deltaBytes = BinaryPayloadSize.Measure(incremental) + BinaryPayloadSize.Measure(delta);
+        incremental.Known = MatchReads.Describe(merged);
         MatchSyncUpdate unchanged = channel.GetMatchUpdate(incremental);
         Assert.Equal(playerId, unchanged.PlayerId);
         Assert.Equal(merged.Board.Revision, unchanged.BaseRevision);
@@ -356,14 +360,15 @@ public sealed class MatchSyncLongGameNetTcpTests
         Assert.Null(unchanged.Players);
         Assert.Null(unchanged.RecentMoves);
         Assert.Null(unchanged.Rounds);
-        Assert.Null(unchanged.Status);
-        Assert.False(unchanged.HandChanged);
+        Assert.Null(unchanged.Presence);
+        Assert.Null(unchanged.Voting);
+        Assert.Null(unchanged.Turn);
         Assert.Null(unchanged.Hand);
-        MatchSyncState sameRevision = MatchSynchronization.Apply(unchanged, merged, playerId);
+        MatchRead sameRevision = MatchReads.Apply(unchanged, merged, playerId);
         Assert.Equivalent(merged.Board, sameRevision.Board, strict: true);
         Assert.Equivalent(privateHand, sameRevision.Hand, strict: true);
-        long completeBytes = Bytes(initial) + Bytes(full);
-        long unchangedBytes = Bytes(incremental) + Bytes(unchanged);
+        long completeBytes = BinaryPayloadSize.Measure(initial) + BinaryPayloadSize.Measure(full);
+        long unchangedBytes = BinaryPayloadSize.Measure(incremental) + BinaryPayloadSize.Measure(unchanged);
         Assert.True(unchangedBytes < completeBytes);
 
         return (merged, new TransferSizes(completeBytes, deltaBytes, unchangedBytes));
@@ -379,7 +384,7 @@ public sealed class MatchSyncLongGameNetTcpTests
         };
     }
 
-    private static MatchBoardSnapshot PlayTurn(PlayerChannel active, string lobbyCode, MatchBoardSnapshot board)
+    private static MatchObservation PlayTurn(PlayerChannel active, string lobbyCode, MatchObservation board)
     {
         string token = active.Session.Token;
         MatchPrivateHand hand = active.Channel.GetMatchPrivateHand(lobbyCode, token);
@@ -388,10 +393,10 @@ public sealed class MatchSyncLongGameNetTcpTests
             where tower.TopCardNumber is int top && MatchPlacementRules.IsValid(top, candidate)
             select (candidate, tower.Position)).FirstOrDefault();
 
-        MatchBoardSnapshot updated;
+        MatchActionReceipt receipt;
         if (pile == 0)
         {
-            updated = active.Channel.DismantleMatchTower(new MatchDismantleRequest
+            receipt = active.Channel.DismantleMatchTower(new MatchDismantleRequest
             {
                 LobbyCode = lobbyCode,
                 SessionToken = token,
@@ -401,7 +406,7 @@ public sealed class MatchSyncLongGameNetTcpTests
         }
         else
         {
-            updated = active.Channel.PlaceMatchCard(new MatchPlaceRequest
+            receipt = active.Channel.PlaceMatchCard(new MatchPlaceRequest
             {
                 LobbyCode = lobbyCode,
                 SessionToken = token,
@@ -411,15 +416,10 @@ public sealed class MatchSyncLongGameNetTcpTests
             });
         }
 
+        MatchObservation updated = active.Channel.ReadBoard(lobbyCode, token);
+        Assert.Equal((updated.MatchId, updated.Revision), (receipt.MatchId, receipt.Revision));
         Assert.True(updated.Revision > board.Revision);
         return updated;
-    }
-
-    private static long Bytes<T>(T model)
-    {
-        using MemoryStream stream = new();
-        new DataContractSerializer(typeof(T)).WriteObject(stream, model);
-        return stream.Length;
     }
 
     private sealed class PlayerChannels : IDisposable

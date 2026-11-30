@@ -1,3 +1,4 @@
+using Vertigo.Client.Networking.Transport;
 using System.Diagnostics;
 
 namespace Vertigo.Client.Networking.Results;
@@ -14,12 +15,12 @@ public sealed class ClientResult<TValue>
     public TValue? Value { get; private set; }
 
     public FailureKind Failure { get; private set; }
-    
+
     public string ErrorCode { get; private set; } = string.Empty;
 
     public string MessageKey { get; private set; } = string.Empty;
 
-    public bool IsConnectionFailure => Failure is FailureKind.ServerUnreachable or FailureKind.Timeout;
+    public bool IsConnectionFailure => CommunicationFailureClassifier.CanReconnect(Failure);
 
     public static ClientResult<TValue> Success(TValue value)
     {

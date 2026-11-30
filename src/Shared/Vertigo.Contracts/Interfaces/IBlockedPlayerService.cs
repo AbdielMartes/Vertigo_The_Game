@@ -12,6 +12,11 @@ public interface IBlockedPlayerService
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
+    DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> GetBlockedPlayersPage(
+        BlockedPlayersPageRequest request, string sessionToken);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
     bool BlockPlayer(Guid otherPlayerId, string sessionToken);
 
     [OperationContract]

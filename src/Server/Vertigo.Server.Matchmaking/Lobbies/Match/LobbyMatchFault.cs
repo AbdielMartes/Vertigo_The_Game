@@ -1,4 +1,5 @@
 using CoreWCF;
+using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 
@@ -10,16 +11,23 @@ internal static class LobbyMatchFault
     {
         (string errorCode, string messageKey) = result switch
         {
-            MatchPlacementResult.NotYourTurn => ("MATCH_NOT_YOUR_TURN", "Match.Error.NotYourTurn"),
-            MatchPlacementResult.CardNotOwned => ("MATCH_CARD_NOT_OWNED", "Match.Error.CardNotOwned"),
-            MatchPlacementResult.InvalidPile => ("MATCH_INVALID_PILE", "Match.Error.InvalidPile"),
-            MatchPlacementResult.InvalidPlacement => ("MATCH_UNSTABLE_PLACEMENT", "Match.Error.Unstable"),
-            MatchPlacementResult.MasterPlanRequired => ("MATCH_MASTER_PLAN_REQUIRED", "Match.Error.MasterPlanRequired"),
+            MatchPlacementResult.NotYourTurn =>
+                (ServiceErrorCodes.MatchNotYourTurn, ServiceMessageKeys.MatchNotYourTurn),
+            MatchPlacementResult.CardNotOwned =>
+                (ServiceErrorCodes.MatchCardNotOwned, ServiceMessageKeys.MatchCardNotOwned),
+            MatchPlacementResult.InvalidPile =>
+                (ServiceErrorCodes.MatchInvalidPile, ServiceMessageKeys.MatchInvalidPile),
+            MatchPlacementResult.InvalidPlacement =>
+                (ServiceErrorCodes.MatchUnstablePlacement, ServiceMessageKeys.MatchUnstablePlacement),
+            MatchPlacementResult.MasterPlanRequired =>
+                (ServiceErrorCodes.MatchMasterPlanRequired, ServiceMessageKeys.MatchMasterPlanRequired),
             MatchPlacementResult.InvalidMasterPlanChain =>
-                ("MATCH_INVALID_MASTER_PLAN_CHAIN", "Match.Error.InvalidMasterPlanChain"),
-            MatchPlacementResult.TurnExpired => ("MATCH_TURN_EXPIRED", "Match.Error.TurnExpired"),
-            MatchPlacementResult.StaleRevision => ("MATCH_STALE_REVISION", "Match.Error.Stale"),
-            _ => ("MATCH_UNAVAILABLE", "Match.Error.Unavailable")
+                (ServiceErrorCodes.MatchInvalidMasterPlanChain, ServiceMessageKeys.MatchInvalidMasterPlanChain),
+            MatchPlacementResult.TurnExpired =>
+                (ServiceErrorCodes.MatchTurnExpired, ServiceMessageKeys.MatchTurnExpired),
+            MatchPlacementResult.StaleRevision =>
+                (ServiceErrorCodes.MatchStaleRevision, ServiceMessageKeys.MatchStaleRevision),
+            _ => (ServiceErrorCodes.MatchUnavailable, ServiceMessageKeys.MatchUnavailable)
         };
         return Create(errorCode, messageKey);
     }
@@ -32,9 +40,10 @@ internal static class LobbyMatchFault
             MatchDismantleResult.InvalidPile => Create(MatchPlacementResult.InvalidPile),
             MatchDismantleResult.StaleRevision => Create(MatchPlacementResult.StaleRevision),
             MatchDismantleResult.TurnExpired => Create(MatchPlacementResult.TurnExpired),
-            MatchDismantleResult.EmptyPile => Create("MATCH_EMPTY_TOWER", "Match.Error.EmptyTower"),
+            MatchDismantleResult.EmptyPile =>
+                Create(ServiceErrorCodes.MatchEmptyTower, ServiceMessageKeys.MatchEmptyTower),
             MatchDismantleResult.PlacementAvailable =>
-                Create("MATCH_PLACEMENT_AVAILABLE", "Match.Error.PlacementAvailable"),
+                Create(ServiceErrorCodes.MatchPlacementAvailable, ServiceMessageKeys.MatchPlacementAvailable),
             _ => Create(MatchPlacementResult.MatchUnavailable)
         };
 
@@ -45,13 +54,19 @@ internal static class LobbyMatchFault
     {
         (string code, string key) = result switch
         {
-            MatchExpulsionVoteResult.InvalidVoter => ("MATCH_INVALID_VOTER", "Match.Error.InvalidVoter"),
-            MatchExpulsionVoteResult.InvalidTarget => ("MATCH_INVALID_VOTE_TARGET", "Match.Error.InvalidVoteTarget"),
-            MatchExpulsionVoteResult.TooFewPlayers => ("MATCH_VOTE_TOO_FEW_PLAYERS", "Match.Error.TooFewPlayersToVote"),
-            MatchExpulsionVoteResult.AlreadyVoted => ("MATCH_ALREADY_VOTED", "Match.Error.AlreadyVoted"),
-            MatchExpulsionVoteResult.StaleVotingRevision => ("MATCH_STALE_VOTE", "Match.Error.StaleVote"),
-            MatchExpulsionVoteResult.TurnExpired => ("MATCH_TURN_EXPIRED", "Match.Error.TurnExpired"),
-            _ => ("MATCH_UNAVAILABLE", "Match.Error.Unavailable")
+            MatchExpulsionVoteResult.InvalidVoter =>
+                (ServiceErrorCodes.MatchInvalidVoter, ServiceMessageKeys.MatchInvalidVoter),
+            MatchExpulsionVoteResult.InvalidTarget =>
+                (ServiceErrorCodes.MatchInvalidVoteTarget, ServiceMessageKeys.MatchInvalidVoteTarget),
+            MatchExpulsionVoteResult.TooFewPlayers =>
+                (ServiceErrorCodes.MatchTooFewPlayersToVote, ServiceMessageKeys.MatchTooFewPlayersToVote),
+            MatchExpulsionVoteResult.AlreadyVoted =>
+                (ServiceErrorCodes.MatchAlreadyVoted, ServiceMessageKeys.MatchAlreadyVoted),
+            MatchExpulsionVoteResult.StaleVotingRevision =>
+                (ServiceErrorCodes.MatchStaleVote, ServiceMessageKeys.MatchStaleVote),
+            MatchExpulsionVoteResult.TurnExpired =>
+                (ServiceErrorCodes.MatchTurnExpired, ServiceMessageKeys.MatchTurnExpired),
+            _ => (ServiceErrorCodes.MatchUnavailable, ServiceMessageKeys.MatchUnavailable)
         };
 
         return Create(code, key);

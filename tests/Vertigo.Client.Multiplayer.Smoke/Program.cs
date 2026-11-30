@@ -1,9 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
-using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
+using Vertigo.Client.Networking;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
+using static Vertigo.Testing.SmokeDiagnostic;
 
 using ServiceProvider first = CreateClient();
 using ServiceProvider second = CreateClient();
@@ -25,7 +27,8 @@ try
     hostToken = CreateGuestToken(first);
     guestToken = CreateGuestToken(second);
     guestId = second.GetRequiredService<Vertigo.Client.Core.Sessions.PlayerSession>()
-        .GetActiveSession()!.PlayerId;
+        .PlayerId
+        ?? throw SmokeDiagnostic.Assertion("Session missing.");
 
     hostLobby.PlayerJoined += (_, player) =>
     {
@@ -50,7 +53,8 @@ try
     };
 
     Guid hostId = first.GetRequiredService<Vertigo.Client.Core.Sessions.PlayerSession>()
-        .GetActiveSession()!.PlayerId;
+        .PlayerId
+        ?? throw SmokeDiagnostic.Assertion("Session missing.");
     guestLobby.MessageReceived += (_, message) =>
     {
         if (message.SenderId == hostId && message.Text == "Vertigo multiplayer reply")
@@ -84,7 +88,7 @@ try
 }
 catch (Exception exception)
 {
-    Console.Error.WriteLine($"FAIL: {exception.GetType().Name}: {exception.Message}");
+    Console.Error.WriteLine(SmokeDiagnostic.Describe("Multiplayer lobby and chat", exception));
     exitCode = 1;
 }
 finally
@@ -109,7 +113,7 @@ static string CreateGuestToken(ServiceProvider provider)
     var result = provider.GetRequiredService<ISessionCoordinator>().CreateGuestSession();
     if (!result.IsSuccess || result.Value is null)
     {
-        throw new InvalidOperationException("Could not create guest session");
+        throw SmokeDiagnostic.Assertion("Could not create guest session");
     }
     return result.Value.Token;
 }
@@ -123,13 +127,5 @@ static void LogoutQuietly(ServiceProvider provider)
     catch (Exception)
     {
         // Best-effort cleanup after a failed smoke test.
-    }
-}
-
-static void Require(bool condition, string message)
-{
-    if (!condition)
-    {
-        throw new InvalidOperationException(message);
     }
 }

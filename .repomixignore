@@ -1,0 +1,14 @@
+output/
+publish/
+backups/
+certificates-private/
+certificates-generated/
+**/*.patch
+**/*.[Pp][Ee][Mm]
+**/*.[Pp][Ff][Xx]
+**/*.[Pp]12
+**/*.[Kk][Ee][Yy]
+**/.env*
+**/*.secrets.json
+**/appsettings*.json
+!docs/deployment/appsettings.example.json

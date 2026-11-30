@@ -2,11 +2,14 @@ using System.Diagnostics;
 using System.ServiceModel;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.Core.Sessions;
-using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Sessions.Interfaces;
+using Vertigo.Client.Networking;
+using Vertigo.Client.Reconnection.Smoke;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
+using static Vertigo.Testing.SmokeDiagnostic;
 
 // Integration smoke: requires a running Vertigo.Server.Host with Fase 7B + Codex fixes.
 // Each ServiceProvider has its own WCF duplex client and its own guest identity.
@@ -31,8 +34,10 @@ try
     string hostToken = CreateGuest(host);
     string guestToken = CreateGuest(guest);
     string outsiderToken = CreateGuest(outsider);
-    Guid hostId = host.GetRequiredService<PlayerSession>().GetActiveSession()!.PlayerId;
-    Guid guestId = guest.GetRequiredService<PlayerSession>().GetActiveSession()!.PlayerId;
+    Guid hostId = host.GetRequiredService<PlayerSession>().PlayerId
+        ?? throw SmokeDiagnostic.Assertion("Session missing.");
+    Guid guestId = guest.GetRequiredService<PlayerSession>().PlayerId
+        ?? throw SmokeDiagnostic.Assertion("Session missing.");
 
     code = hostLobby.CreateLobby(true, 2, hostToken);
     LobbyCredentials hostCredentials = new(code, hostToken);
@@ -72,8 +77,8 @@ try
         "A mismatched match identifier restored the guest seat");
     reconnect.MatchId = matchId;
     resumedGuestLobby.ReconnectMatch(reconnect);
-    MatchBoardSnapshot beforeConfirmation = resumedGuestLobby.GetMatchBoard(code, guestToken);
-    MatchBoardSnapshot afterConfirmation = resumedGuestLobby.ConfirmMatchPresence(reconnect);
+    MatchObservation beforeConfirmation = resumedGuestLobby.ReadBoard(code, guestToken);
+    MatchActionReceipt afterConfirmation = resumedGuestLobby.ConfirmMatchPresence(reconnect);
     Require(afterConfirmation.MatchId == matchId && afterConfirmation.Revision == beforeConfirmation.Revision,
         "Confirming presence without an active grace period changed the board");
     LobbyPreparation afterGuestReturn = resumedGuestLobby.GetPreparation(code, guestToken);
@@ -137,7 +142,7 @@ try
 }
 catch (Exception exception)
 {
-    Console.Error.WriteLine($"FAIL: {exception.GetType().Name}: {exception.Message}");
+    Console.Error.WriteLine(SmokeDiagnostic.Describe("Match reconnection", exception));
     exitCode = 1;
 }
 finally
@@ -168,7 +173,7 @@ static string CreateGuest(ServiceProvider services)
     var result = services.GetRequiredService<ISessionCoordinator>().CreateGuestSession();
     if (!result.IsSuccess || result.Value is null)
     {
-        throw new InvalidOperationException("Guest authentication failed");
+        throw SmokeDiagnostic.Assertion("Guest authentication failed");
     }
 
     return result.Value.Token;
@@ -219,21 +224,4 @@ static void LogoutQuietly(ServiceProvider services)
     {
         // Best-effort cleanup after an intentional duplex disconnect.
     }
-}
-
-static void Require(bool condition, string message)
-{
-    if (!condition)
-    {
-        throw new InvalidOperationException(message);
-    }
-}
-
-internal sealed record LobbyCredentials(string Code, string Token);
-
-internal static class SmokeTiming
-{
-    internal static readonly TimeSpan ObservationTimeout = TimeSpan.FromSeconds(10);
-    internal static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
-    internal static readonly TimeSpan StaleChannelCloseGrace = TimeSpan.FromMilliseconds(500);
 }

@@ -1,5 +1,4 @@
 using Vertigo.Client.UI.ViewModels.Lifecycle;
-using Vertigo.Contracts.Models;
 using Xunit;
 
 namespace Vertigo.Client.UnitTests.Matches;
@@ -7,64 +6,42 @@ namespace Vertigo.Client.UnitTests.Matches;
 public sealed class MatchBoardRevisionTests
 {
     [Fact]
-    public void TryAdvance_NewerRevision_ReturnsTrue()
+    public void CanApply_NewerRevision_ReturnsTrue()
     {
-        MatchBoardRevision revisions = new();
         Guid matchId = Guid.NewGuid();
 
-        bool result = revisions.TryAdvance(new MatchBoardSnapshot
-        {
-            MatchId = matchId,
-            Revision = 2
-        }, matchId);
+        bool result = MatchBoardRevision.CanApply((matchId, 2), (matchId, 1), recoveredInstance: false);
 
         Assert.True(result);
     }
 
     [Fact]
-    public void TryAdvance_OlderRevision_ReturnsFalse()
+    public void CanApply_OlderRevision_ReturnsFalse()
     {
-        MatchBoardRevision revisions = new();
         Guid matchId = Guid.NewGuid();
-        revisions.TryAdvance(new MatchBoardSnapshot { MatchId = matchId, Revision = 4 }, matchId);
 
-        bool result = revisions.TryAdvance(new MatchBoardSnapshot
-        {
-            MatchId = matchId,
-            Revision = 3
-        }, matchId);
+
+        bool result = MatchBoardRevision.CanApply((matchId, 3), (matchId, 4), recoveredInstance: false);
 
         Assert.False(result);
     }
 
     [Fact]
-    public void TryAdvance_DifferentMatch_ReturnsFalse()
+    public void CanApply_DifferentMatch_ReturnsFalse()
     {
-        MatchBoardRevision revisions = new();
 
-        bool result = revisions.TryAdvance(new MatchBoardSnapshot
-        {
-            MatchId = Guid.NewGuid(),
-            Revision = 2
-        }, Guid.NewGuid());
+        bool result = MatchBoardRevision.CanApply((Guid.NewGuid(), 2), (Guid.NewGuid(), 1), recoveredInstance: false);
 
         Assert.False(result);
     }
 
     [Fact]
-    public void TryAdvance_Reset_AllowsNewMatch()
+    public void CanApply_InitialRevision_AllowsNewMatch()
     {
-        MatchBoardRevision revisions = new();
-        Guid first = Guid.NewGuid();
         Guid next = Guid.NewGuid();
-        revisions.TryAdvance(new MatchBoardSnapshot { MatchId = first, Revision = 3 }, first);
-        revisions.Reset();
 
-        bool result = revisions.TryAdvance(new MatchBoardSnapshot
-        {
-            MatchId = next,
-            Revision = 1
-        }, next);
+
+        bool result = MatchBoardRevision.CanApply((next, 1), (next, 0), recoveredInstance: false);
 
         Assert.True(result);
     }

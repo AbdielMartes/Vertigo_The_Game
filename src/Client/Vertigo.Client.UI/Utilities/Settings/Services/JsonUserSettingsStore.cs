@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.UI.Utilities.Settings.Interfaces;
 using Vertigo.Client.UI.Utilities.Settings.Models;
 
@@ -8,52 +9,105 @@ namespace Vertigo.Client.UI.Utilities.Settings.Services;
 
 public sealed class JsonUserSettingsStore : IUserSettingsStore
 {
-    private readonly string _path;
+    private readonly string? _path;
+    private readonly object _sync = new();
 
     public JsonUserSettingsStore()
-        : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Vertigo", "settings.json"))
     {
+        string localData = Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+        if (Path.IsPathFullyQualified(localData))
+        {
+            _path = Path.Combine(localData, "Vertigo", "settings.json");
+        }
+        else
+        {
+            ClientDiagnostics.Log.SettingsStorageFailed(
+                nameof(JsonUserSettingsStore), "LocalApplicationDataUnavailable");
+        }
     }
 
     public JsonUserSettingsStore(string path)
     {
-        _path = path;
+        _path = Path.GetFullPath(path);
     }
 
     public UserSettings Load()
     {
-        UserSettings result = new();
-        try
+        lock (_sync)
         {
-            if (File.Exists(_path))
-            {
-                UserSettings? stored = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(_path));
-                if (stored is not null && IsSupportedLanguage(stored.Language))
-                {
-                    result = stored;
-                }
-            }
+            return Read();
         }
-        catch (IOException)
-        {
-            result = new UserSettings();
-        }
-        catch (UnauthorizedAccessException)
-        {
-            result = new UserSettings();
-        }
-        catch (JsonException)
-        {
-            result = new UserSettings();
-        }
-        return result;
     }
 
     public bool TrySave(UserSettings settings)
     {
+        lock (_sync)
+        {
+            return Write(settings);
+        }
+    }
+
+    public bool TrySaveLanguage(string language)
+    {
+        lock (_sync)
+        {
+            return Write(Read() with { Language = language });
+        }
+    }
+
+    public bool TrySavePreferences(string language, string? host, int? port)
+    {
+        lock (_sync)
+        {
+            UserSettings current = Read();
+            return Write(current with
+            {
+                Language = language,
+                ServerHost = host ?? current.ServerHost,
+                ServerPort = port ?? current.ServerPort
+            });
+        }
+    }
+
+    public bool TrySaveDestination(string? host, int? port)
+    {
+        lock (_sync)
+        {
+            UserSettings current = Read();
+            return host is null && port is null || Write(current with
+            {
+                ServerHost = host ?? current.ServerHost,
+                ServerPort = port ?? current.ServerPort
+            });
+        }
+    }
+
+    private UserSettings Read()
+    {
+        UserSettings result = new();
+        try
+        {
+            if (_path is not null && File.Exists(_path))
+            {
+                UserSettings? stored = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(_path));
+                if (stored is not null)
+                {
+                    result = IsSupportedLanguage(stored.Language) ? stored : stored with { Language = "es" };
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            ClientDiagnostics.Log.SettingsStorageFailed(nameof(Load), ex.GetType().Name);
+        }
+        return result;
+    }
+
+    private bool Write(UserSettings settings)
+    {
         bool success = false;
-        if (IsSupportedLanguage(settings.Language))
+        if (_path is not null && IsSupportedLanguage(settings.Language))
         {
             string? tempPath = null;
             try
@@ -66,13 +120,9 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
                 File.Move(tempPath, _path, true);
                 success = true;
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                success = false;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                success = false;
+                ClientDiagnostics.Log.SettingsStorageFailed(nameof(Write), ex.GetType().Name);
             }
             finally
             {
@@ -85,11 +135,9 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
                             File.Delete(tempPath);
                         }
                     }
-                    catch (IOException)
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                    }
-                    catch (UnauthorizedAccessException)
-                    {
+                        ClientDiagnostics.Log.SettingsStorageFailed("RemoveTemporarySettings", ex.GetType().Name);
                     }
                 }
             }

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.ViewModels.Presentation;
@@ -58,29 +59,33 @@ public sealed partial class MatchViewModel
     {
         return _chatClient is not null && !NeedsReconnect && !MatchUnavailable && !_isLeavingMatch
             && !IsExitConfirmationOpen && MatchChatRules.CanSend(DraftMessage)
-            && _session?.GetActiveSession() is { } session
-            && _voting.Board is { EndReason: MatchEndReason.None, TurnDeadlineUtc: not null } board
-            && board.Players.Exists(player => player.PlayerId == session.PlayerId);
+            && _session?.Generation is { } session
+            && _turn is { EndReason: MatchEndReason.None, DeadlineUtc: not null }
+            && _voting.Players.Exists(player => player.PlayerId == (_session?.GetPlayerId(session) ?? Guid.Empty));
     }
 
     private async Task SendChatAsync()
     {
-        SessionSnapshot? session = _session?.GetActiveSession();
+        long? session = _session?.Generation;
         if (session is null || _chatClient is null || !CanSendChat() || _guard?.HasActiveSession() != true)
         {
             return;
         }
 
-        BoardRequestIdentity identity = new(session, _matchId, _generation);
+        BoardRequestIdentity identity = new(session.Value, _matchId, _generation);
         MatchChatRequest request = new()
         {
-            LobbyCode = _lobbyCode, MatchId = _matchId, SessionToken = session.Token, Text = DraftMessage
+            LobbyCode = _lobbyCode, MatchId = _matchId, Text = DraftMessage
         };
         ChatErrorMessage = string.Empty;
         ClientResult<bool> result;
         try
         {
-            result = await Task.Run(() => _chatClient.SendMatchMessage(request));
+            result = await Task.Run(() => _session!.RunWithToken(session, token =>
+            {
+                request.SessionToken = token;
+                return _chatClient.SendMatchMessage(request);
+            }));
         }
         catch (Exception exception)
         {
@@ -107,7 +112,8 @@ public sealed partial class MatchViewModel
             bool blocked = result.ErrorCode == ServiceErrorCodes.ChatLanguageBlocked;
             if (blocked)
             {
-                AddChatRow(MatchChatRow.Blocked(identity.Session.Username, _text.Get("Chat.ExplicitContent")));
+                string username = _session?.GetUsername(identity.Session) ?? string.Empty;
+                AddChatRow(MatchChatRow.Blocked(username, _text.Get("Chat.ExplicitContent")));
             }
 
             if (blocked || (result.IsSuccess && result.Value))
@@ -126,15 +132,23 @@ public sealed partial class MatchViewModel
 
     private void OnMatchChatReceived(object? sender, LobbyChatMessage message)
     {
-        SessionSnapshot? session = _session?.GetActiveSession();
+        long? session = (sender as LobbyCallbackHandler)?.SessionGeneration ?? _session?.Generation;
         int generation = _generation;
         Dispatcher.UIThread.Post(() =>
         {
-            if (session is not null && message.MatchId is Guid matchId && IsCurrent(session, matchId, generation))
+            if (generation == _generation)
             {
-                ApplyChatMessage(message);
+                ApplyChatNotification(session, message);
             }
         });
+    }
+
+    internal void ApplyChatNotification(long? generation, LobbyChatMessage message)
+    {
+        if (generation is long origin && _session?.IsCurrent(origin) == true)
+        {
+            ApplyChatMessage(message);
+        }
     }
 
     internal void ApplyChatMessage(LobbyChatMessage message)

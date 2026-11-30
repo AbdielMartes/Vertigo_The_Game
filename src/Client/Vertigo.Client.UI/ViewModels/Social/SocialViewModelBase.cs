@@ -29,5 +29,13 @@ public abstract class SocialViewModelBase : ObservableObject
         protected set => SetProperty(ref _isBusy, value);
     }
 
+    protected void CompleteOperation(long generation)
+    {
+        if (Operation.IsCurrent(generation))
+        {
+            IsBusy = false;
+        }
+    }
+
     public void ClearError() => ErrorMessage = string.Empty;
 }

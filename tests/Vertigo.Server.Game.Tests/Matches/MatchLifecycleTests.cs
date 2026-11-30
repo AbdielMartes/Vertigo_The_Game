@@ -9,14 +9,15 @@ public sealed class MatchLifecycleTests
     public void Start_ValidRequest_EntersRunningWithRevisionOne()
     {
         InMemoryMatchSessionStarter starter = new(TimeProvider.System);
-        MatchSessionSnapshot session = starter.Start(CreateRequest());
+        MatchStartRequest request = CreateRequest();
+        MatchCreation session = starter.Start(request);
 
-        MatchLifecycleSnapshot? state = starter.Get(session.MatchId);
+        var state = starter.ReadLifecycle(session.MatchId);
 
         Assert.NotNull(state);
-        Assert.Equal(MatchLifecycleStatus.Running, state.Status);
-        Assert.Equal(1, state.Revision);
-        Assert.Equal(session.LobbyInstanceId, state.LobbyInstanceId);
+        Assert.Equal(MatchLifecycleStatus.Running, state.Value.Status);
+        Assert.Equal(1, state.Value.Revision);
+        Assert.Equal(request.LobbyInstanceId, session.LobbyInstanceId);
     }
 
     [Fact]
@@ -28,8 +29,8 @@ public sealed class MatchLifecycleTests
         bool finished = starter.TryFinish(matchId);
 
         Assert.True(finished);
-        Assert.Equal(MatchLifecycleStatus.Finished, starter.Get(matchId)?.Status);
-        Assert.Equal(2, starter.Get(matchId)?.Revision);
+        Assert.Equal(MatchLifecycleStatus.Finished, starter.ReadLifecycle(matchId)?.Status);
+        Assert.Equal(2, starter.ReadLifecycle(matchId)?.Revision);
     }
 
     [Fact]
@@ -41,7 +42,7 @@ public sealed class MatchLifecycleTests
         bool cancelled = starter.TryCancel(matchId);
 
         Assert.True(cancelled);
-        Assert.Equal(MatchLifecycleStatus.Cancelled, starter.Get(matchId)?.Status);
+        Assert.Equal(MatchLifecycleStatus.Cancelled, starter.ReadLifecycle(matchId)?.Status);
     }
 
     [Fact]
@@ -54,7 +55,7 @@ public sealed class MatchLifecycleTests
         bool repeated = starter.TryFinish(matchId);
 
         Assert.False(repeated);
-        Assert.Equal(2, starter.Get(matchId)?.Revision);
+        Assert.Equal(2, starter.ReadLifecycle(matchId)?.Revision);
     }
 
     [Fact]
@@ -67,7 +68,7 @@ public sealed class MatchLifecycleTests
         bool cancelled = starter.TryCancel(matchId);
 
         Assert.False(cancelled);
-        Assert.Equal(MatchLifecycleStatus.Finished, starter.Get(matchId)?.Status);
+        Assert.Equal(MatchLifecycleStatus.Finished, starter.ReadLifecycle(matchId)?.Status);
     }
 
     [Fact]
@@ -96,7 +97,7 @@ public sealed class MatchLifecycleTests
         });
 
         Assert.Equal(1, succeeded);
-        Assert.Equal(2, starter.Get(matchId)?.Revision);
+        Assert.Equal(2, starter.ReadLifecycle(matchId)?.Revision);
     }
 
     [Fact]
@@ -110,7 +111,7 @@ public sealed class MatchLifecycleTests
         int removed = starter.PurgeTerminated(TimeSpan.Zero);
 
         Assert.Equal(0, removed);
-        Assert.NotNull(starter.Get(matchId));
+        Assert.NotNull(starter.ReadLifecycle(matchId));
     }
 
     [Fact]
@@ -125,7 +126,7 @@ public sealed class MatchLifecycleTests
         int removed = starter.PurgeTerminated(TimeSpan.FromMinutes(10));
 
         Assert.Equal(0, removed);
-        Assert.NotNull(starter.Get(matchId));
+        Assert.NotNull(starter.ReadLifecycle(matchId));
     }
 
     [Fact]
@@ -141,7 +142,7 @@ public sealed class MatchLifecycleTests
         int removed = starter.PurgeTerminated(TimeSpan.FromMinutes(10));
 
         Assert.Equal(1, removed);
-        Assert.Null(starter.Get(matchId));
+        Assert.Null(starter.ReadLifecycle(matchId));
     }
 
     [Fact]
@@ -157,13 +158,13 @@ public sealed class MatchLifecycleTests
     {
         InMemoryMatchSessionStarter starter = new(TimeProvider.System);
         MatchStartRequest request = CreateRequest();
-        MatchSessionSnapshot first = starter.Start(request);
+        MatchCreation first = starter.Start(request);
         starter.TryFinish(first.MatchId);
 
-        MatchSessionSnapshot second = starter.Start(request);
+        MatchCreation second = starter.Start(request);
 
         Assert.Same(first, second);
-        Assert.Equal(MatchLifecycleStatus.Finished, starter.Get(second.MatchId)?.Status);
+        Assert.Equal(MatchLifecycleStatus.Finished, starter.ReadLifecycle(second.MatchId)?.Status);
     }
 
     [Fact]
@@ -178,7 +179,7 @@ public sealed class MatchLifecycleTests
             () => results[1] = starter.TryCancel(matchId));
 
         Assert.Single(results, result => result);
-        Assert.Equal(2, starter.Get(matchId)?.Revision);
+        Assert.Equal(2, starter.ReadLifecycle(matchId)?.Revision);
     }
 
     [Fact]
@@ -189,26 +190,26 @@ public sealed class MatchLifecycleTests
         MatchStartRequest eligibleRequest = CreateRequest();
         MatchStartRequest recentRequest = CreateRequest();
         MatchStartRequest runningRequest = CreateRequest();
-        MatchSessionSnapshot eligible = starter.Start(eligibleRequest);
+        MatchCreation eligible = starter.Start(eligibleRequest);
         Assert.True(starter.TryFinish(eligible.MatchId));
 
         clock.Advance(TimeSpan.FromMinutes(7));
-        MatchSessionSnapshot recent = starter.Start(recentRequest);
+        MatchCreation recent = starter.Start(recentRequest);
         Assert.True(starter.TryCancel(recent.MatchId));
-        MatchSessionSnapshot running = starter.Start(runningRequest);
+        MatchCreation running = starter.Start(runningRequest);
         clock.Advance(TimeSpan.FromMinutes(3));
 
         int removed = starter.PurgeTerminated(TimeSpan.FromMinutes(10));
 
         Assert.Equal(1, removed);
-        Assert.Null(starter.Get(eligible.MatchId));
-        Assert.Equal(MatchLifecycleStatus.Cancelled, starter.Get(recent.MatchId)?.Status);
-        Assert.Equal(MatchLifecycleStatus.Running, starter.Get(running.MatchId)?.Status);
+        Assert.Null(starter.ReadLifecycle(eligible.MatchId));
+        Assert.Equal(MatchLifecycleStatus.Cancelled, starter.ReadLifecycle(recent.MatchId)?.Status);
+        Assert.Equal(MatchLifecycleStatus.Running, starter.ReadLifecycle(running.MatchId)?.Status);
         Assert.Same(recent, starter.Start(recentRequest));
         Assert.Same(running, starter.Start(runningRequest));
-        MatchSessionSnapshot recreated = starter.Start(eligibleRequest);
+        MatchCreation recreated = starter.Start(eligibleRequest);
         Assert.NotEqual(eligible.MatchId, recreated.MatchId);
-        Assert.Equal(MatchLifecycleStatus.Running, starter.Get(recreated.MatchId)?.Status);
+        Assert.Equal(MatchLifecycleStatus.Running, starter.ReadLifecycle(recreated.MatchId)?.Status);
     }
 
     [Fact]
@@ -222,7 +223,7 @@ public sealed class MatchLifecycleTests
         int removed = starter.PurgeTerminated(TimeSpan.MaxValue);
 
         Assert.Equal(0, removed);
-        Assert.NotNull(starter.Get(matchId));
+        Assert.NotNull(starter.ReadLifecycle(matchId));
     }
 
     [Fact]
@@ -237,7 +238,7 @@ public sealed class MatchLifecycleTests
         int removed = starter.PurgeTerminated(TimeSpan.FromTicks(1));
 
         Assert.Equal(0, removed);
-        Assert.Equal(MatchLifecycleStatus.Finished, starter.Get(matchId)?.Status);
+        Assert.Equal(MatchLifecycleStatus.Finished, starter.ReadLifecycle(matchId)?.Status);
     }
 
     [Fact]
@@ -252,7 +253,7 @@ public sealed class MatchLifecycleTests
         int removed = starter.PurgeTerminated(TimeSpan.Zero);
 
         Assert.Equal(1, removed);
-        Assert.Null(starter.Get(matchId));
+        Assert.Null(starter.ReadLifecycle(matchId));
     }
 
     private static MatchStartRequest CreateRequest()

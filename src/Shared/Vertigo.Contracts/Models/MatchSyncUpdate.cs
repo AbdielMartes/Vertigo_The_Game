@@ -5,38 +5,20 @@ namespace Vertigo.Contracts.Models;
 [DataContract]
 public sealed class MatchSyncUpdate
 {
-    [DataMember]
-    public Guid MatchId { get; set; }
+    public Guid MatchId => Cursor?.MatchId ?? Guid.Empty;
 
-    [DataMember]
-    public Guid PlayerId { get; set; }
+    public Guid PlayerId => Cursor?.PlayerId ?? Guid.Empty;
 
     [DataMember(EmitDefaultValue = false)]
     public long? BaseRevision { get; set; }
 
-    [DataMember]
-    public long Revision { get; set; }
+    public long Revision => Cursor?.Revision ?? 0;
 
-    [DataMember]
-    public int? RoundNumber { get; set; }
-
-    [DataMember]
-    public Guid CurrentTurnPlayerId { get; set; }
-
-    [DataMember]
-    public DateTimeOffset? TurnDeadlineUtc { get; set; }
-
-    [DataMember]
+    [DataMember(EmitDefaultValue = false)]
     public DateTimeOffset? ServerTimeUtc { get; set; }
 
-    [DataMember]
-    public MatchEndReason EndReason { get; set; }
-
-    [DataMember]
-    public long VotingRevision { get; set; }
-
-    [DataMember]
-    public int ExpulsionVotesRequired { get; set; }
+    [DataMember(EmitDefaultValue = false)]
+    public MatchSyncCursor? Cursor { get; set; }
 
     [DataMember(EmitDefaultValue = false)]
     public List<MatchBoardPile>? Piles { get; set; }
@@ -51,10 +33,13 @@ public sealed class MatchSyncUpdate
     public List<MatchRoundSummary>? Rounds { get; set; }
 
     [DataMember(EmitDefaultValue = false)]
-    public MatchSyncStatus? Status { get; set; }
+    public MatchTurn? Turn { get; set; }
 
     [DataMember(EmitDefaultValue = false)]
-    public bool HandChanged { get; set; }
+    public MatchPresence? Presence { get; set; }
+
+    [DataMember(EmitDefaultValue = false)]
+    public MatchVoting? Voting { get; set; }
 
     [DataMember(EmitDefaultValue = false)]
     public MatchPrivateHand? Hand { get; set; }

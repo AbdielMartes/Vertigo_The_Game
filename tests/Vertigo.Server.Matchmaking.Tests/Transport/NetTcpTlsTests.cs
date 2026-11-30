@@ -40,6 +40,7 @@ public sealed class NetTcpTlsTests
             () => Connect(untrusted, untrusted.CreateBinding()));
 
         Assert.True(HasValidationFailure(failure), failure.ToString());
+        Assert.Equal(FailureKind.CertificateFailure, CreateGuest(untrusted).Failure);
         Assert.True(CreateGuest(server.Transport).IsSuccess);
     }
 
@@ -57,6 +58,9 @@ public sealed class NetTcpTlsTests
             () => Connect(server.Transport, server.Transport.CreateBinding()));
 
         Assert.True(HasValidationFailure(failure), failure.ToString());
+        FailureKind expected = certificateCase is TestCertificates.WrongName or TestCertificates.CommonNameOnly
+            ? FailureKind.ServerIdentityFailure : FailureKind.CertificateFailure;
+        Assert.Equal(expected, CreateGuest(server.Transport).Failure);
     }
 
     [Fact]
@@ -104,7 +108,7 @@ public sealed class NetTcpTlsTests
         UserSession session;
         try
         {
-            transport.ConfigureCredentials(factory.Credentials);
+            transport.ConfigureFactory(factory);
             channel = factory.CreateChannel();
             session = channel.CreateGuestSession();
         }

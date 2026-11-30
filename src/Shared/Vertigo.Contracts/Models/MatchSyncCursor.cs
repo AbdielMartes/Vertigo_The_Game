@@ -6,23 +6,38 @@ namespace Vertigo.Contracts.Models;
 public sealed class MatchSyncCursor
 {
     [DataMember]
+    public Guid MatchId { get; set; }
+
+    [DataMember]
+    public Guid PlayerId { get; set; }
+
+    [DataMember]
+    public Guid Instance { get; set; }
+
+    [DataMember]
     public long Revision { get; set; }
 
     [DataMember]
-    public string Piles { get; set; } = string.Empty;
+    public long Piles { get; set; }
 
     [DataMember]
-    public string Players { get; set; } = string.Empty;
+    public long Players { get; set; }
 
     [DataMember]
-    public string RecentMoves { get; set; } = string.Empty;
+    public long RecentMoves { get; set; }
 
     [DataMember]
-    public string Rounds { get; set; } = string.Empty;
+    public long Rounds { get; set; }
 
     [DataMember]
-    public string Status { get; set; } = string.Empty;
+    public long Turn { get; set; }
 
     [DataMember]
-    public string Hand { get; set; } = string.Empty;
+    public long Presence { get; set; }
+
+    [DataMember]
+    public long Voting { get; set; }
+
+    [DataMember]
+    public long Hand { get; set; }
 }

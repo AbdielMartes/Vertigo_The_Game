@@ -24,7 +24,7 @@ public sealed class ChatService : IChatService
     public bool SendMessage(string lobbyCode, string text, string sessionToken)
     {
         SessionIdentity sender = _dependencies.Sessions.Require(sessionToken, nameof(SendMessage));
-        if (string.IsNullOrWhiteSpace(lobbyCode) || !MatchChatRules.CanSend(text))
+        if (!LobbyCodeRules.TryNormalize(lobbyCode, out _) || !MatchChatRules.CanSend(text))
         {
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }
@@ -40,7 +40,7 @@ public sealed class ChatService : IChatService
         }
 
         SessionIdentity sender = _dependencies.Sessions.Require(request.SessionToken, nameof(SendMatchMessage));
-        if (request.MatchId == Guid.Empty || string.IsNullOrWhiteSpace(request.LobbyCode)
+        if (request.MatchId == Guid.Empty || !LobbyCodeRules.TryNormalize(request.LobbyCode, out _)
             || !MatchChatRules.CanSend(request.Text))
         {
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);

@@ -40,7 +40,7 @@ public sealed class AccessLocalizationTests
             [
                 "Access.Title", "Access.Description", "Access.Username",
                 "Access.Password", "Access.Login", "Access.Guest",
-                "Access.ResumeSection", "Access.Token", "Access.Resume",
+                "Connection.Check", "Connection.SaveSettings", "Connection.Cancel",
                 "Access.Progress", "Access.Help", "Access.VisualCaption",
                 "Access.SecurityNote"
             ];

@@ -6,13 +6,12 @@ namespace Vertigo.Server.CrossCutting.Security.Implementations;
 
 public class TokenGenerator : ITokenGenerator
 {
-    private const int SessionTokenByteLength = 32;
     private const int MinimumVerificationCode = 100000;
     private const int MaximumVerificationCodeExclusive = 1000000;
 
     public string GenerateSessionToken()
     {
-        byte[] randomBytes = RandomNumberGenerator.GetBytes(SessionTokenByteLength);
+        byte[] randomBytes = RandomNumberGenerator.GetBytes(SessionTokenRules.ByteLength);
         string sessionToken = Convert.ToHexString(randomBytes);
 
         return sessionToken;

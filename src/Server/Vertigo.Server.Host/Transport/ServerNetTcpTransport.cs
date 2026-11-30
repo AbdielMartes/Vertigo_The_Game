@@ -4,6 +4,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using CoreWCF;
 using CoreWCF.Configuration;
+using CoreWCF.Description;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -41,10 +42,7 @@ internal static class ServerNetTcpTransport
     internal static void ConfigureServices(IServiceBuilder services, ILogger<ServiceDispatchErrors> dispatchLogger,
         X509Certificate2 certificate)
     {
-        NetTcpBinding binding = new(SecurityMode.Transport);
-        binding.Security.Transport.ClientCredentialType = TcpClientCredentialType.None;
-        binding.Security.Transport.ProtectionLevel = ProtectionLevel.EncryptAndSign;
-        binding.Security.Transport.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
+        NetTcpBinding binding = CreateBinding();
         services.AddService<AccountService>()
             .AddServiceEndpoint<AccountService, IAccountService>(binding, ServiceEndpoints.AccountServicePath);
         services.AddService<AuthenticationService>()
@@ -77,13 +75,43 @@ internal static class ServerNetTcpTransport
         ConfigureServiceHost<LobbyInvitationService>(services, dispatchLogger, certificate);
     }
 
+    internal static NetTcpBinding CreateBinding()
+    {
+        NetTcpBinding binding = new(SecurityMode.Transport);
+        binding.MaxReceivedMessageSize = NetTcpLimits.MaxReceivedMessageSize;
+        binding.MaxBufferSize = NetTcpLimits.MaxBufferSize;
+        binding.MaxBufferPoolSize = NetTcpLimits.MaxBufferPoolSize;
+        binding.ReaderQuotas = NetTcpLimits.CreateReaderQuotas();
+        binding.Security.Transport.ClientCredentialType = TcpClientCredentialType.None;
+        binding.Security.Transport.ProtectionLevel = ProtectionLevel.EncryptAndSign;
+        binding.Security.Transport.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
+        return binding;
+    }
+
     private static void ConfigureServiceHost<T>(IServiceBuilder services, ILogger<ServiceDispatchErrors> logger,
         X509Certificate2 certificate) where T : class
     {
         services.ConfigureServiceHostBase<T>(host =>
         {
             host.Credentials.ServiceCertificate.Certificate = certificate;
+            ConfigureSerializers(host.Description);
             host.Description.Behaviors.Add(new ServiceDispatchErrors(logger));
         });
+    }
+
+    internal static void ConfigureSerializers(ServiceDescription description)
+    {
+        foreach (ServiceEndpoint endpoint in description.Endpoints)
+        {
+            foreach (OperationDescription operation in endpoint.Contract.Operations)
+            {
+                DataContractSerializerOperationBehavior? serializer =
+                    operation.OperationBehaviors.OfType<DataContractSerializerOperationBehavior>().FirstOrDefault();
+                if (serializer is not null)
+                {
+                    serializer.MaxItemsInObjectGraph = NetTcpLimits.MaxItemsInObjectGraph;
+                }
+            }
+        }
     }
 }

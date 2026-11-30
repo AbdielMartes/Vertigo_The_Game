@@ -24,7 +24,7 @@ public sealed class InMemoryMatchSessionStarter :
 
     private readonly MatchJournal? _journal;
     private readonly Dictionary<Guid, (MatchJournal.Header Header, int Sequence, DateTimeOffset LastEvent)> _journalPositions = new();
-    private readonly List<(MatchSessionSnapshot Session, RecoverableLobby Lobby, IReadOnlyList<Guid> ActivePlayers)>
+    private readonly List<(MatchCreation Creation, RecoverableLobby Lobby, IReadOnlyList<Guid> ActivePlayers)>
         _recoveredMatches = new();
 
     public InMemoryMatchSessionStarter(TimeProvider timeProvider, RecoveryDirectory? recovery = null)
@@ -38,7 +38,7 @@ public sealed class InMemoryMatchSessionStarter :
         }
     }
 
-    public IReadOnlyList<(MatchSessionSnapshot Session, RecoverableLobby Lobby, IReadOnlyList<Guid> ActivePlayers)>
+    public IReadOnlyList<(MatchCreation Creation, RecoverableLobby Lobby, IReadOnlyList<Guid> ActivePlayers)>
         GetRecoveredMatches()
     {
         return _recoveredMatches.AsReadOnly();
@@ -82,7 +82,7 @@ public sealed class InMemoryMatchSessionStarter :
         foreach (MatchJournal.Commit commit in _journal!.ReadEvents(header.Session.MatchId))
         {
             MatchJournal.Apply(record, commit.Entry);
-            if (record.BoardRevision != commit.BoardRevision || record.Lifecycle.Revision != commit.LifecycleRevision)
+            if (record.BoardRevision != commit.BoardRevision || record.LifecycleRevision != commit.LifecycleRevision)
             {
                 throw new InvalidDataException("The match event replay produced a different revision.");
             }
@@ -97,18 +97,18 @@ public sealed class InMemoryMatchSessionStarter :
 
     private T Apply<T>(MatchRecord record, MatchJournal.Entry entry, Func<DateTimeOffset, T> operation)
     {
-        Guid id = record.Session.MatchId;
+        Guid id = record.Creation.MatchId;
         bool wasTerminal = record.IsTerminal;
-        (long Board, long Lifecycle) previous = (record.BoardRevision, record.Lifecycle.Revision);
+        (long Board, long Lifecycle) previous = (record.BoardRevision, record.LifecycleRevision);
         T result;
         try
         {
             result = operation(entry.Time);
-            if (_journal is not null && previous != (record.BoardRevision, record.Lifecycle.Revision))
+            if (_journal is not null && previous != (record.BoardRevision, record.LifecycleRevision))
             {
                 (MatchJournal.Header header, int sequence, _) = _journalPositions[id];
                 _journal.Append(id, sequence + 1,
-                    new MatchJournal.Commit(entry, record.BoardRevision, record.Lifecycle.Revision));
+                    new MatchJournal.Commit(entry, record.BoardRevision, record.LifecycleRevision));
                 _journalPositions[id] = (header, sequence + 1, entry.Time);
             }
         }
@@ -118,7 +118,7 @@ public sealed class InMemoryMatchSessionStarter :
             {
                 MatchRecord restored = Replay(_journalPositions[id].Header);
                 _matchesById[id] = restored;
-                _matchesByLobby[record.Session.LobbyInstanceId] = restored;
+                _matchesByLobby[record.Creation.LobbyInstanceId] = restored;
             }
 
             throw;
@@ -162,29 +162,10 @@ public sealed class InMemoryMatchSessionStarter :
 
     private void TrackCompletedResult(MatchRecord record, RecoverableLobby? lobby)
     {
-        MatchBoardSnapshot board = record.ToBoard();
-        if (board.EndReason == MatchEndReason.Completed)
+        if (record.ReadCompletedResult(lobby) is { } result)
         {
-            HashSet<Guid>? registered = lobby?.Members.Where(member => !member.IsGuest)
-                .Select(member => member.PlayerId).ToHashSet();
-            var participants = board.Players.Where(player => registered is null || registered.Contains(player.PlayerId))
-                .Select(player => BuildPlayerResult(board, player.PlayerId)).ToArray();
-            if (participants.Length > 0)
-            {
-                _pendingResults[board.MatchId] = new CompletedMatch(board.MatchId,
-                    record.Lifecycle.UpdatedAtUtc.UtcDateTime, board.RoundSummaries.Count,
-                    board.Players.Max(player => player.GlobalFloors),
-                    board.WinnerIds.Count == 1 ? board.WinnerIds[0] : null, participants);
-            }
+            _pendingResults[result.MatchId] = result;
         }
-    }
-
-    private static CompletedMatchPlayer BuildPlayerResult(MatchBoardSnapshot board, Guid playerId)
-    {
-        int[] floors = board.RoundSummaries.SelectMany(round => round.Players)
-            .Where(score => score.PlayerId == playerId).Select(score => score.FloorsBuilt).ToArray();
-        return new CompletedMatchPlayer(playerId, board.WinnerIds.Contains(playerId),
-            floors.Sum(), floors.DefaultIfEmpty().Max());
     }
 
     private MatchJournal.Entry Entry(string action, Guid player, object? payload = null)
@@ -195,44 +176,75 @@ public sealed class InMemoryMatchSessionStarter :
         return new MatchJournal.Entry(_timeProvider.GetUtcNow(), new MatchJournal.Action(action, player, data));
     }
 
-    public MatchSessionSnapshot Start(MatchStartRequest request)
+    public MatchCreation Start(MatchStartRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         Validate(request);
 
-        MatchSessionSnapshot result;
+        MatchCreation result;
         lock (_syncRoot)
         {
             if (_matchesByLobby.TryGetValue(request.LobbyInstanceId, out MatchRecord? existing))
             {
-                EnsureSameRequest(existing.Session, request);
-                result = existing.Session;
+                EnsureSameRequest(existing.Creation, request);
+                result = existing.Creation;
             }
             else
             {
                 MatchRecord created = CreateRecord(request);
                 _matchesByLobby.Add(request.LobbyInstanceId, created);
-                _matchesById.Add(created.Session.MatchId, created);
-                result = created.Session;
+                _matchesById.Add(created.Creation.MatchId, created);
+                result = created.Creation;
             }
         }
 
         return result;
     }
 
-    public MatchBoardSnapshot? GetBoard(Guid matchId)
+    public MatchSyncUpdate? ReadUpdate(Guid matchId, Guid playerId, MatchSyncCursor? known)
     {
-        MatchBoardSnapshot? result = null;
         lock (_syncRoot)
         {
-            if (_matchesById.TryGetValue(matchId, out MatchRecord? record))
-            {
-                result = record.ToBoard();
-                result.ServerTimeUtc = _timeProvider.GetUtcNow();
-            }
+            return _matchesById.GetValueOrDefault(matchId)?.ReadUpdate(playerId, known, _timeProvider.GetUtcNow());
         }
+    }
 
-        return result;
+    public (long Revision, Guid? PlayerId, MatchBoardActionKind? Kind)? ReadLatestActivity(Guid matchId)
+    {
+        lock (_syncRoot)
+        {
+            return _matchesById.GetValueOrDefault(matchId)?.ReadLatestActivity();
+        }
+    }
+
+    public bool CanObserveAfterReconnect(Guid matchId, Guid playerId)
+    {
+        lock (_syncRoot)
+        {
+            return _matchesById.GetValueOrDefault(matchId)?.CanObserveAfterReconnect(playerId) == true;
+        }
+    }
+
+    public long? ReadExpelledRevision(Guid matchId, Guid playerId)
+    {
+        lock (_syncRoot)
+        {
+            long? revision = null;
+            if (_matchesById.GetValueOrDefault(matchId) is { } record && record.IsExpelled(playerId))
+            {
+                revision = record.BoardRevision;
+            }
+
+            return revision;
+        }
+    }
+
+    public IReadOnlyList<Guid> ReadChatParticipants(Guid matchId)
+    {
+        lock (_syncRoot)
+        {
+            return _matchesById.GetValueOrDefault(matchId)?.ReadChatParticipants() ?? Array.Empty<Guid>();
+        }
     }
 
     public MatchPrivateHand? GetPrivateHand(Guid matchId, Guid playerId)
@@ -342,14 +354,14 @@ public sealed class InMemoryMatchSessionStarter :
         return affectedPlayerId;
     }
 
-    public MatchLifecycleSnapshot? Get(Guid matchId)
+    public (MatchLifecycleStatus Status, long Revision)? ReadLifecycle(Guid matchId)
     {
-        MatchLifecycleSnapshot? result = null;
+        (MatchLifecycleStatus Status, long Revision)? result = null;
         lock (_syncRoot)
         {
             if (_matchesById.TryGetValue(matchId, out MatchRecord? record))
             {
-                result = record.Lifecycle;
+                result = (record.LifecycleStatus, record.LifecycleRevision);
             }
         }
 
@@ -370,14 +382,14 @@ public sealed class InMemoryMatchSessionStarter :
         return result;
     }
 
-    public MatchPresenceSnapshot? GetPresence(Guid matchId)
+    public IReadOnlyList<Guid>? ReadDisconnectedPlayers(Guid matchId)
     {
-        MatchPresenceSnapshot? result = null;
+        IReadOnlyList<Guid>? result = null;
         lock (_syncRoot)
         {
             if (_matchesById.TryGetValue(matchId, out MatchRecord? record))
             {
-                result = record.ToPresence();
+                result = record.ReadDisconnectedPlayers();
             }
         }
 
@@ -441,15 +453,15 @@ public sealed class InMemoryMatchSessionStarter :
             lock (_syncRoot)
             {
                 Guid[] expiredIds = _matchesById.Values
-                    .Where(record => record.IsTerminal && record.Lifecycle.UpdatedAtUtc <= cutoff)
-                    .Select(record => record.Session.MatchId)
+                    .Where(record => record.IsTerminal && record.LifecycleUpdatedAt <= cutoff)
+                    .Select(record => record.Creation.MatchId)
                     .ToArray();
                 foreach (Guid matchId in expiredIds)
                 {
                     MatchRecord record = _matchesById[matchId];
                     _matchesById.Remove(matchId);
                     _journalPositions.Remove(matchId);
-                    _matchesByLobby.Remove(record.Session.LobbyInstanceId);
+                    _matchesByLobby.Remove(record.Creation.LobbyInstanceId);
                     removed++;
                 }
             }
@@ -477,13 +489,13 @@ public sealed class InMemoryMatchSessionStarter :
     {
         Guid[] players = request.PlayerIds.ToArray();
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        MatchSessionSnapshot session = new()
+        MatchCreation session = new()
         {
             MatchId = Guid.NewGuid(),
             LobbyInstanceId = request.LobbyInstanceId,
             LobbyCode = request.LobbyCode,
             InitialHostPlayerId = request.HostPlayerId,
-            PlayerIds = Array.AsReadOnly(players),
+            PlayerIds = players,
             CreatedAtUtc = now.UtcDateTime
         };
         MatchRecord record;
@@ -514,12 +526,12 @@ public sealed class InMemoryMatchSessionStarter :
         }
     }
 
-    private static void EnsureSameRequest(MatchSessionSnapshot existing, MatchStartRequest request)
+    private static void EnsureSameRequest(MatchCreation existing, MatchStartRequest request)
     {
         if (existing.LobbyCode != request.LobbyCode || existing.InitialHostPlayerId != request.HostPlayerId
             || !existing.PlayerIds.SequenceEqual(request.PlayerIds))
         {
-            throw new InvalidOperationException("A match already exists for a different lobby snapshot.");
+            throw new InvalidOperationException("A match already exists for different lobby creation data.");
         }
     }
 }

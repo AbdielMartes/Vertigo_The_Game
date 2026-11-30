@@ -16,9 +16,11 @@ public interface ILobbyClient : IDisposable
 
     event EventHandler? ConnectionLost;
 
+    event EventHandler? StateInvalidated;
+
     LobbyAdmission ReconnectMatch(MatchPresenceRequest request);
 
-    MatchBoardSnapshot ConfirmMatchPresence(MatchPresenceRequest request);
+    MatchActionReceipt ConfirmMatchPresence(MatchPresenceRequest request);
 
     string CreateLobby(bool isPublic, int maxPlayers, string sessionToken);
 
@@ -34,17 +36,15 @@ public interface ILobbyClient : IDisposable
 
     MatchSyncUpdate GetMatchUpdate(MatchSyncRequest request);
 
-    MatchBoardSnapshot GetMatchBoard(string lobbyCode, string sessionToken);
-
     MatchPrivateHand GetMatchPrivateHand(string lobbyCode, string sessionToken);
 
-    MatchBoardSnapshot PlaceMatchCard(MatchPlaceRequest request);
+    MatchActionReceipt PlaceMatchCard(MatchPlaceRequest request);
 
-    MatchBoardSnapshot DismantleMatchTower(MatchDismantleRequest request);
+    MatchActionReceipt DismantleMatchTower(MatchDismantleRequest request);
 
-    MatchBoardSnapshot UseMatchMasterPlan(MatchMasterPlanRequest request);
+    MatchActionReceipt UseMatchMasterPlan(MatchMasterPlanRequest request);
 
-    MatchBoardSnapshot VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request);
+    MatchActionReceipt VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request);
 
     LobbyPreparation? GetCurrentLobby(string sessionToken);
 
@@ -55,4 +55,9 @@ public interface ILobbyClient : IDisposable
     void ReplayPendingEvents();
 
     void Disconnect();
+
+    void Disconnect(long generation) => Disconnect();
+
+    DirectoryPage<LobbySummary, PublicLobbiesCursor> GetPublicLobbiesPage(
+        DirectoryPageRequest<PublicLobbiesCursor> request, string sessionToken);
 }

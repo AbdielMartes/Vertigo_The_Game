@@ -1,56 +1,198 @@
+using Vertigo.Contracts.Models;
+
 namespace Vertigo.Client.Core.Sessions;
 
-public sealed class PlayerSession
+public sealed class PlayerSession(TimeProvider timeProvider)
 {
-    private readonly object _syncRoot = new();
-    private readonly TimeProvider _timeProvider;
-    private SessionSnapshot? _session;
+    [ThreadStatic]
+    private static (PlayerSession Owner, long Generation)? _request;
 
-    public PlayerSession(TimeProvider timeProvider)
+    private readonly Lock _gate = new();
+    private Guid _playerId;
+    private string _username = string.Empty;
+    private int? _avatarId;
+    private string? _token;
+    private DateTime _expiresAt;
+    private bool _isGuest;
+    private long _generation;
+    private long? _endedGeneration;
+    private bool _retiring;
+    private bool _absenceHandled;
+
+    public bool IsAuthenticated => Generation.HasValue;
+
+    public long? Generation => ReadActive(static state => (long?)state._generation);
+
+    public Guid? PlayerId => ReadActive(static state => (Guid?)state._playerId);
+
+    public string Username => ReadActive(static state => state._username) ?? string.Empty;
+
+    public int? AvatarId => ReadActive(static state => state._avatarId);
+
+    public bool IsGuest => ReadActive(static state => state._isGuest);
+
+    public long? RegisteredGeneration => ReadActive(static state => state._isGuest ? null : (long?)state._generation);
+
+    public long Version
     {
-        ArgumentNullException.ThrowIfNull(timeProvider);
-        _timeProvider = timeProvider;
-    }
-
-    public bool IsAuthenticated => GetActiveSession() is not null;
-
-    public SessionSnapshot? GetActiveSession()
-    {
-        lock (_syncRoot)
+        get
         {
-            if (_session is not null && _session.ExpiresAt <= _timeProvider.GetUtcNow().UtcDateTime)
+            lock (_gate)
             {
-                _session = null;
+                ExpireIfNeeded();
+                return _generation;
             }
-
-            return _session;
         }
     }
 
-    public void SetSession(SessionSnapshot session)
+    public bool IsRetiring
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _retiring;
+            }
+        }
+    }
+
+    public bool IsCurrent(long generation) => Generation == generation;
+
+    public bool HasEnded(long generation)
+    {
+        lock (_gate)
+        {
+            ExpireIfNeeded();
+            return _endedGeneration == generation;
+        }
+    }
+
+    public string GetToken(long? generation)
+    {
+        lock (_gate)
+        {
+            ExpireIfNeeded();
+            return _generation == generation ? _token ?? string.Empty : string.Empty;
+        }
+    }
+
+    public long? FindGeneration(string token)
+    {
+        lock (_gate)
+        {
+            ExpireIfNeeded();
+            bool matchesRequest = _request is not { } request || !ReferenceEquals(request.Owner, this)
+                || request.Generation == _generation;
+            return matchesRequest && _token is not null && string.Equals(_token, token, StringComparison.Ordinal)
+                ? _generation : null;
+        }
+    }
+
+    // Proxies are synchronous. Their transport validates the generation at reservation time,
+    // including when a resumed session receives the same token.
+    public T RunWithToken<T>(long? generation, Func<string, T> operation)
+    {
+        string token = GetToken(generation);
+        if (generation is not long expected || token.Length == 0)
+        {
+            throw new OperationCanceledException("The session changed before the request was sent.");
+        }
+
+        var previous = _request;
+        _request = (this, expected);
+        try
+        {
+            return operation(token);
+        }
+        finally
+        {
+            _request = previous;
+        }
+    }
+
+    public Guid GetPlayerId(long? generation)
+    {
+        lock (_gate)
+        {
+            return MatchesActive(generation) ? _playerId : Guid.Empty;
+        }
+    }
+
+    public string GetUsername(long? generation)
+    {
+        lock (_gate)
+        {
+            return MatchesActive(generation) ? _username : string.Empty;
+        }
+    }
+
+    public LobbyMember? GetLobbyMember(long generation)
+    {
+        lock (_gate)
+        {
+            return MatchesActive(generation)
+                ? new LobbyMember
+                {
+                    PlayerId = _playerId, Username = _username, AvatarId = _avatarId, IsGuest = _isGuest
+                }
+                : null;
+        }
+    }
+
+    private bool MatchesActive(long? generation)
+    {
+        ExpireIfNeeded();
+        return _token is not null && generation == _generation;
+    }
+
+    public void SetSession(UserSession session)
+    {
+        if (!TrySetSession(session))
+        {
+            throw new InvalidOperationException("The previous session is still closing.");
+        }
+    }
+
+    public bool TrySetSession(UserSession session, long? expectedVersion = null)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (session.PlayerId == Guid.Empty || string.IsNullOrWhiteSpace(session.Username)
-            || string.IsNullOrWhiteSpace(session.Token) || session.ExpiresAt <= _timeProvider.GetUtcNow().UtcDateTime)
+        bool installed = false;
+        lock (_gate)
         {
-            throw new ArgumentException("Session data is incomplete or expired.", nameof(session));
+            ExpireIfNeeded();
+            if (!_retiring && (!expectedVersion.HasValue || expectedVersion == _generation))
+            {
+                if (session.PlayerId == Guid.Empty || string.IsNullOrWhiteSpace(session.Username)
+                    || string.IsNullOrWhiteSpace(session.Token) || IsExpired(session.ExpiresAt))
+                {
+                    throw new ArgumentException("Session data is incomplete or expired.", nameof(session));
+                }
+
+                _playerId = session.PlayerId;
+                _username = session.Username;
+                _avatarId = session.AvatarId;
+                _token = session.Token;
+                _expiresAt = session.ExpiresAt;
+                _isGuest = session.IsGuest;
+                _generation++;
+                _endedGeneration = null;
+                installed = true;
+            }
         }
 
-        lock (_syncRoot)
-        {
-            _session = session;
-        }
+        return installed;
     }
 
-    public bool UpdateProfile(SessionSnapshot expected, string username, int? avatarId)
+    public bool UpdateProfile(long generation, string username, int? avatarId)
     {
-        ArgumentNullException.ThrowIfNull(expected);
         bool updated = false;
-        lock (_syncRoot)
+        lock (_gate)
         {
-            if (ReferenceEquals(GetActiveSession(), expected))
+            ExpireIfNeeded();
+            if (_token is not null && _generation == generation)
             {
-                _session = expected with { Username = username, AvatarId = avatarId };
+                _username = username;
+                _avatarId = avatarId;
                 updated = true;
             }
         }
@@ -58,14 +200,92 @@ public sealed class PlayerSession
         return updated;
     }
 
-    public void Clear(SessionSnapshot session)
+    public void Clear(long generation)
     {
-        lock (_syncRoot)
+        lock (_gate)
         {
-            if (ReferenceEquals(_session, session))
+            ExpireIfNeeded();
+            if (_token is not null && _generation == generation)
             {
-                _session = null;
+                ClearState();
             }
+        }
+    }
+
+    public IDisposable? TryBeginRetirement(long? generation)
+    {
+        IDisposable? retirement = null;
+        lock (_gate)
+        {
+            ExpireIfNeeded();
+            if (!_retiring && CanRetire(generation))
+            {
+                if (_token is not null)
+                {
+                    ClearState();
+                }
+
+                _endedGeneration = null;
+                _absenceHandled = true;
+                _retiring = true;
+                retirement = new Retirement(this);
+            }
+        }
+
+        return retirement;
+    }
+
+    private bool CanRetire(long? generation)
+    {
+        return _token is not null ? generation == _generation
+            : generation.HasValue ? generation == _endedGeneration : !_absenceHandled || _endedGeneration.HasValue;
+    }
+
+    private T? ReadActive<T>(Func<PlayerSession, T> read)
+    {
+        lock (_gate)
+        {
+            ExpireIfNeeded();
+            return _token is null ? default : read(this);
+        }
+    }
+
+    private bool IsExpired(DateTime expiresAt) => expiresAt <= timeProvider.GetUtcNow().UtcDateTime;
+
+    private void ExpireIfNeeded()
+    {
+        if (_token is not null && IsExpired(_expiresAt))
+        {
+            ClearState();
+        }
+    }
+
+    private void ClearState()
+    {
+        _endedGeneration = _generation++;
+        _playerId = Guid.Empty;
+        _username = string.Empty;
+        _avatarId = null;
+        _token = null;
+        _expiresAt = default;
+        _isGuest = false;
+    }
+
+    private void EndRetirement()
+    {
+        lock (_gate)
+        {
+            _retiring = false;
+        }
+    }
+
+    private sealed class Retirement(PlayerSession owner) : IDisposable
+    {
+        private PlayerSession? _owner = owner;
+
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref _owner, null)?.EndRetirement();
         }
     }
 }

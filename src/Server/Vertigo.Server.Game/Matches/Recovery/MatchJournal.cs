@@ -8,7 +8,7 @@ namespace Vertigo.Server.Game.Matches.Recovery;
 
 internal sealed class MatchJournal
 {
-    internal sealed record Header(MatchSessionSnapshot Session, RecoverableLobby? Lobby, Guid Seed);
+    internal sealed record Header(MatchCreation Session, RecoverableLobby? Lobby, Guid Seed);
     internal sealed record Action(string Kind, Guid PlayerId, JsonElement? Payload = null);
     internal sealed record Entry(DateTimeOffset Time, Action Action);
     internal sealed record Commit(Entry Entry, long BoardRevision, long LifecycleRevision);

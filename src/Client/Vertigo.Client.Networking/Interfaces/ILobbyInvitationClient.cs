@@ -12,4 +12,10 @@ public interface ILobbyInvitationClient
     ClientResult<List<LobbyInvitationEntry>> GetPendingLobbyInvitations(string sessionToken);
 
     ClientResult<bool> DeclineLobbyInvitation(string lobbyCode, string sessionToken);
+
+    ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>> GetInvitableFriendsPage(
+        DirectoryPageRequest<PlayerDirectoryCursor> request, string lobbyCode, string sessionToken);
+
+    ClientResult<DirectoryPage<LobbyInvitationEntry, LobbyInvitationCursor>> GetPendingLobbyInvitationsPage(
+        DirectoryPageRequest<LobbyInvitationCursor> request, string sessionToken);
 }

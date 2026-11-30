@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
+using Vertigo.Registration;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
 
 namespace Vertigo.Server.PlayerManagement.Authentication.Services;
@@ -27,10 +28,21 @@ public class AuthenticationService : IAuthService
         _logger = logger;
     }
 
+    public bool CheckAvailability()
+    {
+        return true;
+    }
+
     public UserSession Login(LoginCredentials credentials)
     {
         if (credentials is null || string.IsNullOrWhiteSpace(credentials.Username)
             || string.IsNullOrWhiteSpace(credentials.Password))
+        {
+            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
+        }
+
+        if (credentials.Username.Length > RegistrationRules.UsernameMaximumLength
+            || credentials.Password.Length > RegistrationRules.PasswordMaximumLength)
         {
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }

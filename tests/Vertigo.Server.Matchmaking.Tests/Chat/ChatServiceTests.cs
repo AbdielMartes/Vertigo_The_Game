@@ -113,13 +113,19 @@ public sealed class ChatServiceTests
 
         public LobbyOverview? FindLobby(string lobbyCode) => throw new NotSupportedException();
 
-        public bool IsInAnyLobby(Guid playerId) => throw new NotSupportedException();
+        public bool IsAvailableForInvitation(string lobbyCode, Guid playerId)
+        {
+            throw new NotSupportedException();
+        }
 
         public bool RegisterInvitation(string lobbyCode, Guid targetPlayerId, Guid senderPlayerId) =>
             throw new NotSupportedException();
 
         public bool CancelInvitation(string lobbyCode, Guid targetPlayerId) => throw new NotSupportedException();
 
-        public List<LobbyOverview> FindLobbiesInviting(Guid playerId) => throw new NotSupportedException();
+        public List<LobbyInvitationEntry> FindPendingInvitations(Guid playerId, int take, string? afterCode)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

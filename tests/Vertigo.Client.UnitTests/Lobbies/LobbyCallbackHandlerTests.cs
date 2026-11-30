@@ -9,12 +9,13 @@ namespace Vertigo.Client.UnitTests.Lobbies;
 
 public sealed class LobbyCallbackHandlerTests
 {
-    private const string LobbyCode = "ABC123";
+    private const string LobbyCode = "ABC234";
     private const string ChatText = "Hello";
     private const long BoardRevision = 6;
 
     private readonly List<object> _received = new();
     private readonly ILobbyCallback _callback;
+    private int _invalidations;
 
     public LobbyCallbackHandlerTests()
     {
@@ -24,6 +25,7 @@ public sealed class LobbyCallbackHandlerTests
         handler.MessageReceived += CapturePayload;
         handler.PreparationChanged += CapturePayload;
         handler.MatchBoardUpdated += CapturePayload;
+        handler.StateInvalidated += CaptureInvalidation;
         _callback = handler;
     }
 
@@ -95,6 +97,36 @@ public sealed class LobbyCallbackHandlerTests
         Assert.Empty(_received);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Notify_InvalidBoardChange_RaisesNoEvents(bool hasInvalidAction)
+    {
+        MatchBoardChanged change = new()
+        {
+            LobbyCode = LobbyCode,
+            MatchId = hasInvalidAction ? Guid.NewGuid() : Guid.Empty,
+            PlayerUsername = "player",
+            Revision = BoardRevision,
+            ActionKind = hasInvalidAction ? (MatchBoardActionKind)999 : MatchBoardActionKind.Placement
+        };
+        LobbyNotification notification = new()
+        {
+            Kind = LobbyNotificationKind.MatchBoardUpdated,
+            BoardChange = change
+        };
+
+        _callback.Notify(notification);
+
+        Assert.Empty(_received);
+        Assert.Equal(1, _invalidations);
+    }
+
+    private void CaptureInvalidation(object? sender, EventArgs eventArgs)
+    {
+        _invalidations++;
+    }
+
     private void CapturePayload(object? sender, object payload)
     {
         _received.Add(payload);
@@ -112,7 +144,7 @@ public sealed class LobbyCallbackHandlerTests
             new()
             {
                 Kind = LobbyNotificationKind.PlayerJoined,
-                JoinedPlayer = new LobbyMember { PlayerId = playerId }
+                JoinedPlayer = new LobbyMember { PlayerId = playerId, Username = "player" }
             },
             new()
             {
@@ -122,12 +154,15 @@ public sealed class LobbyCallbackHandlerTests
             new()
             {
                 Kind = LobbyNotificationKind.MessageReceived,
-                ChatMessage = new LobbyChatMessage { LobbyCode = LobbyCode, Text = ChatText }
+                ChatMessage = new LobbyChatMessage
+                {
+                    LobbyCode = LobbyCode, Text = ChatText, SenderId = playerId, SenderUsername = "player"
+                }
             },
             new()
             {
                 Kind = LobbyNotificationKind.PreparationChanged,
-                Preparation = new LobbyPreparation { LobbyCode = LobbyCode }
+                Preparation = new LobbyPreparation { LobbyCode = LobbyCode, HostPlayerId = playerId }
             },
             new()
             {

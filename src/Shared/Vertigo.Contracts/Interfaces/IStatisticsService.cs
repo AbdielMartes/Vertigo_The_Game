@@ -25,4 +25,9 @@ public interface IStatisticsService
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
     PublicPlayerProfile GetPlayerProfile(Guid playerId, string sessionToken);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
+    DirectoryPage<RankingEntry, FriendsRankingCursor> GetFriendsRankingPage(
+        DirectoryPageRequest<FriendsRankingCursor> request, string sessionToken);
 }

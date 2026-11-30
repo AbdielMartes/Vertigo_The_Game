@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Recovery;
@@ -18,7 +19,7 @@ public sealed class MatchJournalTests
             ControlledClock clock = new();
             InMemoryMatchSessionStarter game = new(clock, directory);
             Guid host = Guid.NewGuid();
-            Guid matchId = game.Start(new MatchStartRequest
+            Guid matchId = game.StartObserved(new MatchStartRequest
             {
                 HostPlayerId = host,
                 LobbyCode = "TESTAB",
@@ -26,7 +27,8 @@ public sealed class MatchJournalTests
                 PlayerIds = new[] { host, Guid.NewGuid() }
             }).MatchId;
 
-            MatchBoardSnapshot before = game.GetBoard(matchId)!;
+            MatchSyncUpdate original = game.ReadUpdate(matchId, host, null)!;
+            MatchObservation before = MatchReads.Observe(original).Board;
             string matchPath = Path.Combine(storage.FullName, "matches-v1", matchId.ToString("N"));
             Assert.Null(game.TryExpireTurn(matchId));
             Assert.Empty(Directory.GetFiles(matchPath, "*.event.json"));
@@ -37,7 +39,12 @@ public sealed class MatchJournalTests
             Exception? failure = Record.Exception(() => game.TryExpireTurn(matchId));
 
             Assert.True(failure is IOException or UnauthorizedAccessException);
-            MatchBoardSnapshot afterFailure = game.GetBoard(matchId)!;
+            MatchSyncUpdate restored = game.ReadUpdate(matchId, host, original.Cursor)!;
+            Assert.Null(restored.BaseRevision);
+            Assert.NotEqual(original.Cursor!.Instance, restored.Cursor!.Instance);
+            Assert.Equal(original.Cursor.Turn, restored.Cursor.Turn);
+            Assert.Equal(original.Cursor.Presence, restored.Cursor.Presence);
+            MatchObservation afterFailure = MatchReads.Observe(restored).Board;
             Assert.Equal(before.Revision, afterFailure.Revision);
             Assert.Equal(before.CurrentTurnPlayerId, afterFailure.CurrentTurnPlayerId);
             Assert.Empty(Directory.GetFiles(matchPath, "*.event.json"));

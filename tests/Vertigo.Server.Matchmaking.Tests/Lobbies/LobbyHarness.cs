@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -76,7 +77,7 @@ internal sealed class LobbyHarness : IAsyncDisposable
     public ChannelFactory<T> CreateFactory<T>(string path) where T : class
     {
         ChannelFactory<T> factory = new(Transport.CreateBinding(), Transport.CreateEndpoint(path));
-        Transport.ConfigureCredentials(factory.Credentials);
+        Transport.ConfigureFactory(factory);
         return factory;
     }
 
@@ -85,28 +86,41 @@ internal sealed class LobbyHarness : IAsyncDisposable
         InstanceContext context = new(callback);
         EndpointAddress endpoint = Transport.CreateEndpoint(ServiceEndpoints.LobbyServicePath);
         DuplexChannelFactory<T> factory = new(context, Transport.CreateBinding(), endpoint);
-        Transport.ConfigureCredentials(factory.Credentials);
+        Transport.ConfigureFactory(factory);
         return factory;
     }
 
     public static Task<LobbyHarness> StartWithCertificateAsync(string certificateCase)
     {
-        return StartAsync(null, null, (null, null, certificateCase));
+        return StartAsync(null, null, (null, null, certificateCase, null));
     }
 
     public static Task<LobbyHarness> StartAsync(SqliteConnection? retained = null,
         RecoveryDirectory? recovery = null, TimeProvider? clock = null)
     {
-        return StartAsync(retained, recovery, (clock, null, TestCertificates.Valid));
+        return StartAsync(retained, recovery, (clock, null, TestCertificates.Valid, null));
     }
 
     public static Task<LobbyHarness> StartWithTechnicalLogAsync(Serilog.ILogger logger)
     {
-        return StartAsync(null, null, (null, logger, TestCertificates.Valid));
+        return StartAsync(null, null, (null, logger, TestCertificates.Valid, null));
+    }
+
+    public static Task<LobbyHarness> StartWithBindingAsync(Action<CoreWCF.NetTcpBinding> configureBinding)
+    {
+        return StartAsync(null, null, (null, null, TestCertificates.Valid, configureBinding));
+    }
+
+    internal static Task<LobbyHarness> StartDirectoryAsync(DbCommandInterceptor interceptor)
+    {
+        string? sql = Environment.GetEnvironmentVariable("VERTIGO_DIRECTORY_TEST_SQL");
+        return StartAsync(null, null, (null, null, TestCertificates.Valid, null), (sql, interceptor));
     }
 
     private static async Task<LobbyHarness> StartAsync(SqliteConnection? retained, RecoveryDirectory? recovery,
-        (TimeProvider? Clock, Serilog.ILogger? TechnicalLog, string CertificateCase) options)
+        (TimeProvider? Clock, Serilog.ILogger? TechnicalLog, string CertificateCase,
+            Action<CoreWCF.NetTcpBinding>? ConfigureBinding) options,
+        (string? Sql, DbCommandInterceptor Interceptor)? directory = null)
     {
         int port = FindAvailablePort();
         SqliteConnection connection = retained ?? new("Data Source=:memory:");
@@ -132,7 +146,7 @@ internal sealed class LobbyHarness : IAsyncDisposable
         });
         ServerNetworkSettings network = ServerNetworkSettings.Read(builder.Configuration);
         ServerNetTcpTransport.ConfigureListener(builder.WebHost, network);
-        RegisterServices(builder.Services, connection);
+        RegisterServices(builder.Services, connection, directory);
         builder.Services.AddSingleton<TimeProvider>(options.Clock ?? TimeProvider.System);
         if (recovery is not null)
         {
@@ -145,14 +159,29 @@ internal sealed class LobbyHarness : IAsyncDisposable
             certificates = new TestCertificates(options.CertificateCase);
             using (IServiceScope scope = host.Services.CreateScope())
             {
-                scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>().Database.EnsureCreated();
+                if (directory?.Sql is null)
+                {
+                    scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>().Database.EnsureCreated();
+                }
             }
             ILogger<ServiceDispatchErrors> dispatchLogger = host.Services
                 .GetRequiredService<ILogger<ServiceDispatchErrors>>();
-            ((IApplicationBuilder)host).UseServiceModel(
-                services => ServerNetTcpTransport.ConfigureServices(services, dispatchLogger, certificates.ServerCertificate));
+            ((IApplicationBuilder)host).UseServiceModel(ConfigureEndpoints);
             await host.StartAsync();
             return new LobbyHarness(host, retained is null ? connection : null, certificates);
+
+            void ConfigureEndpoints(IServiceBuilder services)
+            {
+                ServerNetTcpTransport.ConfigureServices(services, dispatchLogger, certificates.ServerCertificate);
+                if (options.ConfigureBinding is { } configure)
+                {
+                    services.ConfigureServiceHostBase<AuthenticationService>(service =>
+                    {
+                        CoreWCF.NetTcpBinding binding = (CoreWCF.NetTcpBinding)service.Description.Endpoints[0].Binding;
+                        configure(binding);
+                    });
+                }
+            }
         }
         catch
         {
@@ -166,10 +195,29 @@ internal sealed class LobbyHarness : IAsyncDisposable
         }
     }
 
-    private static void RegisterServices(IServiceCollection services, SqliteConnection connection)
+    private static void RegisterServices(IServiceCollection services, SqliteConnection connection,
+        (string? Sql, DbCommandInterceptor Interceptor)? directory)
     {
         services.AddServiceModelServices();
-        services.AddDbContext<VertigoDatabaseContext>(options => options.UseSqlite(connection));
+        services.AddDbContext<VertigoDatabaseContext>(ConfigureDatabase);
+
+        void ConfigureDatabase(DbContextOptionsBuilder options)
+        {
+            if (directory?.Sql is { } sql)
+            {
+                options.UseSqlServer(sql);
+            }
+            else
+            {
+                options.UseSqlite(connection);
+            }
+
+            if (directory?.Interceptor is { } interceptor)
+            {
+                options.AddInterceptors(interceptor);
+            }
+        }
+
         services.AddScoped<ISessionTokenRepository, SessionTokenRepository>();
         services.AddScoped<IPlayerRepository, PlayerRepository>();
         services.AddScoped<IFriendshipRepository, FriendshipRepository>();
@@ -286,6 +334,9 @@ internal sealed class LobbyHarness : IAsyncDisposable
 internal sealed class RecordingLogger : ILoggerProvider
 {
     private readonly ConcurrentQueue<(int Id, string Message)> _entries = new();
+    private readonly ConcurrentQueue<string> _exceptionTypes = new();
+
+    public IEnumerable<string> ExceptionTypes => _exceptionTypes.ToArray();
 
     public IEnumerable<string> Messages(int id)
     {
@@ -294,16 +345,24 @@ internal sealed class RecordingLogger : ILoggerProvider
 
     public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName)
     {
-        return new Capture(_entries);
+        return new Capture(_entries, _exceptionTypes);
     }
 
     public void Dispose()
     {
     }
 
-    private sealed class Capture(ConcurrentQueue<(int Id, string Message)> entries)
-        : Microsoft.Extensions.Logging.ILogger
+    private sealed class Capture : Microsoft.Extensions.Logging.ILogger
     {
+        private readonly ConcurrentQueue<(int Id, string Message)> _messages;
+        private readonly ConcurrentQueue<string> _exceptionTypes;
+
+        public Capture(ConcurrentQueue<(int Id, string Message)> messages, ConcurrentQueue<string> exceptionTypes)
+        {
+            _messages = messages;
+            _exceptionTypes = exceptionTypes;
+        }
+
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull
         {
             return null;
@@ -311,15 +370,20 @@ internal sealed class RecordingLogger : ILoggerProvider
 
         public bool IsEnabled(LogLevel logLevel)
         {
-            return logLevel >= LogLevel.Warning;
+            return logLevel >= LogLevel.Debug;
         }
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            if (IsEnabled(logLevel))
+            if (logLevel >= LogLevel.Warning)
             {
-                entries.Enqueue((eventId.Id, formatter(state, exception)));
+                _messages.Enqueue((eventId.Id, formatter(state, exception)));
+            }
+
+            for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
+            {
+                _exceptionTypes.Enqueue(cause.GetType().Name);
             }
         }
     }

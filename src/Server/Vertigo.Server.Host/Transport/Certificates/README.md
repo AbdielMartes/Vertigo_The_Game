@@ -17,7 +17,10 @@ del repositorio y desconectada cuando no se use. Usa frases de paso diferentes p
 del servidor y el PFX. Los comandos solicitan esas frases de manera interactiva.
 
 ```bash
-template="$PWD/src/Server/Vertigo.Server.Host/Transport/Certificates/openssl.cnf"
+template="$PWD/openssl.cnf"
+if [ ! -f "$template" ]; then
+  template="$PWD/src/Server/Vertigo.Server.Host/Transport/Certificates/openssl.cnf"
+fi
 ca_dir="$HOME/vertigo-ca-offline"
 
 umask 077

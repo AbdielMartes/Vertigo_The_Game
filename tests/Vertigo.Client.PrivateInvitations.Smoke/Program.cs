@@ -1,12 +1,15 @@
 using System.ServiceModel;
 using Microsoft.Extensions.DependencyInjection;
-using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
+using Vertigo.Client.Networking;
+using Vertigo.Client.PrivateInvitations.Smoke;
 using Vertigo.Client.UI.Utilities.Localization.Services;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
+using static Vertigo.Testing.SmokeDiagnostic;
 
 const string HostUsernameVariable = "VERTIGO_TEST_HOST_USER";
 const string HostPasswordVariable = "VERTIGO_TEST_HOST_PASSWORD";
@@ -102,7 +105,7 @@ else
         catch (FaultException<ServiceFault> fault)
         {
             Require(fault.Detail.ErrorCode == ServiceErrorCodes.LobbyNotFound,
-                $"Expected LobbyNotFound; received '{fault.Detail.ErrorCode}'.");
+                $"Expected LobbyNotFound; received '{SmokeDiagnostic.KnownCode(fault.Detail.ErrorCode)}'.");
             string playerMessage = new ClientErrorText(new TextLocalizer())
                 .FromException(fault, "Social.InvitationUnavailable");
             Require(!string.IsNullOrWhiteSpace(playerMessage)
@@ -143,7 +146,7 @@ else
     catch (Exception exception)
     {
         // Never print session tokens or passwords.
-        Console.Error.WriteLine($"FAIL: {exception.GetType().Name}: {SafeError(exception)}");
+        Console.Error.WriteLine(SmokeDiagnostic.Describe("Private invitation and friendship", exception));
         exitCode = 1;
     }
     finally
@@ -178,16 +181,6 @@ else
 
 return exitCode;
 
-static string SafeError(Exception exception)
-{
-    // Avoid copying transport exceptions that could contain sensitive request details.
-    return exception is FaultException<ServiceFault> fault
-        ? $"Server business error {fault.Detail.ErrorCode}"
-        : exception is CommunicationException or TimeoutException
-            ? "CoreWCF connection or timeout failure"
-            : exception.Message;
-}
-
 static ServiceProvider CreateClient()
 {
     ServiceCollection services = new();
@@ -200,7 +193,7 @@ static UserSession Login(ServiceProvider provider, string username, string passw
     ClientResult<UserSession> result = provider.GetRequiredService<ISessionCoordinator>()
         .Login(username, password);
     Require(result.IsSuccess && result.Value is not null && !result.Value.IsGuest,
-        $"Could not authenticate registered test account '{username}'. Failure: {result.Failure} ({result.ErrorCode}).");
+        $"Registered test account login failed: {result.Failure}, {SmokeDiagnostic.KnownCode(result.ErrorCode)}.");
     return result.Value!;
 }
 
@@ -213,7 +206,8 @@ static void EnsureFriendship(RegisteredClient owner, RegisteredClient other)
     if (!areFriends)
     {
         ClientResult<PlayerRelation> request = ownerFriends.SendFriendRequest(other.Session.PlayerId, owner.Session.Token);
-        Require(request.IsSuccess, $"Could not send test friend request ({request.ErrorCode}).");
+        Require(request.IsSuccess,
+            $"Could not send test friend request ({SmokeDiagnostic.KnownCode(request.ErrorCode)}).");
         if (request.Value != PlayerRelation.Friends)
         {
             Require(FindRelation(ownerFriends, owner.Session, other.Session) == PlayerRelation.RequestSent,
@@ -225,7 +219,8 @@ static void EnsureFriendship(RegisteredClient owner, RegisteredClient other)
             Require(CountPendingRequestsFrom(inviteeFriends, other.Session, owner.Session) == 1,
                 "The recipient did not see exactly one pending request.");
             ClientResult<bool> response = inviteeFriends.RespondToFriendship(owner.Session.PlayerId, true, other.Session.Token);
-            Require(response.IsSuccess && response.Value, $"Could not accept test friend request ({response.ErrorCode}).");
+            Require(response.IsSuccess && response.Value,
+                $"Could not accept test friend request ({SmokeDiagnostic.KnownCode(response.ErrorCode)}).");
             Require(CountPendingRequestsFrom(inviteeFriends, other.Session, owner.Session) == 0,
                 "The accepted friendship still appeared as pending.");
         }
@@ -259,7 +254,8 @@ static void SendInvitation(RegisteredClient owner, string code, Guid inviteeId)
     ILobbyInvitationClient invitations = owner.Provider.GetRequiredService<ILobbyInvitationClient>();
     ClientResult<List<Guid>> result = invitations.SendLobbyInvitations(code, new List<Guid> { inviteeId }, owner.Session.Token);
     Require(result.IsSuccess && result.Value?.Contains(inviteeId) == true,
-        $"Invitation was not sent. Failure={result.Failure}; ErrorCode={result.ErrorCode}. Check invitee subscription.");
+        $"Invitation was not sent. Failure={result.Failure}; ErrorCode={SmokeDiagnostic.KnownCode(result.ErrorCode)}."
+        + " Check invitee subscription.");
 }
 
 static bool HasInvitation(ServiceProvider invitee, string code, string inviteeToken)
@@ -285,13 +281,3 @@ static void LogoutQuietly(ServiceProvider provider)
         // Connection may already be gone during best-effort cleanup.
     }
 }
-
-static void Require(bool condition, string reason)
-{
-    if (!condition)
-    {
-        throw new InvalidOperationException(reason);
-    }
-}
-
-internal sealed record RegisteredClient(ServiceProvider Provider, UserSession Session);

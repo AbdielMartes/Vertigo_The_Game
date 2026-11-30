@@ -17,16 +17,26 @@ public class BlockedPlayerRepository : IBlockedPlayerRepository
         _context = context;
     }
 
-    public List<BlockedPlayer> GetBlockedPlayers(Guid playerId)
+    public List<BlockedDirectoryRow> GetBlockedPlayersPage(Guid playerId, PlayerNamePageQuery query)
     {
-        List<BlockedPlayer> blockedPlayers = _context.BlockedPlayers
-            .AsNoTracking()
-            .Include(b => b.PlayerBlocked)
-            .Where(b => b.PlayerBlockerId == playerId)
-            .OrderBy(b => b.PlayerBlocked.Username)
-            .ToList();
+        IQueryable<BlockedPlayer> players = _context.BlockedPlayers.AsNoTracking()
+            .Where(block => block.PlayerBlockerId == playerId);
 
-        return blockedPlayers;
+        if (query.AfterUsername is string username)
+        {
+            players = players.Where(block => block.PlayerBlocked.Username.CompareTo(username) > 0
+                || (block.PlayerBlocked.Username == username
+                    && block.PlayerBlockedId.CompareTo(query.AfterPlayerId) > 0));
+        }
+
+        return players.OrderBy(block => block.PlayerBlocked.Username)
+            .ThenBy(block => block.PlayerBlockedId)
+            .Take(query.TakeCount)
+            .Select(block => new BlockedDirectoryRow(
+                new DirectoryPlayerRow(block.PlayerBlockedId, block.PlayerBlocked.Username,
+                    block.PlayerBlocked.AvatarId),
+                block.CreatedAt))
+            .ToList();
     }
 
     public bool IsPlayerBlocked(Guid playerId, Guid otherPlayerId)

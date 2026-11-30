@@ -4,6 +4,9 @@ using Vertigo.Contracts.Models;
 using Vertigo.Server.DataAccess.Entities.Enums;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
+using Vertigo.Registration;
+using Vertigo.Server.DataAccess.Repositories;
+using Vertigo.Server.PlayerManagement.Pagination;
 
 namespace Vertigo.Server.PlayerManagement.Friendships.Services;
 
@@ -28,21 +31,29 @@ public sealed class FriendshipQueries
 
     internal List<FriendEntry> GetFriendsForPlayer(Guid playerId)
     {
-        List<FriendEntry> entries = new List<FriendEntry>();
+        PlayerNamePageQuery query = new(DirectoryPages.LegacyMaximumSize + 1);
+        List<FriendEntry> entries = _friendshipRepository.GetFriendsPage(playerId, query)
+            .Select(CreateDirectoryFriend).ToList();
+        return DirectoryPages.RequireLegacyResult(entries);
+    }
 
-        if (playerId == Guid.Empty)
+    internal DirectoryPage<FriendEntry, PlayerDirectoryCursor> GetFriendsPage(Guid playerId,
+        DirectoryPageRequest<PlayerDirectoryCursor> request)
+    {
+        DirectoryPages.RequireRequest(request,
+            cursor => DirectoryPages.IsValidPlayerCursor(cursor, PlayerDirectoryKind.Friends));
+        PlayerNamePageQuery query = DirectoryPages.PlayerQuery(request.Size + 1, request.Cursor);
+        List<FriendEntry> entries = _friendshipRepository.GetFriendsPage(playerId, query)
+            .Select(CreateDirectoryFriend).ToList();
+        return DirectoryPages.Create(entries, request.Size, CreateFriendsCursor);
+    }
+
+    private static PlayerDirectoryCursor CreateFriendsCursor(FriendEntry friend)
+    {
+        return new PlayerDirectoryCursor
         {
-            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
-        }
-
-        List<Friendship> friendships = _friendshipRepository.GetAcceptedFriendships(playerId);
-
-        foreach (Friendship friendship in friendships)
-        {
-            entries.Add(CreateFriendEntry(playerId, friendship));
-        }
-
-        return entries.OrderBy(entry => entry.Username).ToList();
+            Kind = PlayerDirectoryKind.Friends, Username = friend.Username, PlayerId = friend.PlayerId
+        };
     }
 
     internal List<PlayerSearchEntry> SearchPlayersForPlayer(PlayerSearch request)
@@ -77,21 +88,31 @@ public sealed class FriendshipQueries
 
     internal List<FriendshipInvitationEntry> GetPendingRequestsForPlayer(Guid playerId)
     {
-        List<FriendshipInvitationEntry> entries = new List<FriendshipInvitationEntry>();
+        PlayerNamePageQuery query = new(DirectoryPages.LegacyMaximumSize + 1);
+        return DirectoryPages.RequireLegacyResult(ReadPendingRequests(playerId, query));
+    }
 
-        if (playerId == Guid.Empty)
+    internal DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor> GetPendingRequestsPage(Guid playerId,
+        DirectoryPageRequest<PlayerDirectoryCursor> request)
+    {
+        DirectoryPages.RequireRequest(request,
+            cursor => DirectoryPages.IsValidPlayerCursor(cursor, PlayerDirectoryKind.PendingRequests));
+        PlayerNamePageQuery query = DirectoryPages.PlayerQuery(request.Size + 1, request.Cursor);
+        return DirectoryPages.Create(ReadPendingRequests(playerId, query), request.Size, CreatePendingCursor);
+    }
+
+    private List<FriendshipInvitationEntry> ReadPendingRequests(Guid playerId, PlayerNamePageQuery query)
+    {
+        return _friendshipRepository.GetPendingRequestSendersPage(playerId, query)
+            .Select(CreateRequestEntry).ToList();
+    }
+
+    private static PlayerDirectoryCursor CreatePendingCursor(FriendshipInvitationEntry entry)
+    {
+        return new PlayerDirectoryCursor
         {
-            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
-        }
-
-        List<Friendship> pendingFriendships = _friendshipRepository.GetPendingRequestsReceivedBy(playerId);
-
-        foreach (Friendship friendship in pendingFriendships)
-        {
-            entries.Add(CreateRequestEntry(friendship));
-        }
-
-        return entries;
+            Kind = PlayerDirectoryKind.PendingRequests, Username = entry.SenderUsername, PlayerId = entry.SenderId
+        };
     }
 
     internal Player FindRegisteredPlayer(Guid playerId)
@@ -157,13 +178,13 @@ public sealed class FriendshipQueries
         };
     }
 
-    private static FriendshipInvitationEntry CreateRequestEntry(Friendship friendship)
+    private static FriendshipInvitationEntry CreateRequestEntry(DirectoryPlayerRow sender)
     {
         return new FriendshipInvitationEntry
         {
-            SenderId = friendship.PlayerRequesterId,
-            SenderUsername = friendship.PlayerRequester.Username,
-            AvatarId = friendship.PlayerRequester.AvatarId
+            SenderId = sender.PlayerId,
+            SenderUsername = sender.Username,
+            AvatarId = sender.AvatarId
         };
     }
 
@@ -172,7 +193,7 @@ public sealed class FriendshipQueries
         bool isValid = request is not null
                        && request.RequesterId != Guid.Empty
                        && request.SearchTerm is not null
-                       && request.SearchTerm.Trim().Length >= MinimumSearchLength;
+                       && request.SearchTerm.Trim().Length is >= MinimumSearchLength and <= RegistrationRules.UsernameMaximumLength;
 
         if (!isValid)
         {
@@ -180,13 +201,9 @@ public sealed class FriendshipQueries
         }
     }
 
-    private static FriendEntry CreateFriendEntry(Guid playerId, Friendship friendship)
+    private static FriendEntry CreateDirectoryFriend(DirectoryPlayerRow friend)
     {
-        Player friend = friendship.PlayerRequesterId == playerId
-            ? friendship.PlayerAddressee
-            : friendship.PlayerRequester;
-
-        return CreateFriendEntry(friend);
+        return new FriendEntry { PlayerId = friend.PlayerId, Username = friend.Username, AvatarId = friend.AvatarId };
     }
 
     internal static FriendEntry CreateFriendEntry(Player player)

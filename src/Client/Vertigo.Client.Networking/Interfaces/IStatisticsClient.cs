@@ -10,4 +10,7 @@ public interface IStatisticsClient
     ClientResult<List<RankingEntry>> GetFriendsRanking(string sessionToken);
     ClientResult<List<RankingEntry>> GetCountryRanking(string sessionToken);
     ClientResult<PublicPlayerProfile> GetPlayerProfile(Guid playerId, string sessionToken);
+
+    ClientResult<DirectoryPage<RankingEntry, FriendsRankingCursor>> GetFriendsRankingPage(
+        DirectoryPageRequest<FriendsRankingCursor> request, string sessionToken);
 }

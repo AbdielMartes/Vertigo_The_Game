@@ -7,6 +7,9 @@ namespace Vertigo.Contracts.Interfaces;
 public interface IAuthService
 {
     [OperationContract]
+    bool CheckAvailability();
+
+    [OperationContract]
     [FaultContract(typeof(ServiceFault))]
     UserSession Login(LoginCredentials credentials);
 

@@ -46,7 +46,7 @@ public sealed class ServerCertificateValidatorTests
         }
 
         ClientNetTcpTransport transport = new("127.0.0.1", 8081, material.RootPath);
-        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
+        InvalidOperationException failure = Assert.ThrowsAny<InvalidOperationException>(
             transport.ValidateTrustConfiguration);
 
         Assert.Contains("vertigo-ca.crt", failure.Message, StringComparison.Ordinal);

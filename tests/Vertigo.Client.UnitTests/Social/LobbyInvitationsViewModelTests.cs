@@ -75,7 +75,7 @@ public sealed class LobbyInvitationsViewModelTests
         Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
         try
         {
-            test.PlayerSession.SetSession(new SessionSnapshot
+            test.PlayerSession.SetSession(new UserSession
             {
                 PlayerId = Guid.NewGuid(),
                 Username = "replacement",
@@ -98,7 +98,7 @@ public sealed class LobbyInvitationsViewModelTests
     private static TestContext Create()
     {
         PlayerSession sessions = new(TimeProvider.System);
-        sessions.SetSession(new SessionSnapshot
+        sessions.SetSession(new UserSession
         {
             PlayerId = Guid.NewGuid(),
             Username = "registered",
@@ -167,16 +167,28 @@ public sealed class LobbyInvitationsViewModelTests
     {
         public Exception? JoinFailure { get; set; }
         public Func<string, LobbyAdmission>? OnJoin { get; set; }
-        public event EventHandler<LobbyMember>? PlayerJoined;
-        public event EventHandler<Guid>? PlayerLeft;
-        public event EventHandler<LobbyChatMessage>? MessageReceived;
-        public event EventHandler<LobbyPreparation>? PreparationChanged;
+        public event EventHandler<LobbyMember>? PlayerJoined { add { } remove { } }
+        public event EventHandler<Guid>? PlayerLeft { add { } remove { } }
+        public event EventHandler<LobbyChatMessage>? MessageReceived { add { } remove { } }
+        public event EventHandler<LobbyPreparation>? PreparationChanged { add { } remove { } }
         public event EventHandler<MatchBoardChanged>? MatchBoardUpdated { add { } remove { } }
         public event EventHandler? ConnectionLost { add { } remove { } }
 
+        public event EventHandler? StateInvalidated
+        {
+            add { }
+            remove { }
+        }
+
+        public DirectoryPage<LobbySummary, PublicLobbiesCursor> GetPublicLobbiesPage(
+            DirectoryPageRequest<PublicLobbiesCursor> request, string sessionToken)
+        {
+            throw new NotSupportedException();
+        }
+
         public LobbyAdmission ReconnectMatch(MatchPresenceRequest request) => throw new NotSupportedException();
 
-        public MatchBoardSnapshot ConfirmMatchPresence(MatchPresenceRequest request) =>
+        public MatchActionReceipt ConfirmMatchPresence(MatchPresenceRequest request) =>
             throw new NotSupportedException();
 
         public string CreateLobby(bool isPublic, int maxPlayers, string sessionToken)
@@ -198,7 +210,7 @@ public sealed class LobbyInvitationsViewModelTests
             return null;
         }
 
-        public MatchBoardSnapshot VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request)
+        public MatchActionReceipt VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request)
         {
             throw new NotSupportedException();
         }
@@ -208,17 +220,17 @@ public sealed class LobbyInvitationsViewModelTests
             throw new NotSupportedException();
         }
 
-        public MatchBoardSnapshot UseMatchMasterPlan(MatchMasterPlanRequest request)
+        public MatchActionReceipt UseMatchMasterPlan(MatchMasterPlanRequest request)
         {
             throw new NotSupportedException();
         }
 
-        public MatchBoardSnapshot DismantleMatchTower(MatchDismantleRequest request)
+        public MatchActionReceipt DismantleMatchTower(MatchDismantleRequest request)
         {
             throw new NotSupportedException();
         }
 
-        public MatchBoardSnapshot PlaceMatchCard(MatchPlaceRequest request)
+        public MatchActionReceipt PlaceMatchCard(MatchPlaceRequest request)
         {
             throw new NotSupportedException();
         }
@@ -229,11 +241,6 @@ public sealed class LobbyInvitationsViewModelTests
         }
 
         public MatchSyncUpdate GetMatchUpdate(MatchSyncRequest request) => throw new NotSupportedException();
-
-        public MatchBoardSnapshot GetMatchBoard(string lobbyCode, string sessionToken)
-        {
-            throw new NotSupportedException();
-        }
 
         public LobbyPreparation GetPreparation(string lobbyCode, string sessionToken)
         {
@@ -267,6 +274,18 @@ public sealed class LobbyInvitationsViewModelTests
 
     private sealed class FakeInvitationClient : ILobbyInvitationClient
     {
+        public ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>> GetInvitableFriendsPage(
+            DirectoryPageRequest<PlayerDirectoryCursor> request, string lobbyCode, string sessionToken)
+        {
+            throw new NotSupportedException();
+        }
+
+        public ClientResult<DirectoryPage<LobbyInvitationEntry, LobbyInvitationCursor>> GetPendingLobbyInvitationsPage(
+            DirectoryPageRequest<LobbyInvitationCursor> request, string sessionToken)
+        {
+            return ClientResult<DirectoryPage<LobbyInvitationEntry, LobbyInvitationCursor>>.Success(new());
+        }
+
         public ClientResult<List<FriendEntry>> GetInvitableFriends(string lobbyCode, string sessionToken)
         {
             return ClientResult<List<FriendEntry>>.Success(new());

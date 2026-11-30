@@ -1,4 +1,4 @@
-using Vertigo.Client.UI.Utilities.Validation;
+using Vertigo.Contracts.Models;
 using Xunit;
 
 namespace Vertigo.Client.UnitTests.Validation;

@@ -26,8 +26,6 @@ public static class MatchLifecycleServiceCollectionExtensions
         services.AddSingleton<IMatchCommandService>(provider =>
             provider.GetRequiredService<InMemoryMatchSessionStarter>());
 
-        services.AddSingleton<IMatchBoardReader>(provider =>
-            provider.GetRequiredService<InMemoryMatchSessionStarter>());
 
         services.AddSingleton<IMatchPrivateHandReader>(provider =>
             provider.GetRequiredService<InMemoryMatchSessionStarter>());

@@ -29,4 +29,14 @@ public interface IFriendshipService
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
     bool RemoveFriendship(Guid otherPlayerId, string sessionToken);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
+    DirectoryPage<FriendEntry, PlayerDirectoryCursor> GetFriendsPage(
+        DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
+    DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor> GetPendingFriendRequestsPage(
+        DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken);
 }

@@ -4,6 +4,8 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Avalonia;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.Networking;
@@ -38,15 +40,12 @@ public partial class App : Application
             {
                 _services = BuildServices();
                 desktop.Exit += OnDesktopExit;
-                if (TryInitializeTransport(_services, desktop))
+                IUserSettingsStore settingsStore = _services.GetRequiredService<IUserSettingsStore>();
+                UiLanguage.Apply(settingsStore.Load().Language);
+                desktop.MainWindow = new MainWindow
                 {
-                    IUserSettingsStore settingsStore = _services.GetRequiredService<IUserSettingsStore>();
-                    UiLanguage.Apply(settingsStore.Load().Language);
-                    desktop.MainWindow = new MainWindow
-                    {
-                        DataContext = _services.GetRequiredService<MainViewModel>()
-                    };
-                }
+                    DataContext = _services.GetRequiredService<MainViewModel>()
+                };
             }
             catch (Exception ex)
             {
@@ -60,14 +59,27 @@ public partial class App : Application
     private static ServiceProvider BuildServices()
     {
         ServiceCollection registrations = new();
+        registrations.AddSingleton<ActiveServerConnection>();
+        registrations.AddSingleton<IClientTransportSource>(provider =>
+            provider.GetRequiredService<ActiveServerConnection>());
         registrations.AddVertigoClientNetworking();
+        registrations.RemoveAll<IClientNetTcpTransport>();
+        registrations.AddSingleton<IServerAvailabilityProbe, ServerAvailabilityProbe>();
+        registrations.AddSingleton<PreLoginConnection>();
+        registrations.AddSingleton<AccessConnectionViewModel>();
         registrations.AddSingleton<ITextLocalizer, TextLocalizer>();
         registrations.AddSingleton<IClientErrorText, ClientErrorText>();
         registrations.AddSingleton<ISessionGuard, SessionGuard>();
         registrations.AddTransient<UiServices>();
         registrations.AddTransient<UiNavigationContext>();
         registrations.AddTransient<AccessContext>();
-        registrations.AddTransient<LobbyContext>();
+        registrations.AddTransient<LobbyContext>(provider =>
+            new LobbyContext(provider.GetRequiredService<PlayerSession>(),
+                provider.GetRequiredService<UiNavigationContext>(), provider.GetRequiredService<MatchViewModel>())
+            {
+                InvitePicker = provider.GetRequiredService<LobbyInvitePicker>()
+            });
+        registrations.AddSingleton<LobbyInvitePicker>();
         registrations.AddTransient<HomeContext>();
         registrations.AddSingleton<IUserSettingsStore, JsonUserSettingsStore>();
         registrations.AddSingleton<SettingsViewModel>();
@@ -100,24 +112,6 @@ public partial class App : Application
             ValidateOnBuild = true,
             ValidateScopes = true
         });
-    }
-
-    private static bool TryInitializeTransport(
-        IServiceProvider services, IClassicDesktopStyleApplicationLifetime desktop)
-    {
-        bool initialized = false;
-        try
-        {
-            IClientNetTcpTransport transport = services.GetRequiredService<IClientNetTcpTransport>();
-            transport.ValidateTrustConfiguration();
-            initialized = true;
-        }
-        catch (InvalidOperationException ex)
-        {
-            ReportStartupFailure(desktop, ex.Message);
-        }
-
-        return initialized;
     }
 
     private static void ReportStartupFailure(IClassicDesktopStyleApplicationLifetime desktop, string message)

@@ -5,7 +5,14 @@
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="Vertigo.Client.UI.Views.AccessView"
              x:DataType="vm:AccessViewModel"
-             x:CompileBindings="True">
+             x:CompileBindings="True" SizeChanged="OnAccessSizeChanged">
+    <UserControl.Resources>
+        <StreamGeometry x:Key="IconConnectionSettings">
+            M9,1 L15,1 16,4 19,5 22,4 24,8 22,10 22,14 24,16 22,20 19,19 16,20 15,23
+            9,23 8,20 5,19 2,20 0,16 2,14 2,10 0,8 2,4 5,5 8,4 Z
+            M12,7 C9,7 7,9 7,12 C7,15 9,17 12,17 C15,17 17,15 17,12 C17,9 15,7 12,7 Z
+        </StreamGeometry>
+    </UserControl.Resources>
     <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto"
                   Background="{DynamicResource ColorCanvas}">
@@ -26,13 +33,95 @@
                                Classes="vertigo-section"
                                Foreground="{DynamicResource ColorWhite}"
                                Text="VÉRTIGO"/>
-                    <Button Grid.Column="2"
-                            Classes="vertigo-button neutral"
-                            TabIndex="0"
-                            IsEnabled="{Binding !IsBusy}"
-                            Command="{Binding ToggleLanguageCommand}"
-                            Content="{Binding LanguageButtonText}"
-                            AutomationProperties.Name="{Binding LanguageButtonHelp}"/>
+                    <StackPanel Grid.Column="2" Spacing="{DynamicResource Space8}" Orientation="Horizontal">
+                        <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource ColorWhite}"
+                                   Text="{Binding Connection.StatusText}" TextWrapping="Wrap" MaxWidth="140"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <Button x:Name="ConnectionSettingsButton" Classes="vertigo-button neutral"
+                                TabIndex="0" AutomationProperties.Name="{Binding Connection.SettingsText}"
+                                ToolTip.Tip="{Binding Connection.SettingsText}">
+                            <Path Classes="vertigo-icon" Width="20" Height="20" Stretch="Uniform"
+                                  Fill="{DynamicResource ColorCoal}" Data="{StaticResource IconConnectionSettings}"/>
+                            <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedRight" Opened="OnSettingsOpened"
+                                        Closed="OnSettingsClosed">
+                                    <StackPanel Width="280" Spacing="{DynamicResource Space8}">
+                                        <ScrollViewer MaxHeight="432" HorizontalScrollBarVisibility="Disabled">
+                                            <StackPanel Margin="0,0,12,0" Spacing="{DynamicResource Space8}">
+                                                <TextBlock Classes="vertigo-section"
+                                                           Text="{Binding Connection.GeneralText}"/>
+                                                <TextBlock Text="{Binding Connection.LanguageText}"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space16}"
+                                                            IsEnabled="{Binding !Connection.IsChecking}">
+                                                    <RadioButton x:Name="SettingsLanguageButton"
+                                                                 GroupName="SettingsLanguage"
+                                                                 Content="{Binding Connection.SpanishText}"
+                                                                 IsChecked="{Binding Connection.IsSpanishSelected,
+                                                                     Mode=OneWay}"
+                                                                 CommandParameter="es"
+                                                                 Command="{Binding Connection.ChooseLanguageCommand}"/>
+                                                    <RadioButton GroupName="SettingsLanguage"
+                                                                 Content="{Binding Connection.EnglishText}"
+                                                                 IsChecked="{Binding Connection.IsEnglishSelected,
+                                                                     Mode=OneWay}"
+                                                                 CommandParameter="en"
+                                                                 Command="{Binding Connection.ChooseLanguageCommand}"/>
+                                                </StackPanel>
+                                                <Separator/>
+                                                <TextBlock Classes="vertigo-section"
+                                                           Text="{Binding Connection.ServerText}"/>
+                                                <TextBlock Text="{Binding Connection.HostText}"/>
+                                                <TextBox x:Name="ConnectionHostInput" Classes="vertigo-input"
+                                                         Text="{Binding Connection.Host, Mode=TwoWay,
+                                                             UpdateSourceTrigger=PropertyChanged}"
+                                                         IsReadOnly="{Binding Connection.HostExternallyManaged}"
+                                                         AutomationProperties.Name="{Binding Connection.HostText}"/>
+                                                <TextBlock Text="{Binding Connection.PortText}"/>
+                                                <TextBox Classes="vertigo-input"
+                                                         Text="{Binding Connection.Port, Mode=TwoWay,
+                                                             UpdateSourceTrigger=PropertyChanged}"
+                                                         IsReadOnly="{Binding Connection.PortExternallyManaged}"
+                                                         AutomationProperties.Name="{Binding Connection.PortText}"/>
+                                                <TextBlock Text="{Binding Connection.TlsText}" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Connection.ExternalText}" TextWrapping="Wrap"
+                                                           IsVisible="{Binding Connection.IsExternallyManaged}"/>
+                                                <TextBlock Text="{Binding Connection.ActiveText}" TextWrapping="Wrap"
+                                                           IsVisible="{Binding Connection.IsVerified}"/>
+                                                <ContentControl Classes="vertigo-message"
+                                                        IsVisible="{Binding Connection.ErrorText,
+                                                       Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                                        AutomationProperties.LiveSetting="Assertive">
+                                                    <TextBlock Classes="vertigo-message-text"
+                                                               Text="{Binding Connection.ErrorText}"
+                                                               TextWrapping="Wrap"/>
+                                                </ContentControl>
+                                                <ContentControl Classes="vertigo-message status"
+                                                                IsVisible="{Binding Connection.IsChecking}"
+                                                                AutomationProperties.LiveSetting="Polite">
+                                                    <TextBlock Classes="vertigo-message-text"
+                                                               Text="{Binding Connection.CheckingText}"/>
+                                                </ContentControl>
+                                                <Button Classes="vertigo-button neutral"
+                                                        Command="{Binding Connection.ConnectCommand}"
+                                                        Content="{Binding Connection.ConnectText}"/>
+                                                <TextBlock Text="{Binding Connection.VerifiedText}" TextWrapping="Wrap"
+                                                           IsVisible="{Binding Connection.IsCandidateVerified}"
+                                                           AutomationProperties.LiveSetting="Polite"/>
+                                            </StackPanel>
+                                        </ScrollViewer>
+                                        <Separator/>
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Space8}">
+                                            <Button Classes="vertigo-button primary"
+                                                    Command="{Binding Connection.SaveCommand}"
+                                                    Content="{Binding Connection.SaveText}"/>
+                                            <Button Grid.Column="1" Classes="vertigo-button neutral"
+                                                    Click="OnCancelSettings" Content="{Binding Connection.CancelText}"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
                 </Grid>
             </Border>
             <Grid Grid.Row="1"
@@ -51,31 +140,39 @@
                         <TextBlock Text="{Binding DescriptionText}"
                                    Foreground="{DynamicResource ColorTextSecondary}"
                                    TextWrapping="Wrap"/>
+                        <ContentControl Classes="vertigo-message info" IsVisible="{Binding Connection.ShowSetup}">
+                            <StackPanel Spacing="{DynamicResource Space8}">
+                                <TextBlock Classes="vertigo-message-text" TextWrapping="Wrap"
+                                           Text="{Binding Connection.SetupText}"/>
+                                <Button Classes="vertigo-button neutral" TabIndex="1" Click="OnConfigureConnection"
+                                        Content="{Binding Connection.OpenText}"/>
+                            </StackPanel>
+                        </ContentControl>
                         <StackPanel IsVisible="{Binding !IsRegistering}" Spacing="{DynamicResource Space12}">
                             <TextBlock Text="{Binding UsernameLabel}"
                                        FontWeight="SemiBold"/>
-                            <TextBox
+                            <TextBox x:Name="AccessUsername"
                                      Classes="vertigo-input"
-                                     TabIndex="1"
+                                     TabIndex="2"
                                      Text="{Binding Username, Mode=TwoWay}"
                                      PlaceholderText="{Binding UsernameLabel}"
                                      AutomationProperties.Name="{Binding UsernameLabel}"/>
                             <TextBlock Text="{Binding PasswordLabel}"
                                        FontWeight="SemiBold"/>
                             <TextBox Classes="vertigo-input"
-                                     TabIndex="2"
+                                     TabIndex="3"
                                      PasswordChar="●"
                                      Text="{Binding Password, Mode=TwoWay}"
                                      PlaceholderText="{Binding PasswordLabel}"
                                      AutomationProperties.Name="{Binding PasswordLabel}"/>
                             <Button Classes="vertigo-button primary"
-                                    TabIndex="3"
-                                    IsEnabled="{Binding !IsBusy}"
+                                    TabIndex="4"
+                                    IsEnabled="{Binding CanAuthenticate}"
                                     Command="{Binding LoginCommand}"
                                     Content="{Binding LoginText}"/>
                             <Button Classes="vertigo-button secondary"
-                                    TabIndex="4"
-                                    IsEnabled="{Binding !IsBusy}"
+                                    TabIndex="5"
+                                    IsEnabled="{Binding CanAuthenticate}"
                                     Command="{Binding GuestCommand}"
                                     Content="{Binding GuestText}"/>
                         </StackPanel>
@@ -92,13 +189,13 @@
                             <TextBlock Classes="vertigo-message-text" Text="{Binding ProgressText}"/>
                         </ContentControl>
                         <Button Classes="vertigo-button neutral"
-                                TabIndex="5"
-                                IsEnabled="{Binding !IsBusy}"
+                                TabIndex="9"
+                                IsEnabled="{Binding CanAuthenticate}"
                                 IsVisible="{Binding !IsRegistering}"
                                 Command="{Binding ShowRegistrationCommand}"
                                 Content="{Binding RegisterText}"/>
                         <Button Classes="vertigo-button neutral"
-                                TabIndex="6"
+                                TabIndex="10"
                                 IsVisible="{Binding IsRegistering}"
                                 Command="{Binding CancelRegistrationCommand}"
                                 Content="{Binding BackText}"/>
@@ -107,7 +204,7 @@
                                        Classes="vertigo-section"/>
                             <TextBlock Text="{Binding UsernameLabel}"/>
                             <TextBox Classes="vertigo-input"
-                                     TabIndex="7"
+                                     TabIndex="11"
                                      Text="{Binding RegisterUsername, Mode=TwoWay}"
                                      MaxLength="{x:Static validation:RegistrationRules.UsernameMaximumLength}"
                                      AutomationProperties.Name="{Binding UsernameLabel}"/>
@@ -117,14 +214,14 @@
                                        TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding EmailLabel}"/>
                             <TextBox Classes="vertigo-input"
-                                     TabIndex="8"
+                                     TabIndex="12"
                                      Text="{Binding RegisterEmail, Mode=TwoWay}"
                                      MaxLength="{x:Static validation:RegistrationRules.EmailMaximumLength}"
                                      AutomationProperties.Name="{Binding EmailLabel}"/>
                             <TextBlock Classes="vertigo-field-error" Text="{Binding RegisterEmailError}"/>
                             <TextBlock Text="{Binding PasswordLabel}"/>
                             <TextBox Classes="vertigo-input"
-                                     TabIndex="9"
+                                     TabIndex="13"
                                      PasswordChar="●"
                                      Text="{Binding RegisterPassword, Mode=TwoWay}"
                                      MaxLength="{x:Static validation:RegistrationRules.PasswordMaximumLength}"
@@ -135,15 +232,15 @@
                                        TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding ConfirmPasswordLabel}"/>
                             <TextBox Classes="vertigo-input"
-                                     TabIndex="10"
+                                     TabIndex="14"
                                      PasswordChar="●"
                                      Text="{Binding ConfirmPassword, Mode=TwoWay}"
                                      MaxLength="{x:Static validation:RegistrationRules.PasswordMaximumLength}"
                                      AutomationProperties.Name="{Binding ConfirmPasswordLabel}"/>
                             <TextBlock Classes="vertigo-field-error" Text="{Binding ConfirmPasswordError}"/>
                             <Button Classes="vertigo-button primary"
-                                    TabIndex="11"
-                                    IsEnabled="{Binding !IsBusy}"
+                                    TabIndex="15"
+                                    IsEnabled="{Binding CanAuthenticate}"
                                     Command="{Binding RegisterCommand}"
                                     Content="{Binding CreateAccountText}"/>
                         </StackPanel>
@@ -158,7 +255,7 @@
                                    Foreground="{DynamicResource ColorTextMuted}"/>
                     </StackPanel>
                 </Border>
-                <Grid Grid.Column="1" Width="300" Margin="48,0,0,0"
+                <Grid x:Name="WelcomeIllustration" Grid.Column="1" Width="300" Margin="48,0,0,0"
                       VerticalAlignment="Center" RowDefinitions="Auto,Auto">
                     <Canvas Height="330" Width="280" IsHitTestVisible="False">
                         <Rectangle Canvas.Left="5" Canvas.Top="210" Width="92" Height="115"

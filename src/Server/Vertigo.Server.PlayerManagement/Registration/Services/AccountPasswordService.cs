@@ -2,6 +2,7 @@ using CoreWCF;
 using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
+using Vertigo.Registration;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
 
@@ -14,8 +15,8 @@ public sealed class AccountPasswordService
     private const string SucceededResult = "Succeeded";
     private const string RejectedResult = "Rejected";
 
-    private static readonly EventId PasswordChangeSucceededEvent = new(2101, "PasswordChangeSucceeded");
-    private static readonly EventId PasswordChangeRejectedEvent = new(2102, "PasswordChangeRejected");
+    private static readonly EventId PasswordChangeSucceededEvent = new(2010, "PasswordChangeSucceeded");
+    private static readonly EventId PasswordChangeRejectedEvent = new(2011, "PasswordChangeRejected");
 
     private readonly AccountPasswordStore _passwordStore;
     private readonly ISessionIdentityResolver _sessions;
@@ -35,7 +36,9 @@ public sealed class AccountPasswordService
     {
         if (change is null || string.IsNullOrWhiteSpace(change.Username)
             || string.IsNullOrWhiteSpace(change.CurrentPassword)
-            || string.IsNullOrWhiteSpace(change.NewPassword))
+            || change.Username.Length > RegistrationRules.UsernameMaximumLength
+            || change.CurrentPassword.Length > RegistrationRules.PasswordMaximumLength
+            || RegistrationRules.ValidatePassword(change.NewPassword) != FieldValidationError.None)
         {
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }

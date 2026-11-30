@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.Game.Matches.DependencyInjection;
@@ -18,7 +19,7 @@ public sealed class MatchLifecycleRegistrationTests
         IMatchCommandService commands = provider.GetRequiredService<IMatchCommandService>();
         Guid leaving = Guid.NewGuid();
         Guid remaining = Guid.NewGuid();
-        MatchSessionSnapshot match = starter.Start(new MatchStartRequest
+        MatchCreation match = starter.StartObserved(new MatchStartRequest
         {
             LobbyInstanceId = Guid.NewGuid(),
             LobbyCode = "ABCDEF",
@@ -31,7 +32,7 @@ public sealed class MatchLifecycleRegistrationTests
 
         Assert.Equal(new MatchDepartureResult(true, true), result);
         Assert.Null(reader.GetPrivateHand(match.MatchId, leaving));
-        var board = reader.GetBoard(match.MatchId)!;
+        var board = reader.ReadBoard(match.MatchId)!;
         Assert.Empty(board.WinnerIds);
         Assert.Equal(remaining, Assert.Single(board.Players).PlayerId);
     }
@@ -60,16 +61,16 @@ public sealed class MatchLifecycleRegistrationTests
             PlayerIds = new[] { host, Guid.NewGuid() }
         };
 
-        MatchSessionSnapshot match = starter.Start(request);
+        MatchCreation match = starter.StartObserved(request);
         bool finished = lifecycle.TryFinish(match.MatchId);
 
         Assert.True(finished);
-        Assert.Equal(MatchLifecycleStatus.Finished, lifecycle.Get(match.MatchId)?.Status);
-        Assert.Equal(2, lifecycle.Get(match.MatchId)?.Revision);
+        Assert.Equal(MatchLifecycleStatus.Finished, lifecycle.ReadLifecycle(match.MatchId)?.Status);
+        Assert.Equal(2, lifecycle.ReadLifecycle(match.MatchId)?.Revision);
         Assert.Same(starter, lifecycle);
         Assert.Same(starter, stateReader);
         Assert.Same(starter, commands);
-        Assert.Equal(match.MatchId, stateReader.GetBoard(match.MatchId)?.MatchId);
+        Assert.Equal(match.MatchId, stateReader.ReadBoard(match.MatchId)?.MatchId);
         Assert.Same(starter, dismantle);
         Assert.Same(starter, clock);
         Assert.Same(starter, votes);

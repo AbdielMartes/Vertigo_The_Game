@@ -16,4 +16,10 @@ public interface IFriendshipClient
     ClientResult<bool> RespondToFriendship(Guid senderPlayerId, bool accept, string sessionToken);
 
     ClientResult<bool> RemoveFriendship(Guid otherPlayerId, string sessionToken);
+
+    ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>> GetFriendsPage(
+        DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken);
+
+    ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>> GetPendingFriendRequestsPage(
+        DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken);
 }

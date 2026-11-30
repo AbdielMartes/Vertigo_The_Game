@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Implementations;
@@ -13,8 +14,8 @@ public sealed class MatchInitialBoardTests
         InMemoryMatchSessionStarter game = new(TimeProvider.System);
         MatchStartRequest request = CreateRequest();
 
-        Guid matchId = game.Start(request).MatchId;
-        MatchBoardSnapshot? board = game.GetBoard(matchId);
+        Guid matchId = game.StartObserved(request).MatchId;
+        MatchObservation? board = game.ReadBoard(matchId);
 
         Assert.NotNull(board);
         Assert.Equal(1, board.Revision);
@@ -28,9 +29,9 @@ public sealed class MatchInitialBoardTests
     public void GetBoard_AfterStart_HasOneFoundation()
     {
         InMemoryMatchSessionStarter game = new(TimeProvider.System);
-        Guid matchId = game.Start(CreateRequest()).MatchId;
+        Guid matchId = game.StartObserved(CreateRequest()).MatchId;
 
-        MatchBoardSnapshot? board = game.GetBoard(matchId);
+        MatchObservation? board = game.ReadBoard(matchId);
 
         Assert.NotNull(board);
         MatchBoardPile pile = Assert.Single(board.Piles);
@@ -52,9 +53,9 @@ public sealed class MatchInitialBoardTests
             PlayerIds = players
         };
 
-        Guid matchId = game.Start(request).MatchId;
+        Guid matchId = game.StartObserved(request).MatchId;
 
-        MatchBoardSnapshot? board = game.GetBoard(matchId);
+        MatchObservation? board = game.ReadBoard(matchId);
         Assert.NotNull(board);
         List<int> dealt = board.Piles.Select(pile => pile.TopCardNumber!.Value).ToList();
         Assert.Single(dealt);
@@ -76,10 +77,10 @@ public sealed class MatchInitialBoardTests
         InMemoryMatchSessionStarter game = new(TimeProvider.System);
         MatchStartRequest request = CreateRequest();
 
-        Guid firstId = game.Start(request).MatchId;
-        MatchBoardSnapshot? initial = game.GetBoard(firstId);
-        Guid secondId = game.Start(request).MatchId;
-        MatchBoardSnapshot? board = game.GetBoard(secondId);
+        Guid firstId = game.StartObserved(request).MatchId;
+        MatchObservation? initial = game.ReadBoard(firstId);
+        Guid secondId = game.StartObserved(request).MatchId;
+        MatchObservation? board = game.ReadBoard(secondId);
 
         Assert.Equal(firstId, secondId);
         Assert.NotNull(initial);
@@ -90,11 +91,11 @@ public sealed class MatchInitialBoardTests
     }
 
     [Fact]
-    public void GetBoard_AfterMutatingSnapshot_KeepsOriginalState()
+    public void GetBoard_AfterMutatingRead_KeepsOriginalState()
     {
         InMemoryMatchSessionStarter game = new(TimeProvider.System);
-        Guid matchId = game.Start(CreateRequest()).MatchId;
-        MatchBoardSnapshot? first = game.GetBoard(matchId);
+        Guid matchId = game.StartObserved(CreateRequest()).MatchId;
+        MatchObservation? first = game.ReadBoard(matchId);
         Assert.NotNull(first);
         int? foundation = first.Piles[0].TopCardNumber;
         first.Piles[0].Position = 99;
@@ -104,7 +105,7 @@ public sealed class MatchInitialBoardTests
         first.RoundNumber = 3;
         first.CurrentTurnPlayerId = Guid.NewGuid();
 
-        MatchBoardSnapshot? second = game.GetBoard(matchId);
+        MatchObservation? second = game.ReadBoard(matchId);
 
         Assert.NotNull(second);
         Assert.Equal(1, second.RoundNumber);
@@ -121,10 +122,10 @@ public sealed class MatchInitialBoardTests
         MatchStartRequest firstRequest = CreateRequest();
         MatchStartRequest secondRequest = CreateRequest();
 
-        Guid firstId = game.Start(firstRequest).MatchId;
-        Guid secondId = game.Start(secondRequest).MatchId;
-        MatchBoardSnapshot? first = game.GetBoard(firstId);
-        MatchBoardSnapshot? second = game.GetBoard(secondId);
+        Guid firstId = game.StartObserved(firstRequest).MatchId;
+        Guid secondId = game.StartObserved(secondRequest).MatchId;
+        MatchObservation? first = game.ReadBoard(firstId);
+        MatchObservation? second = game.ReadBoard(secondId);
 
         Assert.NotEqual(firstId, secondId);
         Assert.NotNull(first);
@@ -140,14 +141,14 @@ public sealed class MatchInitialBoardTests
     {
         InMemoryMatchSessionStarter game = new(TimeProvider.System);
         MatchStartRequest request = CreateRequest();
-        Guid matchId = game.Start(request).MatchId;
+        Guid matchId = game.StartObserved(request).MatchId;
 
-        MatchBoardSnapshot? initial = game.GetBoard(matchId);
+        MatchObservation? initial = game.ReadBoard(matchId);
         Assert.NotNull(initial);
         Guid openingPlayer = initial.CurrentTurnPlayerId;
         Assert.True(game.TryDisconnect(matchId, openingPlayer));
         Assert.Equal(MatchReconnectResult.Reconnected, game.TryReconnect(matchId, openingPlayer));
-        MatchBoardSnapshot? board = game.GetBoard(matchId);
+        MatchObservation? board = game.ReadBoard(matchId);
 
         Assert.NotNull(board);
         Assert.Equal(1, board.RoundNumber);

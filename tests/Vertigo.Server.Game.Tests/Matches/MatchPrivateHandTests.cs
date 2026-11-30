@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.Game.Matches.Implementations;
 using Xunit;
@@ -18,7 +19,7 @@ public sealed class MatchPrivateHandTests
             HostPlayerId = host,
             PlayerIds = new[] { host, guest }
         };
-        return (game, game.Start(request).MatchId, host, guest);
+        return (game, game.StartObserved(request).MatchId, host, guest);
     }
 
     [Fact]
@@ -86,9 +87,9 @@ public sealed class MatchPrivateHandTests
             HostPlayerId = host,
             PlayerIds = new[] { host, Guid.NewGuid() }
         };
-        Guid matchId = game.Start(request).MatchId;
+        Guid matchId = game.StartObserved(request).MatchId;
         var before = game.GetPrivateHand(matchId, host);
-        Guid repeated = game.Start(request).MatchId;
+        Guid repeated = game.StartObserved(request).MatchId;
 
         var after = game.GetPrivateHand(repeated, host);
 
@@ -103,7 +104,7 @@ public sealed class MatchPrivateHandTests
     {
         var state = StartMatch();
 
-        var board = state.Game.GetBoard(state.MatchId);
+        var board = state.Game.ReadBoard(state.MatchId);
 
         Assert.NotNull(board);
         Assert.Single(board.Piles);

@@ -3,8 +3,8 @@ using System.ServiceModel;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
-using Vertigo.Contracts.Synchronization;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Testing;
 using Xunit.Abstractions;
 
 namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
@@ -18,27 +18,68 @@ public sealed class MatchSyncNetTcpTests
         _output = output;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MatchActions_FutureRevision_PreservePublicFaultAndMatchRevision(bool dismantle)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        (MatchSyncRequest request, _) = OpenMatch(server);
+        ILobbyService lobby = server.Channel;
+        long revision = lobby.GetMatchUpdate(request).Revision;
+
+        FaultException<ServiceFault> fault;
+        if (dismantle)
+        {
+            MatchDismantleRequest action = new()
+            {
+                LobbyCode = request.LobbyCode,
+                SessionToken = request.SessionToken,
+                PilePosition = 1,
+                ExpectedRevision = revision + 1
+            };
+            fault = Assert.Throws<FaultException<ServiceFault>>(() => lobby.DismantleMatchTower(action));
+        }
+        else
+        {
+            MatchPlaceRequest action = new()
+            {
+                LobbyCode = request.LobbyCode,
+                SessionToken = request.SessionToken,
+                PilePosition = 1,
+                CardNumber = 1,
+                ExpectedRevision = revision + 1
+            };
+            fault = Assert.Throws<FaultException<ServiceFault>>(() => lobby.PlaceMatchCard(action));
+        }
+
+        Assert.Equal("MATCH_STALE_REVISION", fault.Detail.ErrorCode);
+        Assert.Equal("Match.Error.Stale", fault.Detail.MessageKey);
+        Assert.Equal(revision, lobby.GetMatchUpdate(request).Revision);
+    }
+
     [Fact]
     public async Task GetMatchUpdate_AlreadyCurrent_OmitsGroupsAndHand()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         (MatchSyncRequest request, Guid playerId) = OpenMatch(server);
         MatchSyncUpdate full = server.Channel.GetMatchUpdate(request);
-        MatchSyncState before = MatchSynchronization.Apply(full, null, playerId);
+        MatchRead before = MatchReads.Apply(full, null, playerId);
         long fullBytes = Bytes(request) + Bytes(full);
-        request.Known = MatchSynchronization.Describe(before);
+        request.Known = MatchReads.Describe(before);
 
         MatchSyncUpdate delta = server.Channel.GetMatchUpdate(request);
-        MatchSyncState after = MatchSynchronization.Apply(delta, before, playerId);
+        MatchRead after = MatchReads.Apply(delta, before, playerId);
 
         Assert.Equal(full.Revision, delta.BaseRevision);
         Assert.Null(delta.Players);
         Assert.Null(delta.Piles);
         Assert.Null(delta.Rounds);
-        Assert.Null(delta.Status);
+        Assert.Null(delta.Presence);
+        Assert.Null(delta.Voting);
+        Assert.Null(delta.Turn);
         Assert.Null(delta.RecentMoves);
         Assert.Null(delta.Hand);
-        Assert.False(delta.HandChanged);
         Assert.Equal(before.Hand!.Cards, after.Hand!.Cards);
         Assert.Equal(before.Board.TurnDeadlineUtc, after.Board.TurnDeadlineUtc);
         Assert.True(after.Board.ServerTimeUtc >= before.Board.ServerTimeUtc);
@@ -57,7 +98,7 @@ public sealed class MatchSyncNetTcpTests
         MatchSyncUpdate full = server.Channel.GetMatchUpdate(request);
 
         Assert.Null(full.BaseRevision);
-        MatchSyncState state = MatchSynchronization.Apply(full, null, playerId);
+        MatchRead state = MatchReads.Apply(full, null, playerId);
         Assert.Equal(request.MatchId, state.Board.MatchId);
         Assert.Equal(playerId, state.Hand!.PlayerId);
     }
@@ -98,7 +139,7 @@ public sealed class MatchSyncNetTcpTests
             MatchId = preparation.MatchId,
             SessionToken = target.Token
         };
-        MatchSyncState initial = MatchSynchronization.Apply(channel.GetMatchUpdate(sync), null, target.PlayerId);
+        MatchRead initial = MatchReads.Apply(channel.GetMatchUpdate(sync), null, target.PlayerId);
         MatchExpulsionVoteRequest request = new()
         {
             LobbyCode = lobby,
@@ -118,11 +159,13 @@ public sealed class MatchSyncNetTcpTests
             Decision = MatchExpulsionDecision.Reject
         };
 
-        MatchExpulsionVoteSummary ballot = Assert.Single(channel.VoteToExpelMatchPlayer(request).ExpulsionVotes);
+        channel.VoteToExpelMatchPlayer(request);
+        MatchExpulsionVoteSummary ballot = Assert.Single(
+            channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes);
         response.BallotId = ballot.BallotId;
         channel.VoteToExpelMatchPlayer(response);
-        sync.Known = MatchSynchronization.Describe(initial);
-        MatchSyncState rejected = MatchSynchronization.Apply(channel.GetMatchUpdate(sync), initial, target.PlayerId);
+        sync.Known = MatchReads.Describe(initial);
+        MatchRead rejected = MatchReads.Apply(channel.GetMatchUpdate(sync), initial, target.PlayerId);
 
         MatchExpulsionVoteSummary closed = Assert.Single(rejected.Board.ExpulsionVotes);
         Assert.True(closed.IsRejected);
@@ -131,43 +174,74 @@ public sealed class MatchSyncNetTcpTests
         Assert.NotNull(rejected.Hand);
 
         request.BallotId = closed.BallotId;
-        ballot = Assert.Single(channel.VoteToExpelMatchPlayer(request).ExpulsionVotes);
+        channel.VoteToExpelMatchPlayer(request);
+        ballot = Assert.Single(channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes);
         response.BallotId = ballot.BallotId;
         response.Decision = MatchExpulsionDecision.Accept;
         channel.VoteToExpelMatchPlayer(response);
-        sync.Known = MatchSynchronization.Describe(rejected);
-        MatchSyncState expelled = MatchSynchronization.Apply(channel.GetMatchUpdate(sync), rejected, target.PlayerId);
+        sync.Known = MatchReads.Describe(rejected);
+        MatchRead expelled = MatchReads.Apply(channel.GetMatchUpdate(sync), rejected, target.PlayerId);
 
         Assert.Null(expelled.Hand);
         Assert.Contains(target.PlayerId, expelled.Board.ExpelledByVotePlayerIds);
         MatchBoardMove departure = Assert.Single(expelled.Board.RecentMoves);
         Assert.Equal(MatchBoardActionKind.ExpelledByVote, departure.ActionKind);
         Assert.Equal(target.PlayerId, departure.PlayerId);
+
+        channel.ReconnectMatch(new MatchPresenceRequest
+        {
+            LobbyCode = lobby, MatchId = preparation.MatchId, SessionToken = target.Token
+        });
+        sync.Known = null;
+        MatchRead reconnected = MatchReads.Apply(channel.GetMatchUpdate(sync), null, target.PlayerId);
+
+        MatchBoardMove recovered = Assert.Single(reconnected.Board.RecentMoves);
+        Assert.Equal((departure.Revision, departure.ActionKind, departure.PlayerId, departure.PlayerUsername),
+            (recovered.Revision, recovered.ActionKind, recovered.PlayerId, recovered.PlayerUsername));
+        Assert.Null(reconnected.Hand);
     }
 
     [Fact]
     public void Apply_DeltaAfterExpulsion_ClearsHandAndRejectsWrongBase()
     {
         Guid self = Guid.NewGuid();
-        MatchBoardSnapshot before = new() { MatchId = Guid.NewGuid(), Revision = 5 };
+        MatchObservation before = new() { MatchId = Guid.NewGuid(), Revision = 5 };
         MatchPrivateHand hand = new() { MatchId = before.MatchId, PlayerId = self, Revision = 5, Cards = [12] };
-        MatchSyncState baseline = new(before, hand);
-        MatchBoardSnapshot next = new()
+        Guid instance = Guid.NewGuid();
+        MatchSyncCursor original = Cursor((before.MatchId, self), (instance, 5), 1);
+        MatchRead baseline = new(before, hand) { Cursor = original };
+        MatchSyncCursor next = Cursor((before.MatchId, self), (instance, 6), 2);
+        MatchSyncUpdate delta = new()
         {
-            MatchId = before.MatchId,
-            Revision = 6,
-            ExpelledPlayerIds = [self],
-            ExpelledByVotePlayerIds = [self]
+            BaseRevision = 5,
+            Cursor = next,
+            ServerTimeUtc = DateTimeOffset.UnixEpoch,
+            Presence = new MatchPresence { Expelled = [self], ExpelledByVote = [self] }
         };
-        MatchSyncUpdate delta = MatchSynchronization.Compare(new MatchSyncState(next, null), self,
-            MatchSynchronization.Describe(baseline));
 
-        MatchSyncState received = MatchSynchronization.Apply(delta, baseline, self);
+        MatchRead received = MatchReads.Apply(delta, baseline, self);
 
         Assert.Null(received.Hand);
         Assert.Contains(self, received.Board.ExpelledPlayerIds);
         Assert.Contains(self, received.Board.ExpelledByVotePlayerIds);
-        Assert.Throws<InvalidDataException>(() => MatchSynchronization.Apply(delta, null, self));
+        Assert.Throws<InvalidDataException>(() => MatchReads.Apply(delta, null, self));
+
+        delta.Hand = new MatchPrivateHand { MatchId = before.MatchId, PlayerId = Guid.NewGuid(), Revision = 6 };
+        Assert.Throws<InvalidDataException>(() => MatchReads.Apply(delta, baseline, self));
+        delta.Hand = null;
+        delta.Presence = null;
+        Assert.Throws<InvalidDataException>(() => MatchReads.Apply(delta, baseline, self));
+    }
+
+    private static MatchSyncCursor Cursor((Guid Match, Guid Player) identity, (Guid Id, long Revision) instance,
+        long presenceAndHand)
+    {
+        return new MatchSyncCursor
+        {
+            MatchId = identity.Match, PlayerId = identity.Player, Instance = instance.Id,
+            Revision = instance.Revision, Piles = 1, Players = 1, RecentMoves = 1,
+            Rounds = 1, Turn = 1, Presence = presenceAndHand, Voting = 1, Hand = presenceAndHand
+        };
     }
 
     private static (MatchSyncRequest Request, Guid PlayerId) OpenMatch(LobbyHarness server)

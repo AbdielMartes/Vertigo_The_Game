@@ -30,6 +30,21 @@ public class LobbyInvitationService : ILobbyInvitationService
         return _operations.GetInvitableFriendsForPlayer(query);
     }
 
+    public DirectoryPage<FriendEntry, PlayerDirectoryCursor> GetInvitableFriendsPage(
+        DirectoryPageRequest<PlayerDirectoryCursor> request, string lobbyCode, string sessionToken)
+    {
+        SessionIdentity identity = _sessions.RequireRegistered(sessionToken);
+        InvitableFriendsQuery access = new() { PlayerId = identity.PlayerId, LobbyCode = lobbyCode };
+        return _operations.GetInvitableFriendsPage(access, request);
+    }
+
+    public DirectoryPage<LobbyInvitationEntry, LobbyInvitationCursor> GetPendingLobbyInvitationsPage(
+        DirectoryPageRequest<LobbyInvitationCursor> request, string sessionToken)
+    {
+        SessionIdentity identity = _sessions.RequireRegistered(sessionToken);
+        return _operations.GetPendingInvitationsPage(identity.PlayerId, request);
+    }
+
     public List<Guid> SendLobbyInvitations(string lobbyCode, List<Guid> targetIds, string sessionToken)
     {
         SessionIdentity identity = _sessions.RequireRegistered(sessionToken);

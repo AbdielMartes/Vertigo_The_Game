@@ -1,7 +1,10 @@
+using Vertigo.Testing;
 using System.ServiceModel;
 using System.Threading.Channels;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Contracts.Models;
+
+namespace Vertigo.Client.MatchBoard.Smoke;
 
 internal static class RoundClosureSmoke
 {
@@ -24,13 +27,13 @@ internal static class RoundClosureSmoke
         {
             RoundParticipant firstPlayer = new(first.Lobby, first.Session, firstChanges.Reader);
             RoundParticipant secondPlayer = new(second.Lobby, second.Session, secondChanges.Reader);
-            (MatchBoardSnapshot board, bool dismantled) = await PlayFirstRoundAsync(firstPlayer, secondPlayer, lobbyCode);
+            (MatchObservation board, bool dismantled) = await PlayFirstRoundAsync(firstPlayer, secondPlayer, lobbyCode);
 
             Check(board.RoundNumber == 2 && board.RoundSummaries.Count == 1, "The first round did not close.");
             Check(board.Piles is [{ Position: 1, CardCount: 1, TopCardNumber: not null }],
                 "The second round must start with one foundation.");
-            VerifySummary(board, first.Lobby.GetMatchBoard(lobbyCode, first.Session.Token));
-            VerifySummary(board, second.Lobby.GetMatchBoard(lobbyCode, second.Session.Token));
+            VerifySummary(board, first.Lobby.ReadBoard(lobbyCode, first.Session.Token));
+            VerifySummary(board, second.Lobby.ReadBoard(lobbyCode, second.Session.Token));
 
             second.Lobby.Disconnect();
             second.Lobby.ReconnectMatch(new MatchPresenceRequest
@@ -39,7 +42,7 @@ internal static class RoundClosureSmoke
                 LobbyCode = lobbyCode,
                 SessionToken = second.Session.Token
             });
-            VerifySummary(board, second.Lobby.GetMatchBoard(lobbyCode, second.Session.Token));
+            VerifySummary(board, second.Lobby.ReadBoard(lobbyCode, second.Session.Token));
 
             if (dismantled)
             {
@@ -65,10 +68,10 @@ internal static class RoundClosureSmoke
         }
     }
 
-    private static async Task<(MatchBoardSnapshot Board, bool Dismantled)> PlayFirstRoundAsync(
+    private static async Task<(MatchObservation Board, bool Dismantled)> PlayFirstRoundAsync(
         RoundParticipant first, RoundParticipant second, string lobbyCode)
     {
-        MatchBoardSnapshot board = first.Lobby.GetMatchBoard(lobbyCode, first.Session.Token);
+        MatchObservation board = first.Lobby.ReadBoard(lobbyCode, first.Session.Token);
         Check(board.RoundNumber == 1 && board.RoundSummaries.Count == 0, "Expected the first round in progress.");
         bool dismantled = false;
         for (int step = 0; step < MaximumRoundActions && board.RoundNumber == 1; step++)
@@ -102,21 +105,21 @@ internal static class RoundClosureSmoke
     }
 
     private static async Task VerifyTurnExpiryAsync(
-        RoundParticipant first, RoundParticipant second, (string LobbyCode, MatchBoardSnapshot Board) state)
+        RoundParticipant first, RoundParticipant second, (string LobbyCode, MatchObservation Board) state)
     {
         string lobbyCode = state.LobbyCode;
-        MatchBoardSnapshot board = state.Board;
+        MatchObservation board = state.Board;
         using CancellationTokenSource timeout = new(TurnExpiryTimeout);
         CheckTimeout(await first.Changes.ReadAsync(timeout.Token), board, MatchBoardActionKind.TurnSkipped);
         CheckTimeout(await second.Changes.ReadAsync(timeout.Token), board, MatchBoardActionKind.TurnSkipped);
-        MatchBoardSnapshot skipped = first.Lobby.GetMatchBoard(lobbyCode, first.Session.Token);
+        MatchObservation skipped = first.Lobby.ReadBoard(lobbyCode, first.Session.Token);
         Check(skipped.ExpelledPlayerIds.Count == 0 && skipped.CurrentTurnPlayerId != board.CurrentTurnPlayerId
             && skipped.PresenceDeadlinesUtc.ContainsKey(board.CurrentTurnPlayerId),
             "The skipped player did not keep their seat during the grace period.");
         CheckTimeout(await first.Changes.ReadAsync(timeout.Token), skipped, MatchBoardActionKind.TurnExpired);
         CheckTimeout(await second.Changes.ReadAsync(timeout.Token), skipped, MatchBoardActionKind.TurnExpired);
-        CheckAbandonment(first.Lobby.GetMatchBoard(lobbyCode, first.Session.Token), board);
-        CheckAbandonment(second.Lobby.GetMatchBoard(lobbyCode, second.Session.Token), board);
+        CheckAbandonment(first.Lobby.ReadBoard(lobbyCode, first.Session.Token), board);
+        CheckAbandonment(second.Lobby.ReadBoard(lobbyCode, second.Session.Token), board);
 
         RoundParticipant expelled =
             board.CurrentTurnPlayerId == first.Session.PlayerId ? first : second;
@@ -127,7 +130,7 @@ internal static class RoundClosureSmoke
     }
 
     private static TurnResult PlayTurn(
-        (ILobbyClient Lobby, UserSession Session) active, MatchBoardSnapshot board, string lobbyCode)
+        (ILobbyClient Lobby, UserSession Session) active, MatchObservation board, string lobbyCode)
     {
         MatchPrivateHand hand = active.Lobby.GetMatchPrivateHand(lobbyCode, active.Session.Token);
         (int Card, int Pile) placement = (from card in hand.Cards
@@ -148,7 +151,7 @@ internal static class RoundClosureSmoke
         (int First, int Second, int Pile) chain = FindMasterPlan(board, hand);
         if (chain.Pile != 0)
         {
-            MatchBoardSnapshot updated = active.Lobby.UseMatchMasterPlan(new MatchMasterPlanRequest
+            MatchActionReceipt receipt = active.Lobby.UseMatchMasterPlan(new MatchMasterPlanRequest
             {
                 LobbyCode = lobbyCode,
                 SessionToken = active.Session.Token,
@@ -156,6 +159,7 @@ internal static class RoundClosureSmoke
                 PilePosition = chain.Pile,
                 ExpectedRevision = board.Revision
             });
+            MatchObservation updated = ReadAcceptedBoard(active.Lobby, request, receipt);
             MatchBoardMove latest = updated.RecentMoves.Last();
             Check(latest.ActionKind == MatchBoardActionKind.MasterPlan && latest.Revision == updated.Revision
                 && latest.PlayerId == active.Session.PlayerId && latest.PlayerUsername == active.Session.Username
@@ -174,7 +178,7 @@ internal static class RoundClosureSmoke
         return result;
     }
 
-    private static (int First, int Second, int Pile) FindMasterPlan(MatchBoardSnapshot board, MatchPrivateHand hand)
+    private static (int First, int Second, int Pile) FindMasterPlan(MatchObservation board, MatchPrivateHand hand)
     {
         (int First, int Second, int Pile) chain = default;
         if (hand.MasterPlans > 0)
@@ -192,7 +196,8 @@ internal static class RoundClosureSmoke
 
     private static TurnResult PlayDismantle(ILobbyClient lobby, MatchDismantleRequest request)
     {
-        MatchBoardSnapshot board = lobby.DismantleMatchTower(request);
+        MatchActionReceipt receipt = lobby.DismantleMatchTower(request);
+        MatchObservation board = ReadAcceptedBoard(lobby, request, receipt);
         bool rejected = false;
         try
         {
@@ -222,7 +227,7 @@ internal static class RoundClosureSmoke
         }
 
         Check(rejected, "The server accepted dismantling when a placement was available.");
-        MatchBoardSnapshot board = lobby.PlaceMatchCard(new MatchPlaceRequest
+        MatchActionReceipt receipt = lobby.PlaceMatchCard(new MatchPlaceRequest
         {
             LobbyCode = request.LobbyCode,
             SessionToken = request.SessionToken,
@@ -231,7 +236,17 @@ internal static class RoundClosureSmoke
             ExpectedRevision = request.ExpectedRevision
         });
 
+        MatchObservation board = ReadAcceptedBoard(lobby, request, receipt);
         return new TurnResult(board, MatchBoardActionKind.Placement, placement.Pile);
+    }
+
+    private static MatchObservation ReadAcceptedBoard(
+        ILobbyClient lobby, MatchDismantleRequest access, MatchActionReceipt receipt)
+    {
+        MatchObservation board = lobby.ReadBoard(access.LobbyCode, access.SessionToken);
+        Check(board.MatchId == receipt.MatchId && board.Revision == receipt.Revision,
+            "The match receipt did not identify the resulting board.");
+        return board;
     }
 
     private static void CheckNotice(MatchBoardChanged notice, TurnResult turn, string username)
@@ -241,14 +256,14 @@ internal static class RoundClosureSmoke
             "A client received the wrong action notification.");
     }
 
-    private static void CheckTimeout(MatchBoardChanged notice, MatchBoardSnapshot before, MatchBoardActionKind kind)
+    private static void CheckTimeout(MatchBoardChanged notice, MatchObservation before, MatchBoardActionKind kind)
     {
         Check(notice.MatchId == before.MatchId && notice.Revision == before.Revision + 1
             && notice.ActionKind == kind,
             "A client did not receive the turn-expiry notification.");
     }
 
-    private static void CheckAbandonment(MatchBoardSnapshot after, MatchBoardSnapshot before)
+    private static void CheckAbandonment(MatchObservation after, MatchObservation before)
     {
         Guid expelled = before.CurrentTurnPlayerId;
         Guid remaining = before.Players.Single(player => player.PlayerId != expelled).PlayerId;
@@ -261,7 +276,7 @@ internal static class RoundClosureSmoke
             "The timed-out match did not end with the expected outcome and expelled player.");
     }
 
-    private static void VerifySummary(MatchBoardSnapshot expected, MatchBoardSnapshot received)
+    private static void VerifySummary(MatchObservation expected, MatchObservation received)
     {
         Check(received.RoundNumber == expected.RoundNumber && received.Revision == expected.Revision
             && received.CurrentTurnPlayerId == expected.CurrentTurnPlayerId,
@@ -298,5 +313,5 @@ internal static class RoundClosureSmoke
     private sealed record RoundParticipant(
         ILobbyClient Lobby, UserSession Session, ChannelReader<MatchBoardChanged> Changes);
 
-    private sealed record TurnResult(MatchBoardSnapshot Board, MatchBoardActionKind Kind, int Pile);
+    private sealed record TurnResult(MatchObservation Board, MatchBoardActionKind Kind, int Pile);
 }

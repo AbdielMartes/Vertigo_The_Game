@@ -46,10 +46,10 @@ public sealed class AuthClient : IAuthClient
             SessionToken = sessionToken
         };
 
-        return _serviceCaller.Call<IAuthService, SessionLogout, bool>(
+        return _serviceCaller.CallForSession<IAuthService, SessionLogout, bool>(
             ServiceEndpoints.AuthServicePath,
             LogoutOperation,
-            request);
+            (request, sessionToken));
     }
 
     private static UserSession LoginOperation(IAuthService channel, LoginCredentials request)

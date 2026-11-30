@@ -2,6 +2,7 @@ namespace Vertigo.Server.Host.Logging;
 
 internal static class LoggingSettings
 {
+    public const int StartupFailedEventId = 2501;
     public const string DirectoryKey = "Logging:Directory";
     public const string ConsoleEnabledKey = "Logging:ConsoleEnabled";
     public const string TechnicalMinimumLevelKey = "Logging:TechnicalMinimumLevel";

@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Models;
@@ -17,7 +18,7 @@ public sealed class MatchDismantleTests
             Enumerable.Range(1, 10).Select(module => module * 2 + 1),
             [80, 90, 1, 70]);
         Dismantle(match, 1);
-        MatchBoardSnapshot board = match.ToBoard();
+        MatchObservation board = match.ToBoard();
         Guid active = board.CurrentTurnPlayerId;
         MatchPrivateHand hand = match.ToPrivateHand(active)!;
 
@@ -46,7 +47,7 @@ public sealed class MatchDismantleTests
             Place(match, module);
         }
 
-        MatchBoardSnapshot before = match.ToBoard();
+        MatchObservation before = match.ToBoard();
         MatchPrivateHand hand = match.ToPrivateHand(opener)!;
         Assert.Equal(opener, before.CurrentTurnPlayerId);
         Assert.Equal(13, before.Piles[0].CardCount);
@@ -58,7 +59,7 @@ public sealed class MatchDismantleTests
 
         Assert.Equal(MatchDismantleResult.Applied, result);
         Assert.Equal(MatchDismantleResult.StaleRevision, repeated);
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         Assert.Equal(before.Revision + 1, after.Revision);
         Assert.Equal(1, after.RoundNumber);
         Assert.Equal(before.Players.Single(player => player.PlayerId != opener).PlayerId, after.CurrentTurnPlayerId);
@@ -75,14 +76,14 @@ public sealed class MatchDismantleTests
     {
         MatchRecord match = CreateMatchWithTwoTowersAndEmptyDeck();
 
-        MatchBoardSnapshot before = match.ToBoard();
+        MatchObservation before = match.ToBoard();
         Guid blocked = before.CurrentTurnPlayerId;
         MatchDismantleResult result = match.TryDismantle(blocked, new MatchDismantle(2, before.Revision), Now);
 
         Assert.Equal(MatchDismantleResult.Applied, result);
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         Assert.Equal(1, after.RoundNumber);
-        Assert.Equal(match.Session.PlayerIds[0], after.CurrentTurnPlayerId);
+        Assert.Equal(match.Creation.PlayerIds[0], after.CurrentTurnPlayerId);
         Assert.Null(after.Piles[1].TopCardNumber);
         Assert.Equal(0, after.Piles[1].CardCount);
         Assert.Equal(1, after.Players.Single(player => player.PlayerId == blocked).FloorsBuilt);
@@ -109,10 +110,10 @@ public sealed class MatchDismantleTests
         bool useWaitingPlayer, (int PilePosition, long RevisionOffset) request, MatchDismantleResult expected)
     {
         MatchRecord match = CreateMatchWithTwoTowersAndEmptyDeck();
-        Guid active = match.Session.PlayerIds[0];
-        Guid waiting = match.Session.PlayerIds[1];
+        Guid active = match.Creation.PlayerIds[0];
+        Guid waiting = match.Creation.PlayerIds[1];
         Dismantle(match, 2);
-        MatchBoardSnapshot before = match.ToBoard();
+        MatchObservation before = match.ToBoard();
         MatchPrivateHand activeHand = match.ToPrivateHand(active)!;
         MatchPrivateHand waitingHand = match.ToPrivateHand(waiting)!;
 
@@ -122,7 +123,7 @@ public sealed class MatchDismantleTests
         MatchDismantleResult result = match.TryDismantle(playerId, move, Now);
 
         Assert.Equal(expected, result);
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         Assert.Equal(before.Revision, after.Revision);
         Assert.Equal(before.CurrentTurnPlayerId, after.CurrentTurnPlayerId);
         Assert.Equal(before.Piles.Select(pile => (pile.TopCardNumber, pile.CardCount)),
@@ -142,11 +143,11 @@ public sealed class MatchDismantleTests
             new[] { 31, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
             new[] { 32, 81, 10, 11, 12, 13, 14, 15, 16, 17 },
             [30, 80]);
-        Guid scorer = match.Session.PlayerIds[0];
-        Guid other = match.Session.PlayerIds[1];
+        Guid scorer = match.Creation.PlayerIds[0];
+        Guid other = match.Creation.PlayerIds[1];
         Place(match, 31);
         Place(match, 32);
-        MatchBoardSnapshot before = match.ToBoard();
+        MatchObservation before = match.ToBoard();
 
         MatchDismantleResult result = match.TryDismantle(scorer, new MatchDismantle(1, before.Revision), Now);
         if (match.ToBoard().RoundNumber == 1)
@@ -156,12 +157,12 @@ public sealed class MatchDismantleTests
         }
 
         Assert.Equal(MatchDismantleResult.Applied, result);
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         Assert.Equal(2, after.RoundNumber);
         Assert.Equal(other, after.CurrentTurnPlayerId);
         Assert.Equal(13, after.Players.Single(player => player.PlayerId == scorer).GlobalFloors);
         Assert.All(after.Players, player => Assert.Equal(0, player.FloorsBuilt));
-        Assert.All(match.Session.PlayerIds, playerId =>
+        Assert.All(match.Creation.PlayerIds, playerId =>
         {
             MatchPrivateHand hand = match.ToPrivateHand(playerId)!;
             Assert.Equal(0, hand.MasterPlans);
@@ -174,11 +175,11 @@ public sealed class MatchDismantleTests
     {
         MatchRecord match = Create(Enumerable.Range(1, 10), Enumerable.Range(11, 10), [90]);
         Guid initialOpener = match.ToBoard().CurrentTurnPlayerId;
-        Guid other = match.Session.PlayerIds.Single(playerId => playerId != initialOpener);
+        Guid other = match.Creation.PlayerIds.Single(playerId => playerId != initialOpener);
 
         for (int round = 1; round <= 3; round++)
         {
-            MatchBoardSnapshot board = match.ToBoard();
+            MatchObservation board = match.ToBoard();
             Assert.Equal(round, board.RoundNumber);
             Guid opener = round == 2 ? other : initialOpener;
             Assert.Equal(opener, board.CurrentTurnPlayerId);
@@ -192,8 +193,8 @@ public sealed class MatchDismantleTests
             }
         }
 
-        MatchBoardSnapshot final = match.ToBoard();
-        Assert.Equal(MatchLifecycleStatus.Finished, match.Lifecycle.Status);
+        MatchObservation final = match.ToBoard();
+        Assert.Equal(MatchLifecycleStatus.Finished, match.LifecycleStatus);
         Assert.Equal(Guid.Empty, final.CurrentTurnPlayerId);
         Assert.Equal(initialOpener, Assert.Single(final.WinnerIds));
         Assert.Equal(22, final.Players.Single(player => player.PlayerId == initialOpener).GlobalFloors);
@@ -218,27 +219,27 @@ public sealed class MatchDismantleTests
             Place(match, module);
         }
 
-        MatchBoardSnapshot next = match.ToBoard();
+        MatchObservation next = match.ToBoard();
         Assert.Equal(2, next.RoundNumber);
         Assert.Equal(20, next.Revision);
-        Assert.Equal(match.Session.PlayerIds.Single(playerId => playerId != opener), next.CurrentTurnPlayerId);
+        Assert.Equal(match.Creation.PlayerIds.Single(playerId => playerId != opener), next.CurrentTurnPlayerId);
         Assert.All(next.Players, player => Assert.Equal(0, player.GlobalFloors));
         MatchRoundSummary closure = Assert.Single(next.RoundSummaries);
         Assert.Equal(1, closure.RoundNumber);
         Assert.Equal(opener, closure.ClosedByPlayerId);
         Assert.All(closure.Players, player => Assert.Equal(0, player.BonusFloors));
-        Assert.All(match.Session.PlayerIds, playerId => Assert.Equal(10, match.ToPrivateHand(playerId)!.Cards.Count));
+        Assert.All(match.Creation.PlayerIds, playerId => Assert.Equal(10, match.ToPrivateHand(playerId)!.Cards.Count));
     }
 
     [Fact]
     public void TryDismantle_LastDeckCard_RefillsTheSameTowerWithoutGrowing()
     {
         MatchRecord match = Create(Enumerable.Range(1, 10), Enumerable.Range(81, 10), [70, 80]);
-        MatchBoardSnapshot before = match.ToBoard();
+        MatchObservation before = match.ToBoard();
 
         Dismantle(match, 1);
 
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         MatchBoardPile tower = Assert.Single(after.Piles);
         Assert.Equal(1, tower.Position);
         Assert.Equal(80, tower.TopCardNumber);
@@ -257,7 +258,7 @@ public sealed class MatchDismantleTests
         Place(match, 2);
         Dismantle(match, 1);
 
-        MatchBoardSnapshot next = match.ToBoard();
+        MatchObservation next = match.ToBoard();
         Assert.Equal(2, next.RoundNumber);
         MatchBoardPile tower = Assert.Single(next.Piles);
         Assert.Equal(1, tower.Position);
@@ -275,14 +276,14 @@ public sealed class MatchDismantleTests
         for (int expected = 2; expected <= 6; expected++)
         {
             Dismantle(match, 1);
-            MatchBoardSnapshot board = match.ToBoard();
+            MatchObservation board = match.ToBoard();
             Assert.Equal(Enumerable.Range(1, expected), board.Piles.Select(pile => pile.Position));
             Assert.Equal(80 + 2 * (expected - 1), board.Piles[^1].TopCardNumber);
             Assert.All(board.Piles, pile => Assert.Equal(1, pile.CardCount));
         }
 
         Dismantle(match, 6);
-        MatchBoardSnapshot capped = match.ToBoard();
+        MatchObservation capped = match.ToBoard();
         Assert.Equal(6, capped.Piles.Count);
         Assert.Equal(91, capped.Piles[^1].TopCardNumber);
         Assert.Equal(1, capped.RoundNumber);
@@ -292,7 +293,7 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ReusesAnEmptySpaceWhenReturnedCardsRefillTheDeck()
     {
         Guid[] players = { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
-        MatchSessionSnapshot session = new()
+        MatchCreation session = new()
         {
             MatchId = Guid.NewGuid(),
             LobbyInstanceId = Guid.NewGuid(),
@@ -312,7 +313,7 @@ public sealed class MatchDismantleTests
         Place(match, 2);
         Dismantle(match, 1);
 
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         Assert.Equal(new[] { 1, 2 }, after.Piles.Select(pile => pile.Position));
         Assert.Equal(new int?[] { 61, 62 }, after.Piles.Select(pile => pile.TopCardNumber));
     }
@@ -328,7 +329,7 @@ public sealed class MatchDismantleTests
 
     private static void Dismantle(MatchRecord match, int position)
     {
-        MatchBoardSnapshot board = match.ToBoard();
+        MatchObservation board = match.ToBoard();
         MatchDismantle move = new(position, board.Revision);
         MatchDismantleResult result = match.TryDismantle(board.CurrentTurnPlayerId, move, Now);
         Assert.Equal(MatchDismantleResult.Applied, result);
@@ -336,7 +337,7 @@ public sealed class MatchDismantleTests
 
     private static void Place(MatchRecord match, int module, int pilePosition = 1)
     {
-        MatchBoardSnapshot board = match.ToBoard();
+        MatchObservation board = match.ToBoard();
         MatchPlacement action = new(module, pilePosition, board.Revision);
 
         Assert.Equal(MatchPlacementResult.Applied, match.TryPlace(board.CurrentTurnPlayerId, action, Now));
@@ -346,7 +347,7 @@ public sealed class MatchDismantleTests
         IEnumerable<int> firstHand, IEnumerable<int> secondHand, int[] towerAndDeckCards)
     {
         Guid[] players = { Guid.NewGuid(), Guid.NewGuid() };
-        MatchSessionSnapshot session = new()
+        MatchCreation session = new()
         {
             MatchId = Guid.NewGuid(),
             LobbyInstanceId = Guid.NewGuid(),

@@ -38,29 +38,54 @@ public class FriendshipRepository : IFriendshipRepository
         return friendships;
     }
 
-    public List<Friendship> GetAcceptedFriendships(Guid playerId)
+    public List<DirectoryPlayerRow> GetFriendsPage(Guid playerId, PlayerNamePageQuery query)
     {
-        List<Friendship> friendships = _context.Friendships
-            .AsNoTracking()
-            .Include(f => f.PlayerRequester)
-            .Include(f => f.PlayerAddressee)
-            .Where(f => (f.PlayerRequesterId == playerId || f.PlayerAddresseeId == playerId)
-                        && f.Status == FriendshipStatus.Accepted)
-            .ToList();
-
-        return friendships;
+        return ReadPlayerPage(AcceptedFriends(playerId), query);
     }
 
-    public List<Friendship> GetPendingRequestsReceivedBy(Guid addresseeId)
+    public List<DirectoryPlayerRow> GetPendingRequestSendersPage(Guid playerId, PlayerNamePageQuery query)
     {
-        List<Friendship> friendships = _context.Friendships
-            .AsNoTracking()
-            .Include(f => f.PlayerRequester)
-            .Where(f => f.PlayerAddresseeId == addresseeId && f.Status == FriendshipStatus.Pending)
-            .OrderBy(f => f.PlayerRequester.Username)
-            .ToList();
+        IQueryable<Player> players = _context.Friendships.AsNoTracking()
+            .Where(friendship => friendship.PlayerAddresseeId == playerId
+                && friendship.Status == FriendshipStatus.Pending)
+            .Select(friendship => friendship.PlayerRequester);
+        return ReadPlayerPage(players, query);
+    }
 
-        return friendships;
+    public List<DirectoryPlayerRow> GetUnblockedFriendsPage(Guid playerId, PlayerNamePageQuery query)
+    {
+        IQueryable<Player> players = AcceptedFriends(playerId).Where(friend => !_context.BlockedPlayers.Any(block =>
+            (block.PlayerBlockerId == playerId && block.PlayerBlockedId == friend.PlayerId)
+            || (block.PlayerBlockedId == playerId && block.PlayerBlockerId == friend.PlayerId)));
+        return ReadPlayerPage(players, query);
+    }
+
+    private IQueryable<Player> AcceptedFriends(Guid playerId)
+    {
+        return _context.Players.AsNoTracking().Where(player => _context.Friendships.Any(friendship =>
+            friendship.Status == FriendshipStatus.Accepted &&
+            ((friendship.PlayerRequesterId == playerId && friendship.PlayerAddresseeId == player.PlayerId)
+                || (friendship.PlayerAddresseeId == playerId && friendship.PlayerRequesterId == player.PlayerId))));
+    }
+
+    private static List<DirectoryPlayerRow> ReadPlayerPage(IQueryable<Player> players, PlayerNamePageQuery query)
+    {
+        if (query.CandidateIds is { } candidates)
+        {
+            players = players.Where(player => candidates.Contains(player.PlayerId));
+        }
+
+        if (query.AfterUsername is { } username)
+        {
+            players = players.Where(player => player.Username.CompareTo(username) > 0
+                || (player.Username == username && player.PlayerId.CompareTo(query.AfterPlayerId) > 0));
+        }
+
+        return players.OrderBy(player => player.Username)
+            .ThenBy(player => player.PlayerId)
+            .Take(query.TakeCount)
+            .Select(player => new DirectoryPlayerRow(player.PlayerId, player.Username, player.AvatarId))
+            .ToList();
     }
 
     public bool CreatePendingFriendship(Guid requesterId, Guid addresseeId)

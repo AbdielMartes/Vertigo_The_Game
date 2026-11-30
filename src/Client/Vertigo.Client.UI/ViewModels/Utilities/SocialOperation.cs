@@ -1,3 +1,5 @@
+using System;
+using System.Threading.Tasks;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
@@ -18,23 +20,29 @@ public sealed class SocialOperation
         _errors = errors;
     }
 
-    public SessionSnapshot? GetRegisteredSession()
+    public long? GetRegisteredGeneration()
     {
-        SessionSnapshot? session = _session.GetActiveSession();
-        if (session is null)
+        long? generation = _session.RegisteredGeneration;
+        if (!generation.HasValue && !_session.IsAuthenticated)
         {
             _guard.Invalidate();
         }
 
-        return session is { IsGuest: false } ? session : null;
+        return generation;
     }
 
-    public bool IsCurrent(SessionSnapshot original)
+    internal ClientResult<T> Run<T>(long generation, Func<string, ClientResult<T>> operation) =>
+        _session.Run(generation, operation);
+
+    public Task<ClientResult<T>> RunAsync<T>(long generation, Func<string, ClientResult<T>> operation) =>
+        _session.RunAsync(generation, operation);
+
+    public bool IsCurrent(long original)
     {
         return _guard.IsCurrent(original);
     }
 
-    public bool Check<T>(ClientResult<T> result, SessionSnapshot original)
+    public bool Check<T>(ClientResult<T> result, long original)
     {
         bool isCurrent = _guard.IsCurrent(original);
         if (isCurrent && _errors.IsUnauthorized(result))

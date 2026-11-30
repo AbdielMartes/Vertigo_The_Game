@@ -29,7 +29,7 @@ public sealed class FriendshipCallbackHandlerTests
         FriendshipNotification notification = new()
         {
             Kind = FriendshipNotificationKind.FriendRequestReceived,
-            FriendRequest = new FriendshipInvitationEntry { SenderId = senderId }
+            FriendRequest = new FriendshipInvitationEntry { SenderId = senderId, SenderUsername = "friend" }
         };
 
         _callback.Notify(RoundTrip(notification));
@@ -46,7 +46,7 @@ public sealed class FriendshipCallbackHandlerTests
         FriendshipNotification notification = new()
         {
             Kind = FriendshipNotificationKind.FriendshipEstablished,
-            Friend = new FriendEntry { PlayerId = playerId }
+            Friend = new FriendEntry { PlayerId = playerId, Username = "friend" }
         };
 
         _callback.Notify(RoundTrip(notification));
@@ -59,11 +59,15 @@ public sealed class FriendshipCallbackHandlerTests
     [Fact]
     public void Notify_SerializedLobbyInvitation_RaisesLobbyInvitationReceived()
     {
-        const string LobbyCode = "ABC123";
+        const string LobbyCode = "ABC234";
         FriendshipNotification notification = new()
         {
             Kind = FriendshipNotificationKind.LobbyInvitationReceived,
-            LobbyInvitation = new LobbyInvitationEntry { LobbyCode = LobbyCode }
+            LobbyInvitation = new LobbyInvitationEntry
+            {
+                LobbyCode = LobbyCode, SenderId = Guid.NewGuid(), SenderUsername = "friend",
+                CurrentPlayers = 1, MaxPlayers = 2
+            }
         };
 
         _callback.Notify(RoundTrip(notification));
@@ -76,7 +80,7 @@ public sealed class FriendshipCallbackHandlerTests
     [Fact]
     public void Notify_SerializedLobbyWithdrawal_RaisesLobbyInvitationWithdrawn()
     {
-        const string LobbyCode = "ABC123";
+        const string LobbyCode = "ABC234";
         FriendshipNotification notification = new()
         {
             Kind = FriendshipNotificationKind.LobbyInvitationWithdrawn,

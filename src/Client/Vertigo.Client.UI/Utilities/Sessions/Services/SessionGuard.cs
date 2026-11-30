@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Sessions.Interfaces;
@@ -25,7 +26,7 @@ public sealed class SessionGuard : ISessionGuard
 
     public bool HasActiveSession()
     {
-        bool isActive = _session.GetActiveSession() is not null;
+        bool isActive = _session.IsAuthenticated;
         if (!isActive)
         {
             Invalidate();
@@ -34,41 +35,27 @@ public sealed class SessionGuard : ISessionGuard
         return isActive;
     }
 
-    public bool IsCurrent(SessionSnapshot session)
+    public bool IsCurrent(long generation) => _session.IsCurrent(generation);
+
+    public void Invalidate(long? generation = null, string? messageKey = null)
     {
-        return ReferenceEquals(_session.GetActiveSession(), session);
-    }
-
-    public void Invalidate(SessionSnapshot? session = null, string? messageKey = null)
-    {
-
-        SessionSnapshot? current = session is null ? null : _session.GetActiveSession();
-        if (current is not null && !ReferenceEquals(current, session))
+        using IDisposable? retirement = _session.TryBeginRetirement(generation);
+        if (retirement is not null)
         {
-            return;
-        }
-
-        if (session is not null)
-        {
-            _session.Clear(session);
-        }
-
-        if (_session.GetActiveSession() is null)
-        {
-            if (messageKey is not null)
+            _invalidationMessage = messageKey;
+            try
             {
-                _invalidationMessage = messageKey;
+                _transport.DisconnectAll();
             }
-
-            _transport.DisconnectAll();
-            _navigation.NavigateTo(NavigationPage.Access);
+            finally
+            {
+                _navigation.NavigateTo(NavigationPage.Access);
+            }
         }
     }
 
     public string? TakeInvalidationMessage()
     {
-        string? message = _invalidationMessage;
-        _invalidationMessage = null;
-        return message;
+        return Interlocked.Exchange(ref _invalidationMessage, null);
     }
 }

@@ -1,11 +1,13 @@
 using System.ServiceModel;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.Core.Sessions;
-using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Sessions.Interfaces;
+using Vertigo.Client.Networking;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
+using static Vertigo.Testing.SmokeDiagnostic;
 
 using ServiceProvider first = CreateClient();
 using ServiceProvider second = CreateClient();
@@ -25,8 +27,10 @@ try
 {
     string hostToken = CreateGuest(first);
     string guestToken = CreateGuest(second);
-    Guid hostId = first.GetRequiredService<PlayerSession>().GetActiveSession()!.PlayerId;
-    Guid guestId = second.GetRequiredService<PlayerSession>().GetActiveSession()!.PlayerId;
+    Guid hostId = first.GetRequiredService<PlayerSession>().PlayerId
+        ?? throw SmokeDiagnostic.Assertion("Session missing.");
+    Guid guestId = second.GetRequiredService<PlayerSession>().PlayerId
+        ?? throw SmokeDiagnostic.Assertion("Session missing.");
 
     hostLobby.PreparationChanged += (_, preparation) =>
     {
@@ -100,11 +104,11 @@ try
     }
     Console.WriteLine("PASS: MATCH ID CONSISTENT ACROSS RPC AND CALLBACK");
 
-    MatchBoardSnapshot hostBoard = hostLobby.GetMatchBoard(firstCode, hostToken);
-    MatchBoardSnapshot guestBoard = guestLobby.GetMatchBoard(firstCode, guestToken);
+    MatchObservation hostBoard = hostLobby.ReadBoard(firstCode, hostToken);
+    MatchObservation guestBoard = guestLobby.ReadBoard(firstCode, guestToken);
     Require(hostBoard.MatchId == started.MatchId && guestBoard.MatchId == started.MatchId,
         "Public board MatchId mismatch");
-    foreach (MatchBoardSnapshot board in new[] { hostBoard, guestBoard })
+    foreach (MatchObservation board in new[] { hostBoard, guestBoard })
     {
         Require(board.Players.Count == 2 && board.Players.All(player =>
             !string.IsNullOrWhiteSpace(player.Username) && player.FloorsBuilt == 0), "Invalid public participants");
@@ -152,7 +156,8 @@ try
 
     hostToken = CreateGuest(first);
     guestToken = CreateGuest(second);
-    guestId = second.GetRequiredService<PlayerSession>().GetActiveSession()!.PlayerId;
+    guestId = second.GetRequiredService<PlayerSession>().PlayerId
+        ?? throw SmokeDiagnostic.Assertion("Session missing.");
 
     secondCode = hostLobby.CreateLobby(true, 2, hostToken);
     hostLobby.SetReady(secondCode, true, hostToken);
@@ -170,7 +175,7 @@ try
 }
 catch (Exception ex)
 {
-    Console.Error.WriteLine($"FAIL: {ex.GetType().Name}: {ex.Message}");
+    Console.Error.WriteLine(SmokeDiagnostic.Describe("Lobby preparation", ex));
     exitCode = 1;
 }
 finally
@@ -195,7 +200,7 @@ static string CreateGuest(ServiceProvider provider)
     var result = provider.GetRequiredService<ISessionCoordinator>().CreateGuestSession();
     if (!result.IsSuccess || result.Value is null)
     {
-        throw new InvalidOperationException("Could not authenticate guest");
+        throw SmokeDiagnostic.Assertion("Could not authenticate guest");
     }
     return result.Value.Token;
 }
@@ -209,13 +214,5 @@ static void LogoutQuietly(ServiceProvider provider)
     catch (CommunicationException)
     {
         // Cleanup is best-effort when the server has disconnected.
-    }
-}
-
-static void Require(bool condition, string message)
-{
-    if (!condition)
-    {
-        throw new InvalidOperationException(message);
     }
 }

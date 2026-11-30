@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Xunit.Abstractions;
 using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
@@ -12,8 +13,27 @@ namespace Vertigo.Server.Matchmaking.Tests.Transport;
 
 public sealed class NetTcpIntegrationTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public NetTcpIntegrationTests(ITestOutputHelper output)
+    {
+        _output = output;
+    }
+
     private const string ChatText = "Hello from the lobby";
     private static readonly TimeSpan CallbackTimeout = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public async Task CheckAvailability_ValidTlsHost_ReturnsSuccess()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        ServerAvailabilityProbe probe = new();
+
+        ClientResult<bool> result = probe.Check(server.Transport);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value);
+    }
 
     [Fact]
     public async Task Connect_WithAlternatePort_UsesNormalDuplexAndIndependentChannels()
@@ -44,21 +64,49 @@ public sealed class NetTcpIntegrationTests
 
         string lobbyCode = ownerLobby.CreateLobby(false, 2, ownerSession.Token);
         ILobbyInvitationClient invitations = owner.GetRequiredService<ILobbyInvitationClient>();
+        ClientResult<List<Guid>> invalid = invitations.SendLobbyInvitations(
+            lobbyCode, [inviteeSession.PlayerId, Guid.Empty], ownerSession.Token);
+        Assert.Equal(ServiceErrorCodes.InvalidData, invalid.ErrorCode);
+        List<Guid> tooManyTargets = [inviteeSession.PlayerId, .. Enumerable.Range(0, 5).Select(_ => Guid.NewGuid())];
+        ClientResult<List<Guid>> excessive = invitations.SendLobbyInvitations(lobbyCode, tooManyTargets, ownerSession.Token);
+        Assert.Equal(ServiceErrorCodes.InvalidData, excessive.ErrorCode);
+        ILobbyInvitationClient inviteeInvitations = invitee.GetRequiredService<ILobbyInvitationClient>();
+        Assert.Empty(Assert.IsType<List<LobbyInvitationEntry>>(
+            inviteeInvitations.GetPendingLobbyInvitations(inviteeSession.Token).Value));
+
         ClientResult<List<Guid>> sent = invitations.SendLobbyInvitations(
             lobbyCode, [inviteeSession.PlayerId], ownerSession.Token);
         Assert.True(sent.IsSuccess, sent.ErrorCode);
         LobbyInvitationEntry received = await invitation.Task.WaitAsync(CallbackTimeout);
         Assert.Equal(lobbyCode, received.LobbyCode);
+        List<LobbyInvitationEntry> pending = Assert.IsType<List<LobbyInvitationEntry>>(
+            inviteeInvitations.GetPendingLobbyInvitations(inviteeSession.Token).Value);
+        WriteSize("Pending lobby invitations", pending);
+        WriteSize("Invitation callback", new FriendshipNotification
+        {
+            Kind = FriendshipNotificationKind.LobbyInvitationReceived,
+            LobbyInvitation = received
+        });
 
         inviteeLobby.JoinLobby(lobbyCode, inviteeSession.Token);
         IChatClient chatClient = owner.GetRequiredService<IChatClient>();
         Assert.True(chatClient.SendMessage(lobbyCode, ChatText, ownerSession.Token).Value);
         LobbyChatMessage receivedChat = await chat.Task.WaitAsync(CallbackTimeout);
         Assert.Equal(ChatText, receivedChat.Text);
+        WriteSize("Chat callback", new LobbyNotification
+        {
+            Kind = LobbyNotificationKind.MessageReceived,
+            ChatMessage = receivedChat
+        });
 
         LobbyPreparation? preparation = inviteeLobby.GetCurrentLobby(inviteeSession.Token);
         Assert.NotNull(preparation);
         Assert.Equal(lobbyCode, preparation.LobbyCode);
+    }
+
+    private void WriteSize<T>(string sample, T value)
+    {
+        _output.WriteLine($"{sample}: {BinaryPayloadSize.Measure(value)} binary XML bytes.");
     }
 
     private static void VerifyAccountAndProfileEndpoints(IServiceProvider client, string token)

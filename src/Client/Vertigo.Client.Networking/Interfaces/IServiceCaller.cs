@@ -9,4 +9,13 @@ public interface IServiceCaller
         Func<TChannel, TArgument, TResult> operation,
         TArgument argument)
         where TChannel : class;
+
+    ClientResult<TResult> CallForSession<TChannel, TArgument, TResult>(
+        string servicePath,
+        Func<TChannel, TArgument, TResult> operation,
+        (TArgument Argument, string Token) request)
+        where TChannel : class
+    {
+        return Call(servicePath, operation, request.Argument);
+    }
 }

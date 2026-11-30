@@ -50,9 +50,9 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
     public PlayViewModel Play { get; }
     public IRelayCommand OpenPlayCommand { get; }
 
-    public string Username => _playerSession.GetActiveSession()?.Username ?? string.Empty;
-    public IImage? Avatar => AvatarCatalog.Resolve(_playerSession.GetActiveSession()?.AvatarId);
-    public bool IsGuest => _playerSession.GetActiveSession()?.IsGuest ?? false;
+    public string Username => _playerSession.Username ?? string.Empty;
+    public IImage? Avatar => AvatarCatalog.Resolve(_playerSession.AvatarId);
+    public bool IsGuest => _playerSession.IsGuest;
 
     public string ErrorMessage
     {
@@ -99,6 +99,7 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
 
     public void OnNavigatedTo()
     {
+        IsBusy = false;
         ErrorMessage = string.Empty;
         IsNotificationsOpen = false;
         if (_coordinator.HasActiveSession())
@@ -180,12 +181,12 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
 
     private void OpenSocial()
     {
-        SessionSnapshot? session = _playerSession.GetActiveSession();
+        long? session = _playerSession.Generation;
         if (session is null)
         {
             _coordinator.Invalidate();
         }
-        else if (session.IsGuest)
+        else if (_playerSession.IsGuest)
         {
             ErrorMessage = _text.Get("Social.RegisteredOnly");
         }
@@ -197,25 +198,38 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
 
     private async Task LogoutAsync()
     {
-        if (!IsBusy && string.IsNullOrEmpty(_lobby.LobbyCode) && _coordinator.HasActiveSession())
+        if (!IsBusy && string.IsNullOrEmpty(_lobby.LobbyCode) && _coordinator.HasActiveSession()
+            && _playerSession.Generation is long session)
         {
             IsBusy = true;
             ErrorMessage = string.Empty;
             try
             {
-                SessionSnapshot? session = _playerSession.GetActiveSession();
-                ClientResult<bool> result = await Task.Run(_sessions.Logout);
-                if (_errors.IsUnauthorized(result) || (result.IsSuccess && result.Value))
+                ClientResult<bool> result = await Task.Run(() => _sessions.Logout(session));
+                if ((_playerSession.IsCurrent(session) || _playerSession.HasEnded(session))
+                    && (_errors.IsUnauthorized(result) || (result.IsSuccess && result.Value)))
                 {
                     _coordinator.Invalidate(session);
                 }
-                else
+                else if (_playerSession.IsCurrent(session))
                 {
                     ErrorMessage = _errors.FromResult(result, "Home.LogoutFailed");
                 }
             }
-            catch (Exception exception) { ErrorMessage = _errors.FromException(exception, "Home.LogoutFailed"); }
-            finally { IsBusy = false; }
+            catch (Exception exception)
+            {
+                if (_playerSession.IsCurrent(session))
+                {
+                    ErrorMessage = _errors.FromException(exception, "Home.LogoutFailed");
+                }
+            }
+            finally
+            {
+                if (_playerSession.IsCurrent(session))
+                {
+                    IsBusy = false;
+                }
+            }
         }
     }
 }

@@ -24,7 +24,7 @@
                 <TextBlock Classes="vertigo-message-text" Text="{Binding Status}"/>
             </ContentControl>
             <Border Grid.Row="3" Classes="vertigo-card" Padding="{DynamicResource PaddingControl}">
-                <Grid RowDefinitions="Auto,*" RowSpacing="{DynamicResource Space8}">
+                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="{DynamicResource Space8}">
                     <Grid ColumnDefinitions="28,32,*,75,75" ColumnSpacing="8" Margin="23,0,23,0">
                         <TextBlock Grid.Column="2"
                                    Classes="vertigo-secondary"
@@ -66,6 +66,8 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    <Button Grid.Row="2" Classes="vertigo-button neutral" Content="{Binding LoadMoreText}"
+                            Command="{Binding FriendsPage.LoadMoreCommand}" IsVisible="{Binding FriendsPage.HasMore}"/>
                 </Grid>
             </Border>
             <Button Grid.Row="4" HorizontalAlignment="Right" Classes="vertigo-button neutral"

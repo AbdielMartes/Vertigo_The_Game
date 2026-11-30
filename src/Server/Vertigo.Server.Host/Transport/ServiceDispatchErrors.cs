@@ -1,10 +1,13 @@
 using System.Collections.ObjectModel;
+using System.Data.Common;
+using System.Net.Sockets;
 using System.Runtime.Serialization;
 using System.Xml;
 using CoreWCF;
 using CoreWCF.Channels;
 using CoreWCF.Description;
 using CoreWCF.Dispatcher;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
@@ -14,12 +17,20 @@ namespace Vertigo.Server.Host.Transport;
 internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, IDispatchMessageInspector
 {
     internal const string FailureOwnerScope = "ServiceFailureOwner";
+    private const int InitialRejectionLogLimit = 8;
+    private const int RejectionLogInterval = 100;
     private static readonly EventId InvalidMessageEvent = new(2101, "InvalidServiceMessage");
     private static readonly EventId UnexpectedFailureEvent = new(2102, "UnexpectedServiceFailure");
     private static readonly EventId ForbiddenLobbyAccessEvent = new(2103, "ForbiddenLobbyAccess");
+    private static readonly EventId MessageQuotaExceededEvent = new(2106, "MessageQuotaExceeded");
+    private static readonly EventId ServicePersistenceFailedEvent = new(2107, "ServicePersistenceFailed");
+    private static readonly EventId ServiceStorageFailedEvent = new(2108, "ServiceStorageFailed");
+    private static readonly EventId ServiceCommunicationFailedEvent = new(2109, "ServiceCommunicationFailed");
 
     private readonly ILogger<ServiceDispatchErrors> _logger;
     private readonly Dictionary<string, (string Operation, string FaultAction)> _operations = new();
+    private int _invalidMessageCount;
+    private int _quotaRejectionCount;
 
     public ServiceDispatchErrors(ILogger<ServiceDispatchErrors> logger)
     {
@@ -99,26 +110,84 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         (string Operation, string FaultAction) contract)
     {
         ServiceFault detail = new();
-        if (error is EmptyRequestBodyException || error is NetDispatcherFaultException { InnerException: XmlException or FormatException
-            or SerializationException } || error is CommunicationException { InnerException: SerializationException })
+        if (HasCause<QuotaExceededException>(error))
         {
-            _logger.LogWarning(InvalidMessageEvent, "Could not deserialize request for {Operation}.",
-                contract.Operation);
+            if (ShouldLogRejection(ref _quotaRejectionCount))
+            {
+                _logger.LogWarning(MessageQuotaExceededEvent, "A message quota was exceeded for {Operation}.",
+                    contract.Operation);
+            }
+            detail.ErrorCode = ServiceErrorCodes.InvalidData;
+            detail.MessageKey = ServiceMessageKeys.InvalidData;
+        }
+        else if (IsInvalidRequestBody(error))
+        {
+            if (ShouldLogRejection(ref _invalidMessageCount))
+            {
+                _logger.LogWarning(InvalidMessageEvent, "Could not deserialize request for {Operation}.",
+                    contract.Operation);
+            }
             detail.ErrorCode = ServiceErrorCodes.InvalidData;
             detail.MessageKey = ServiceMessageKeys.InvalidData;
         }
         else
         {
             Exception cause = error.GetBaseException();
-            _logger.LogError(UnexpectedFailureEvent,
-                "Operation {Operation} failed with {ErrorType} ({HResult}). Stack trace: {StackTrace}",
-                contract.Operation, cause.GetType().FullName, cause.HResult, cause.StackTrace);
+            EventId diagnostic = GetDiagnostic(error);
+            LogLevel level = diagnostic == ServiceCommunicationFailedEvent ? LogLevel.Warning : LogLevel.Error;
+            _logger.Log(level, diagnostic, "Operation {Operation} failed with {ErrorType} ({HResult}).",
+                contract.Operation, cause.GetType().FullName, cause.HResult);
             detail.ErrorCode = ServiceErrorCodes.Unexpected;
             detail.MessageKey = ServiceMessageKeys.Unexpected;
         }
 
         FaultException<ServiceFault> response = new(detail, new FaultReason(detail.ErrorCode));
         return Message.CreateMessage(version, response.CreateMessageFault(), contract.FaultAction);
+    }
+
+    private static bool ShouldLogRejection(ref int counter)
+    {
+        int count = Interlocked.Increment(ref counter);
+        return count <= InitialRejectionLogLimit || count % RejectionLogInterval == 0;
+    }
+
+    private static EventId GetDiagnostic(Exception error)
+    {
+        EventId diagnostic = UnexpectedFailureEvent;
+        if (HasCause<DbException>(error) || HasCause<DbUpdateException>(error))
+        {
+            diagnostic = ServicePersistenceFailedEvent;
+        }
+        else if (HasCause<CommunicationException>(error) || HasCause<SocketException>(error))
+        {
+            diagnostic = ServiceCommunicationFailedEvent;
+        }
+        else if (HasCause<IOException>(error) || HasCause<UnauthorizedAccessException>(error))
+        {
+            diagnostic = ServiceStorageFailedEvent;
+        }
+
+        return diagnostic;
+    }
+
+    private static bool IsInvalidRequestBody(Exception error)
+    {
+        return error is EmptyRequestBodyException
+            || (error is NetDispatcherFaultException
+                && (HasCause<XmlException>(error) || HasCause<FormatException>(error)
+                    || HasCause<SerializationException>(error)))
+            || (error is CommunicationException && HasCause<SerializationException>(error));
+    }
+
+    private static bool HasCause<T>(Exception error) where T : Exception
+    {
+        bool found = false;
+        for (Exception? cause = error; cause is not null && !found; cause = cause.InnerException)
+        {
+            found = cause is T;
+        }
+
+        return found;
     }
 
     public object? AfterReceiveRequest(ref Message request, IClientChannel channel, InstanceContext instanceContext)

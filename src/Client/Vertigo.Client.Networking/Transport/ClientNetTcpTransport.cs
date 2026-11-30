@@ -17,10 +17,7 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
     private const string EnvironmentPrefix = "VERTIGO_SERVER_";
     private const string HostKey = "HOST";
     private const string PortKey = "PORT";
-    private const string HostVariable = EnvironmentPrefix + HostKey;
-    private const string PortVariable = EnvironmentPrefix + PortKey;
-    private readonly string _host;
-    private readonly int _port;
+    public ServerDestination Destination { get; }
     private readonly ServerCertificateValidator _certificateValidator;
 
     public ClientNetTcpTransport(string host, int port)
@@ -30,13 +27,17 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
 
     public ClientNetTcpTransport(string host, int port, string rootPath)
     {
-        _host = NormalizeDestination(host);
-        if (port <= IPEndPoint.MinPort || port > IPEndPoint.MaxPort)
+        if (port is <= IPEndPoint.MinPort or > IPEndPoint.MaxPort)
         {
             throw new ArgumentOutOfRangeException(nameof(port));
         }
 
-        _port = port;
+        if (!ServerDestination.TryCreate(host, port, out ServerDestination? destination) || destination is null)
+        {
+            throw new ArgumentException("The server destination is invalid.", nameof(host));
+        }
+
+        Destination = destination;
         _certificateValidator = new ServerCertificateValidator(rootPath);
     }
 
@@ -55,7 +56,7 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
         }
         catch (SecurityTokenValidationException ex)
         {
-            throw new InvalidOperationException(ex.Message);
+            throw new ClientTransportConfigurationException(ex.Message, ex);
         }
     }
 
@@ -66,9 +67,24 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
             throw new ArgumentException("Unknown service path.", nameof(servicePath));
         }
 
-        UriBuilder builder = new("net.tcp", _host, _port, servicePath);
+        UriBuilder builder = new("net.tcp", Destination.Host, Destination.Port, servicePath);
         EndpointIdentity identity = new DnsEndpointIdentity(ServiceEndpoints.ServerIdentity);
         return new EndpointAddress(builder.Uri, identity);
+    }
+
+    public void ConfigureFactory(ChannelFactory factory)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ConfigureCredentials(factory.Credentials);
+        foreach (OperationDescription operation in factory.Endpoint.Contract.Operations)
+        {
+            DataContractSerializerOperationBehavior? serializer =
+                operation.Behaviors.Find<DataContractSerializerOperationBehavior>();
+            if (serializer is not null)
+            {
+                serializer.MaxItemsInObjectGraph = NetTcpLimits.MaxItemsInObjectGraph;
+            }
+        }
     }
 
     public void ConfigureCredentials(ClientCredentials credentials)
@@ -92,6 +108,10 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
             OpenTimeout = timeout,
             SendTimeout = timeout
         };
+        binding.MaxReceivedMessageSize = NetTcpLimits.MaxReceivedMessageSize;
+        binding.MaxBufferSize = NetTcpLimits.MaxBufferSize;
+        binding.MaxBufferPoolSize = NetTcpLimits.MaxBufferPoolSize;
+        binding.ReaderQuotas = NetTcpLimits.CreateReaderQuotas();
         binding.Security.Transport.ClientCredentialType = TcpClientCredentialType.None;
         binding.Security.Transport.ProtectionLevel = ProtectionLevel.EncryptAndSign;
         binding.Security.Transport.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
@@ -106,7 +126,8 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
         if ((configuredPort is not null && !int.TryParse(configuredPort, NumberStyles.None,
                 CultureInfo.InvariantCulture, out port)) || port <= IPEndPoint.MinPort || port > IPEndPoint.MaxPort)
         {
-            throw new InvalidOperationException($"{PortVariable} must be a TCP port from 1 to 65535.");
+            throw new ClientTransportConfigurationException(
+                $"{ServerDestination.EnvironmentPort} must be a TCP port from 1 to 65535.");
         }
 
         ClientNetTcpTransport transport;
@@ -116,30 +137,11 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
         }
         catch (ArgumentException ex) when (ex.ParamName == nameof(host))
         {
-            throw new InvalidOperationException($"{HostVariable} must be a DNS name or a unicast IP address.");
+            throw new ClientTransportConfigurationException(
+                $"{ServerDestination.EnvironmentHost} must be a DNS name or a unicast IP address.");
         }
 
         return transport;
     }
 
-    private static string NormalizeDestination(string host)
-    {
-        string normalized = host;
-        bool isDnsName = Uri.CheckHostName(host) == UriHostNameType.Dns;
-        if (NetworkAddress.TryParse(host, out IPAddress? address))
-        {
-            if (address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
-            {
-                throw new ArgumentException("A wildcard address is not a destination.", nameof(host));
-            }
-
-            normalized = address.ToString();
-        }
-        else if (!isDnsName)
-        {
-            throw new ArgumentException("The destination must be a DNS name or an IP address.", nameof(host));
-        }
-
-        return normalized;
-    }
 }

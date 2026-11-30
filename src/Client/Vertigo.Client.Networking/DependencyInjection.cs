@@ -17,6 +17,8 @@ public static class DependencyInjection
     {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IClientNetTcpTransport>(_ => ClientNetTcpTransport.FromEnvironment());
+        services.TryAddSingleton<IClientTransportSource>(provider =>
+            provider.GetRequiredService<IClientNetTcpTransport>());
         services.AddSingleton<PlayerSession>();
         services.AddSingleton<INavigator, Navigator>();
         services.AddSingleton<IServiceCaller, ServiceCaller>();

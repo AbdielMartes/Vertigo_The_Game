@@ -27,29 +27,59 @@ public sealed class LobbyGameOperations
         _activation.Activate(lobby);
     }
 
-    public MatchBoardSnapshot? GetBoard(LobbyState lobby)
+    public MatchSyncUpdate? ReadUpdate(LobbyState lobby, Guid playerId, MatchSyncCursor? known)
     {
-        MatchBoardSnapshot? board = _state.GetBoard(lobby.MatchId);
-        if (board is not null)
+        MatchSyncUpdate? update = _state.ReadUpdate(lobby.MatchId, playerId, known);
+        if (update is not null)
         {
-            IReadOnlyDictionary<Guid, LobbyMember> members = lobby.MatchPlayers;
-            foreach (MatchBoardMove move in board.RecentMoves)
+            PopulateBoardMembers(update, lobby.MatchPlayers);
+        }
+
+        return update;
+    }
+
+    public (long Revision, Guid? PlayerId, MatchBoardActionKind? Kind)? ReadLatestActivity(Guid matchId)
+    {
+        return _state.ReadLatestActivity(matchId);
+    }
+
+    public long? ReadExpelledRevision(Guid matchId, Guid playerId)
+    {
+        return _state.ReadExpelledRevision(matchId, playerId);
+    }
+
+    public IReadOnlyList<Guid> ReadChatParticipants(Guid matchId)
+    {
+        return _state.ReadChatParticipants(matchId);
+    }
+
+    private static void PopulateBoardMembers(MatchSyncUpdate update, IReadOnlyDictionary<Guid, LobbyMember> members)
+    {
+        if (update.RecentMoves is { } moves)
+        {
+            foreach (MatchBoardMove move in moves)
             {
                 if (members.TryGetValue(move.PlayerId, out LobbyMember? member))
                 {
                     move.PlayerUsername = member.Username;
                 }
             }
+        }
 
-            foreach (MatchRoundPlayerScore score in board.RoundSummaries.SelectMany(round => round.Players))
+        if (update.Rounds is { } rounds)
+        {
+            foreach (MatchRoundPlayerScore score in rounds.SelectMany(round => round.Players))
             {
                 if (members.TryGetValue(score.PlayerId, out LobbyMember? member))
                 {
                     score.PlayerUsername = member.Username;
                 }
             }
+        }
 
-            foreach (MatchBoardPlayer player in board.Players)
+        if (update.Players is { } players)
+        {
+            foreach (MatchBoardPlayer player in players)
             {
                 if (members.TryGetValue(player.PlayerId, out LobbyMember? member))
                 {
@@ -58,8 +88,6 @@ public sealed class LobbyGameOperations
                 }
             }
         }
-
-        return board;
     }
 
     public MatchPrivateHand? GetPrivateHand(Guid matchId, Guid playerId)
@@ -109,9 +137,7 @@ public sealed class LobbyGameOperations
             or MatchReconnectResult.AlreadyConnected;
         if (!accepted)
         {
-            MatchBoardSnapshot? board = _state.GetBoard(lobby.MatchId);
-            accepted = board is not null && (board.TurnDeadlineUtc is null
-                || board.ExpelledPlayerIds.Contains(playerId));
+            accepted = _state.CanObserveAfterReconnect(lobby.MatchId, playerId);
         }
 
         return accepted;

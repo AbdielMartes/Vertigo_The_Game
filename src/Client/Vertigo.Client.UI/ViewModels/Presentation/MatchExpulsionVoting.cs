@@ -6,25 +6,45 @@ namespace Vertigo.Client.UI.ViewModels.Presentation;
 
 internal sealed class MatchExpulsionVoting
 {
+    private Guid _matchId;
     private Guid? _localPlayerId;
     private HashSet<Guid>? _votedTargets;
+    private MatchVoting _voting = new();
+    private bool _isOpen;
 
-    public MatchBoardSnapshot? Board { get; private set; }
+    public List<MatchBoardPlayer> Players { get; private set; } = new();
 
-    public long Revision => Board?.VotingRevision ?? 0;
+    public List<MatchExpulsionVoteSummary> Ballots => _voting.Ballots;
 
-    public int RequiredVotes => Board?.ExpulsionVotesRequired ?? 0;
+    public long Revision => _voting.Revision;
 
-    public void ApplyBoard(MatchBoardSnapshot? board, Guid? localPlayerId)
+    public int RequiredVotes => _voting.RequiredVotes;
+
+    public void Reset()
     {
-        Board = board;
-        _localPlayerId = localPlayerId;
+        _matchId = Guid.Empty;
+        _localPlayerId = null;
+        Players = new();
+        _voting = new();
         _votedTargets = null;
+        _isOpen = false;
+    }
+
+    public void ApplyGroups(MatchSyncUpdate update, Guid? localPlayerId)
+    {
+        _matchId = update.MatchId;
+        _localPlayerId = localPlayerId;
+        Players = update.Players ?? Players;
+        _voting = update.Voting ?? _voting;
+        if (update.Turn is { } turn)
+        {
+            _isOpen = turn.EndReason == MatchEndReason.None && turn.DeadlineUtc.HasValue;
+        }
     }
 
     public void ApplyPrivateHand(MatchPrivateHand? hand)
     {
-        _votedTargets = hand is not null && Board is not null && hand.MatchId == Board.MatchId
+        _votedTargets = hand is not null && hand.MatchId == _matchId
             && hand.PlayerId == _localPlayerId && hand.VotingRevision == Revision
             && hand.VotedExpulsionTargetIds is not null
             ? new HashSet<Guid>(hand.VotedExpulsionTargetIds) : null;
@@ -37,7 +57,7 @@ internal sealed class MatchExpulsionVoting
 
     public MatchExpulsionVoteSummary? FindBallot(Guid targetId)
     {
-        return Board?.ExpulsionVotes.Find(vote => vote.TargetPlayerId == targetId);
+        return Ballots.Find(vote => vote.TargetPlayerId == targetId);
     }
 
     public bool HasVoted(Guid targetId)
@@ -47,10 +67,10 @@ internal sealed class MatchExpulsionVoting
 
     public bool IsEligibleTarget(Guid targetId)
     {
-        return Board is { EndReason: MatchEndReason.None, TurnDeadlineUtc: not null } board
-            && RequiredVotes > 0 && board.Players.Count > RequiredVotes && _localPlayerId is Guid local
-            && local != targetId && board.Players.Exists(player => player.PlayerId == local)
-            && board.Players.Exists(player => player.PlayerId == targetId);
+        return _isOpen
+            && RequiredVotes > 0 && Players.Count > RequiredVotes && _localPlayerId is Guid local
+            && local != targetId && Players.Exists(player => player.PlayerId == local)
+            && Players.Exists(player => player.PlayerId == targetId);
     }
 
     public bool CanVoteFor(Guid targetId)

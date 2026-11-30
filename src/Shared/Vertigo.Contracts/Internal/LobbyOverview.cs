@@ -13,6 +13,4 @@ public sealed record LobbyOverview
     public required bool IsWaiting { get; init; }
 
     public required List<LobbyMember> Members { get; init; }
-
-    public required Dictionary<Guid, Guid> Invitations { get; init; }
 }

@@ -31,6 +31,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     private (Guid PlayerId, NavigationPage Source)? _target;
     private string _publicUsername = string.Empty;
     private int _generation;
+    private int _profileRequestRevision;
     private PlayerMatchRecord? _record;
     private string _recordStatus = string.Empty;
     private bool _isEditing;
@@ -78,16 +79,16 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     public int UsernameMaximumLength => RegistrationRules.UsernameMaximumLength;
 
     public bool ShowStatistics => _target.HasValue || IsOwnRegisteredProfile;
-    private bool IsOwnRegisteredProfile => !_target.HasValue && _session.GetActiveSession() is { IsGuest: false };
+    private bool IsOwnRegisteredProfile => !_target.HasValue && _session.RegisteredGeneration is not null;
     public bool CanShowEdit => IsOwnRegisteredProfile && !IsEditing;
     public bool IsRecordAvailable => _record is not null;
-    public string Username => _target.HasValue ? _publicUsername : _session.GetActiveSession()?.Username ?? string.Empty;
+    public string Username => _target.HasValue ? _publicUsername : _session.Username;
     public string AccountType => _ui.Services.Text.Get(ShowStatistics ? "Home.RegisteredAccount" : "Home.GuestAccount");
     public IImage? Avatar
     {
         get
         {
-            int? avatarId = _record is null && !_target.HasValue ? _session.GetActiveSession()?.AvatarId : _record?.AvatarId;
+            int? avatarId = _record is null && !_target.HasValue ? _session.AvatarId : _record?.AvatarId;
             return AvatarCatalog.Resolve(avatarId);
         }
     }
@@ -195,7 +196,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         OnPropertyChanged(nameof(CanShowEdit));
         NotifyRecordChanged();
         int generation = ++_generation;
-        if (_session.GetActiveSession() is { } session && ShowStatistics)
+        if (_session.Generation is { } session && ShowStatistics)
         {
             _ = _target is { } target
                 ? LoadPublicRecordAsync(session, target.PlayerId, generation)
@@ -269,7 +270,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     private async Task SaveProfileAsync()
     {
         if (IsEditing && !_target.HasValue && _ui.Services.SessionGuard.HasActiveSession()
-            && _session.GetActiveSession() is { IsGuest: false } session)
+            && _session.RegisteredGeneration is { } session)
         {
             FieldValidationError validation = RegistrationRules.ValidateUsername(DraftUsername);
             ProfileCountryOption? country = CountryChoices.FirstOrDefault(
@@ -291,20 +292,24 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
                     CountryCode = country.Code,
                     AvatarId = DraftAvatar?.Id
                 };
+                int revision = ++_profileRequestRevision;
                 int generation = _generation;
-                ClientResult<bool> result = await Task.Run(() => _account.UpdateProfile(profile, session.Token));
-                ApplyProfileResult(session, profile, result, generation);
+                ClientResult<bool> result = await _session.RunAsync(session,
+            token => _account.UpdateProfile(profile, token));
+                if (revision == _profileRequestRevision && generation == _generation)
+                {
+                    ApplyProfileResult(session, profile, result);
+                }
             }
         }
     }
 
-    private void ApplyProfileResult(SessionSnapshot session, ProfileUpdate profile, ClientResult<bool> result,
-        int generation)
+    private void ApplyProfileResult(long session, ProfileUpdate profile, ClientResult<bool> result)
     {
         if (result.IsSuccess && result.Value)
         {
             bool updated = _session.UpdateProfile(session, profile.Username, profile.AvatarId);
-            if (updated && generation == _generation && _record is { } record)
+            if (updated && _record is { } record)
             {
                 record.CountryCode = profile.CountryCode;
                 record.AvatarId = profile.AvatarId;
@@ -313,19 +318,20 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
                 CancelEdit();
             }
         }
-        else if (generation == _generation && _ui.Services.Errors.IsUnauthorized(result))
+        else if (_ui.Services.Errors.IsUnauthorized(result))
         {
             _ui.Services.SessionGuard.Invalidate(session);
         }
-        else if (generation == _generation && _ui.Services.SessionGuard.IsCurrent(session))
+        else if (_ui.Services.SessionGuard.IsCurrent(session))
         {
             EditError = _ui.Services.Errors.FromResult(result, "Profile.SaveFailed");
         }
     }
 
-    private async Task LoadRecordAsync(SessionSnapshot session, int generation)
+    private async Task LoadRecordAsync(long session, int generation)
     {
-        ClientResult<PlayerMatchRecord> result = await Task.Run(() => _statistics.GetMyRecord(session.Token));
+        ClientResult<PlayerMatchRecord> result = await _session.RunAsync(session,
+            token => _statistics.GetMyRecord(token));
         if (generation == _generation && _ui.Services.SessionGuard.IsCurrent(session))
         {
             if (_ui.Services.Errors.IsUnauthorized(result))
@@ -345,10 +351,10 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         }
     }
 
-    private async Task LoadPublicRecordAsync(SessionSnapshot session, Guid playerId, int generation)
+    private async Task LoadPublicRecordAsync(long session, Guid playerId, int generation)
     {
-        ClientResult<PublicPlayerProfile> result = await Task.Run(
-            () => _statistics.GetPlayerProfile(playerId, session.Token));
+        ClientResult<PublicPlayerProfile> result = await _session.RunAsync(session,
+            token => _statistics.GetPlayerProfile(playerId, token));
         if (generation == _generation && _ui.Services.SessionGuard.IsCurrent(session))
         {
             if (_ui.Services.Errors.IsUnauthorized(result))

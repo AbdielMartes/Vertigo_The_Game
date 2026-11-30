@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:vm="using:Vertigo.Client.UI.ViewModels"
              xmlns:presentation="using:Vertigo.Client.UI.ViewModels.Presentation"
              xmlns:models="using:Vertigo.Contracts.Models"
@@ -72,6 +73,42 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <Button Classes="vertigo-button neutral" Content="{Binding InvitePicker.OpenText}"
+                                Command="{Binding InvitePicker.ToggleCommand}"
+                                IsVisible="{Binding InvitePicker.CanInvite}"/>
+                        <StackPanel IsVisible="{Binding InvitePicker.IsOpen}" Spacing="8">
+                            <ListBox Classes="vertigo-list" MaxHeight="220"
+                                     ItemsSource="{Binding InvitePicker.Page.Items}"
+                                     SelectedItem="{Binding InvitePicker.Selected, Mode=TwoWay}"
+                                     AutomationProperties.Name="{Binding InvitePicker.OpenText}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:FriendEntry">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Image Width="28" Height="28"
+                                                   Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
+                                            <TextBlock Text="{Binding Username}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <Button Classes="vertigo-button secondary" Content="{Binding InvitePicker.InviteText}"
+                                    Command="{Binding InvitePicker.InviteCommand}"/>
+                            <Button Classes="vertigo-button neutral" Content="{Binding InvitePicker.LoadMoreText}"
+                                    Command="{Binding InvitePicker.Page.LoadMoreCommand}"
+                                    IsVisible="{Binding InvitePicker.Page.HasMore}"/>
+                            <ContentControl Classes="vertigo-message error"
+                                            IsVisible="{Binding InvitePicker.Page.Error,
+                                                Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                            AutomationProperties.LiveSetting="Polite">
+                                <TextBlock Classes="vertigo-message-text" Text="{Binding InvitePicker.Page.Error}"/>
+                            </ContentControl>
+                            <ContentControl Classes="vertigo-message error"
+                                            IsVisible="{Binding InvitePicker.ErrorMessage,
+                                                Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                            AutomationProperties.LiveSetting="Polite">
+                                <TextBlock Classes="vertigo-message-text" Text="{Binding InvitePicker.ErrorMessage}"/>
+                            </ContentControl>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
                 <Border Grid.Column="1" Classes="vertigo-lobby-panel">

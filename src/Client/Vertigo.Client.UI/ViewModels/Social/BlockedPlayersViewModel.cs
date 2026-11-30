@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Vertigo.Client.Core.Sessions;
 using System.Collections.ObjectModel;
@@ -21,47 +21,28 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
         : base(operation, text)
     {
         _client = client;
+        PlayersPage = new(new(
+            page => _client.GetBlockedPlayersPage(new BlockedPlayersPageRequest { Cursor = page.Cursor },
+                page.Token),
+            player => DirectoryPageItems.Player(player.Username, player.PlayerId),
+            (cursor, player, _) => cursor.Username == player.Username && cursor.PlayerId == player.PlayerId),
+            operation, "Social.BlockFailed");
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         BlockCommand = new AsyncRelayCommand(BlockAsync);
         UnblockCommand = new AsyncRelayCommand(UnblockAsync);
     }
 
-    public ObservableCollection<BlockedPlayerSummary> BlockedPlayers { get; } = new();
+    public PagedDirectory<BlockedPlayerSummary, BlockedPlayersCursor> PlayersPage { get; }
+    public ObservableCollection<BlockedPlayerSummary> BlockedPlayers => PlayersPage.Items;
     public Guid SelectedPlayerId { get => _selectedPlayerId; set => SetProperty(ref _selectedPlayerId, value); }
     public IAsyncRelayCommand RefreshCommand { get; }
     public IAsyncRelayCommand BlockCommand { get; }
     public IAsyncRelayCommand UnblockCommand { get; }
 
-    public async Task RefreshAsync()
+    public Task RefreshAsync()
     {
-        if (!IsBusy && Operation.GetRegisteredSession() is { } session)
-        {
-            string token = session.Token;
-            IsBusy = true;
-            try
-            {
-                ClientResult<List<BlockedPlayerSummary>> result = await Task.Run(() => _client.GetBlockedPlayers(token));
-                if (!Operation.Check(result, session)) return;
-                if (!result.IsSuccess || result.Value is null)
-                {
-                    ErrorMessage = Operation.Error(result, "Social.BlockFailed");
-                }
-                else
-                {
-                    BlockedPlayers.Clear();
-                    foreach (BlockedPlayerSummary player in result.Value) BlockedPlayers.Add(player);
-                    ClearError();
-                }
-            }
-            catch (Exception)
-            {
-                if (Operation.IsCurrent(session))
-                {
-                    ErrorMessage = Text.Get("Social.BlockFailed");
-                }
-            }
-            finally { IsBusy = false; }
-        }
+        return Operation.GetRegisteredGeneration() is { } session
+            ? PlayersPage.RefreshAsync(session) : Task.CompletedTask;
     }
 
     private Task BlockAsync() => ChangeAsync(true);
@@ -69,15 +50,17 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
 
     private async Task ChangeAsync(bool block)
     {
-        if (!IsBusy && SelectedPlayerId != Guid.Empty && Operation.GetRegisteredSession() is { } session)
+        Guid playerId = SelectedPlayerId;
+        bool hasTarget = block || BlockedPlayers.Any(row => row.PlayerId == playerId);
+        if (!IsBusy && playerId != Guid.Empty && hasTarget && Operation.GetRegisteredGeneration() is { } session)
         {
-            string token = session.Token;
             IsBusy = true;
             try
             {
-                ClientResult<bool> result = await Task.Run(() => block
-                    ? _client.BlockPlayer(SelectedPlayerId, token)
-                    : _client.UnblockPlayer(SelectedPlayerId, token));
+                ClientResult<bool> result = await Operation.RunAsync(session,
+                    token => block
+                    ? _client.BlockPlayer(playerId, token)
+                    : _client.UnblockPlayer(playerId, token));
                 if (!CanApplyBlockChange(result, session))
                 {
                     return;
@@ -92,7 +75,7 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
             }
             finally
             {
-                IsBusy = false;
+                CompleteOperation(session);
             }
             if (Operation.IsCurrent(session))
             {
@@ -101,7 +84,7 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
         }
     }
 
-    private bool CanApplyBlockChange(ClientResult<bool> result, SessionSnapshot session)
+    private bool CanApplyBlockChange(ClientResult<bool> result, long session)
     {
         bool canApply = Operation.Check(result, session);
         if (canApply && (!result.IsSuccess || !result.Value))
@@ -115,8 +98,9 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
 
     public void Reset()
     {
+        IsBusy = false;
         SelectedPlayerId = Guid.Empty;
-        BlockedPlayers.Clear();
+        PlayersPage.Reset();
         ClearError();
     }
 }

@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.ViewModels;
 using Vertigo.Contracts.Models;
@@ -12,7 +13,7 @@ public sealed class MatchResultsViewModelTests
         PreviewClock clock = new();
         MatchResultsViewModel results = new(new ResultsText(), clock);
         MatchRoundSummary round = CreateRound(1, (5, 10), 15);
-        MatchBoardSnapshot board = new() { RoundNumber = 2, RoundSummaries = { round } };
+        MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
 
@@ -47,7 +48,7 @@ public sealed class MatchResultsViewModelTests
         MatchResultsViewModel results = new(new ResultsText());
         MatchRoundSummary first = CreateRound(1, (5, 10), 15);
         MatchRoundSummary second = CreateRound(2, (4, 0), 19);
-        MatchBoardSnapshot board = new() { RoundNumber = 3, RoundSummaries = { first, second } };
+        MatchObservation board = new() { RoundNumber = 3, RoundSummaries = { first, second } };
         results.ApplyBoard(board);
         Assert.Equal(2, results.SelectedRound?.RoundNumber);
         results.SelectedRound = results.Rounds.Single(row => row.RoundNumber == 1);
@@ -66,10 +67,10 @@ public sealed class MatchResultsViewModelTests
         MatchRoundSummary first = CreateRound(1, (5, 10), 15);
         MatchRoundSummary second = CreateRound(2, (4, 0), 19);
         MatchRoundSummary third = CreateRound(3, (2, 0), 21);
-        results.ApplyBoard(new MatchBoardSnapshot { RoundSummaries = { first, second } });
+        results.ApplyBoard(new MatchObservation { RoundSummaries = { first, second } });
         results.SelectedRound = results.Rounds.Single(row => row.RoundNumber == 1);
 
-        results.ApplyBoard(new MatchBoardSnapshot { RoundSummaries = { first, second, third } });
+        results.ApplyBoard(new MatchObservation { RoundSummaries = { first, second, third } });
 
         Assert.Equal(1, results.SelectedRound?.RoundNumber);
         Assert.Equal(15, Assert.Single(results.SelectedScores).TotalFloors);
@@ -82,7 +83,7 @@ public sealed class MatchResultsViewModelTests
         MatchResultsViewModel results = new(new ResultsText());
         Guid ana = Guid.NewGuid();
         Guid beto = Guid.NewGuid();
-        MatchBoardSnapshot board = new()
+        MatchObservation board = new()
         {
             EndReason = MatchEndReason.Completed,
             WinnerIds = { ana, beto },
@@ -114,7 +115,7 @@ public sealed class MatchResultsViewModelTests
         MatchResultsViewModel results = new(new ResultsText());
         Guid winner = Guid.NewGuid();
 
-        results.ApplyBoard(new MatchBoardSnapshot
+        results.ApplyBoard(new MatchObservation
         {
             EndReason = MatchEndReason.Abandonment,
             WinnerIds = { winner },
@@ -143,7 +144,7 @@ public sealed class MatchResultsViewModelTests
         MatchRoundSummary second = CreateRound(2, (4, 0), 19);
         first.Players[0].PlayerId = local;
         second.Players[0].PlayerId = local;
-        results.ApplyBoard(new MatchBoardSnapshot { RoundSummaries = { first, second } }, local);
+        results.ApplyBoard(new MatchObservation { RoundSummaries = { first, second } }, local);
         results.SelectedRound = results.Rounds.Single(round => round.RoundNumber == 1);
 
         Assert.True(results.ShowLatestTower);
@@ -175,7 +176,7 @@ public sealed class MatchResultsViewModelTests
         Guid beto = Guid.NewGuid();
         MatchRoundSummary round = CreateRound(1, (5, 10), 15);
         round.Players[0].PlayerId = ana;
-        MatchBoardSnapshot board = new()
+        MatchObservation board = new()
         {
             EndReason = MatchEndReason.Completed,
             WinnerIds = { beto },
@@ -218,7 +219,7 @@ public sealed class MatchResultsViewModelTests
     {
         Guid winner = Guid.NewGuid();
         MatchResultsViewModel results = new(new ResultsText());
-        results.ApplyBoard(new MatchBoardSnapshot
+        results.ApplyBoard(new MatchObservation
         {
             EndReason = MatchEndReason.Abandonment,
             WinnerIds = { winner },

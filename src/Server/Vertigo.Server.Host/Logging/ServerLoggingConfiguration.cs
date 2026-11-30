@@ -5,6 +5,7 @@ using Serilog.Core;
 using Serilog.Debugging;
 using Serilog.Events;
 using Serilog.Formatting.Json;
+using Vertigo.Server.Host.Storage;
 using Vertigo.Server.Host.Transport;
 
 namespace Vertigo.Server.Host.Logging;
@@ -15,11 +16,9 @@ internal static class ServerLoggingConfiguration
 
     public static Logger CreateLogger(IConfiguration configuration, IHostEnvironment environment)
     {
-        string directory = GetBaseDirectory(configuration, environment.ContentRootPath);
-        string technicalDirectory = Path.Combine(directory, "Technical");
-        string securityDirectory = Path.Combine(directory, "Security");
+        string? directory = GetBaseDirectory(configuration);
         LogEventLevel technicalLevel = GetLevel(configuration, LoggingSettings.TechnicalMinimumLevelKey,
-            LogEventLevel.Warning);
+            LogEventLevel.Information);
         LogEventLevel frameworkLevel = GetLevel(configuration, LoggingSettings.FrameworkMinimumLevelKey,
             environment.IsDevelopment() ? LogEventLevel.Information : LogEventLevel.Warning);
         bool consoleEnabled = configuration.GetValue(LoggingSettings.ConsoleEnabledKey, environment.IsDevelopment());
@@ -31,17 +30,18 @@ internal static class ServerLoggingConfiguration
         LogEventLevel rootLevel = consoleLevel < frameworkLevel ? consoleLevel : frameworkLevel;
 
         SelfLog.Enable(ReportInternalFailure);
-        LoggerConfiguration loggerConfiguration = new LoggerConfiguration()
-            .MinimumLevel.Is(rootLevel)
-            .MinimumLevel.Override("Microsoft", frameworkLevel)
-            .MinimumLevel.Override("System", frameworkLevel)
-            .Enrich.FromLogContext()
-            .Filter.ByExcluding(IsOwnedDatabaseDiagnostic);
+        LoggerConfiguration loggerConfiguration = new LoggerConfiguration().MinimumLevel.Verbose();
 
-        bool technicalAvailable = TryCreateDirectory(technicalDirectory);
-        if (technicalAvailable)
+        bool technicalAvailable = false;
+        bool securityAvailable = false;
+        if (directory is not null)
         {
-            technicalAvailable = TryConfigureTechnicalFile(loggerConfiguration, technicalDirectory, technicalLevel);
+            string technicalDirectory = Path.Combine(directory, "Technical");
+            string securityDirectory = Path.Combine(directory, "Security");
+            technicalAvailable = TryCreateDirectory(technicalDirectory)
+                && TryConfigureTechnicalFile(loggerConfiguration, technicalDirectory, technicalLevel);
+            securityAvailable = TryCreateDirectory(securityDirectory)
+                && TryConfigureSecurityFile(loggerConfiguration, securityDirectory);
         }
 
         if (!technicalAvailable)
@@ -49,25 +49,46 @@ internal static class ServerLoggingConfiguration
             Console.Error.WriteLine("Technical log destination unavailable; using stderr for technical events.");
         }
 
-        if (consoleEnabled || !technicalAvailable)
+        ConfigureTechnicalConsole(loggerConfiguration, consoleEnabled || !technicalAvailable,
+            technicalAvailable ? consoleLevel : technicalLevel);
+
+        if (!securityAvailable)
         {
-            LogEventLevel minimumLevel = technicalAvailable ? consoleLevel : technicalLevel;
-            loggerConfiguration.WriteTo.Logger(technical => technical
-                .Filter.ByExcluding(IsSecurityEvent)
-                .Filter.ByIncludingOnly(logEvent => logEvent.Level >= minimumLevel)
+            Console.Error.WriteLine("Security log destination unavailable; using stderr for security events.");
+            loggerConfiguration.WriteTo.Logger(security => security
+                .Filter.ByIncludingOnly(IsSecurityEvent)
                 .WriteTo.Console(standardErrorFromLevel: LogEventLevel.Verbose));
         }
 
-        if (TryCreateDirectory(securityDirectory))
-        {
-            TryConfigureSecurityFile(loggerConfiguration, securityDirectory);
-        }
-        else
-        {
-            Console.Error.WriteLine("Security log destination unavailable; security events may be missing.");
-        }
+        return new LoggerConfiguration()
+            .MinimumLevel.Is(rootLevel)
+            .MinimumLevel.Override("Microsoft", frameworkLevel)
+            .MinimumLevel.Override("System", frameworkLevel)
+            .MinimumLevel.Override("CoreWCF", frameworkLevel)
+            .Enrich.FromLogContext()
+            .Filter.ByExcluding(IsOwnedDatabaseDiagnostic)
+            .WriteTo.Sink(new SafeServerLogSink(loggerConfiguration.CreateLogger()))
+            .CreateLogger();
+    }
 
-        return loggerConfiguration.CreateLogger();
+    // Console fallback and the startup-only path share one stderr sink so event 2501 is emitted once.
+    private static void ConfigureTechnicalConsole(
+        LoggerConfiguration configuration, bool includeRoutineEvents, LogEventLevel minimumLevel)
+    {
+        configuration.WriteTo.Logger(technical => technical
+            .Filter.ByExcluding(IsSecurityEvent)
+            .Filter.ByIncludingOnly(logEvent => IsStartupFailure(logEvent)
+                || (includeRoutineEvents && logEvent.Level >= minimumLevel))
+            .WriteTo.Console(standardErrorFromLevel: LogEventLevel.Verbose));
+    }
+
+    private static bool IsStartupFailure(LogEvent logEvent)
+    {
+        return logEvent.Level == LogEventLevel.Fatal
+            && logEvent.Properties.TryGetValue("EventId", out LogEventPropertyValue? value)
+            && value is StructureValue eventId
+            && eventId.Properties.Any(property =>
+                property.Name == "Id" && property.Value is ScalarValue { Value: LoggingSettings.StartupFailedEventId });
     }
 
     private static bool TryConfigureTechnicalFile(
@@ -96,9 +117,10 @@ internal static class ServerLoggingConfiguration
         return success;
     }
 
-    private static void TryConfigureSecurityFile(LoggerConfiguration configuration, string directory)
+    private static bool TryConfigureSecurityFile(LoggerConfiguration configuration, string directory)
     {
         string path = Path.Combine(directory, "security-.jsonl");
+        bool success = true;
 
         try
         {
@@ -113,8 +135,10 @@ internal static class ServerLoggingConfiguration
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            Console.Error.WriteLine("Security log destination unavailable; security events may be missing.");
+            success = false;
         }
+
+        return success;
     }
 
     private static bool TryCreateDirectory(string directory)
@@ -134,23 +158,18 @@ internal static class ServerLoggingConfiguration
         return success;
     }
 
-    private static string GetBaseDirectory(IConfiguration configuration, string contentRootPath)
+    private static string? GetBaseDirectory(IConfiguration configuration)
     {
-        string? configuredDirectory = configuration[LoggingSettings.DirectoryKey];
-        string directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Vertigo", "Server", "Logs");
-
-        if (!string.IsNullOrWhiteSpace(configuredDirectory))
+        const string DefaultDirectory = "Logs";
+        string? directory = null;
+        try
         {
-            if (Path.IsPathRooted(configuredDirectory))
-            {
-                directory = Path.GetFullPath(configuredDirectory);
-            }
-            else
-            {
-                directory = Path.GetFullPath(configuredDirectory, contentRootPath);
-            }
+            directory = ServerDataPaths.Resolve(configuration[LoggingSettings.DirectoryKey], DefaultDirectory);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException
+                                   or InvalidOperationException)
+        {
+            Console.Error.WriteLine("Invalid log directory configuration; using stderr.");
         }
 
         return directory;
@@ -172,8 +191,7 @@ internal static class ServerLoggingConfiguration
 
     private static bool IsOwnedDatabaseDiagnostic(LogEvent logEvent)
     {
-        return logEvent.Level >= LogEventLevel.Error
-            && logEvent.Properties.ContainsKey(ServiceDispatchErrors.FailureOwnerScope)
+        return logEvent.Properties.ContainsKey(ServiceDispatchErrors.FailureOwnerScope)
             && logEvent.Properties.TryGetValue("SourceContext", out LogEventPropertyValue? source)
             && source is ScalarValue { Value: string category }
             && (category.StartsWith("Microsoft.EntityFrameworkCore.Database", StringComparison.Ordinal)

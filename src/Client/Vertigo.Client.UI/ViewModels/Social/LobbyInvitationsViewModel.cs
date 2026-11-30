@@ -18,122 +18,40 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
 {
     private readonly ILobbyInvitationClient _client;
     private readonly LobbyViewModel _lobby;
-    private string _lobbyCode = string.Empty;
     private string _declinedCode = string.Empty;
     private string _acceptedCode = string.Empty;
-    private Guid _targetPlayerId;
 
     public LobbyInvitationsViewModel(ILobbyInvitationClient client, SocialOperation operation,
         LobbyInvitationContext context) : base(operation, context.Text)
     {
         _client = client;
         _lobby = context.Lobby;
+        InvitationsPage = new(new(
+            page => _client.GetPendingLobbyInvitationsPage(
+                DirectoryPageItems.Request(page.Cursor), page.Token),
+            entry => entry.SenderId != Guid.Empty
+                && (string.IsNullOrEmpty(entry.SenderUsername)
+                    || DirectoryPageItems.Player(entry.SenderUsername, entry.SenderId) is not null)
+                ? DirectoryPageItems.Lobby(entry.LobbyCode, entry.CurrentPlayers, entry.MaxPlayers) : null,
+            (cursor, entry, _) => cursor.LobbyCode == entry.LobbyCode), operation, "Social.InvitationFailed");
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
-        GetInvitableCommand = new AsyncRelayCommand(GetInvitableAsync);
-        InviteCommand = new AsyncRelayCommand(InviteAsync);
         DeclineCommand = new AsyncRelayCommand(DeclineAsync);
         AcceptCommand = new AsyncRelayCommand(AcceptAsync);
     }
 
-    public ObservableCollection<LobbyInvitationEntry> PendingInvitations { get; } = new();
-    public ObservableCollection<FriendEntry> InvitableFriends { get; } = new();
-    public string LobbyCode { get => _lobbyCode; set => SetProperty(ref _lobbyCode, value); }
+    public PagedDirectory<LobbyInvitationEntry, LobbyInvitationCursor> InvitationsPage { get; }
+
+    public ObservableCollection<LobbyInvitationEntry> PendingInvitations => InvitationsPage.Items;
     public string DeclinedCode { get => _declinedCode; set => SetProperty(ref _declinedCode, value); }
     public string AcceptedCode { get => _acceptedCode; set => SetProperty(ref _acceptedCode, value); }
-    public Guid TargetPlayerId { get => _targetPlayerId; set => SetProperty(ref _targetPlayerId, value); }
     public IAsyncRelayCommand RefreshCommand { get; }
-    public IAsyncRelayCommand GetInvitableCommand { get; }
-    public IAsyncRelayCommand InviteCommand { get; }
     public IAsyncRelayCommand DeclineCommand { get; }
     public IAsyncRelayCommand AcceptCommand { get; }
 
-    public async Task RefreshAsync()
+    public Task RefreshAsync()
     {
-        if (!IsBusy && Operation.GetRegisteredSession() is { } session)
-        {
-            string token = session.Token;
-            IsBusy = true;
-            try
-            {
-                ClientResult<List<LobbyInvitationEntry>> result = await Task.Run(() => _client.GetPendingLobbyInvitations(token));
-                if (!Operation.Check(result, session)) return;
-                if (!result.IsSuccess || result.Value is null)
-                {
-                    ErrorMessage = Operation.Error(result, "Social.InvitationFailed");
-                }
-                else
-                {
-                    PendingInvitations.Clear();
-                    foreach (LobbyInvitationEntry invitation in result.Value) PendingInvitations.Add(invitation);
-                    ClearError();
-                }
-            }
-            catch (Exception)
-            {
-                if (Operation.IsCurrent(session))
-                {
-                    ErrorMessage = Text.Get("Social.InvitationFailed");
-                }
-            }
-            finally { IsBusy = false; }
-        }
-    }
-
-    private async Task GetInvitableAsync()
-    {
-        if (!IsBusy && !string.IsNullOrWhiteSpace(LobbyCode) && Operation.GetRegisteredSession() is { } session)
-        {
-            string token = session.Token;
-            IsBusy = true;
-            try
-            {
-                ClientResult<List<FriendEntry>> result = await Task.Run(() => _client.GetInvitableFriends(LobbyCode.Trim(), token));
-                if (!Operation.Check(result, session)) return;
-                if (!result.IsSuccess || result.Value is null)
-                {
-                    ErrorMessage = Operation.Error(result, "Social.InvitationFailed");
-                }
-                else
-                {
-                    InvitableFriends.Clear();
-                    foreach (FriendEntry friend in result.Value) InvitableFriends.Add(friend);
-                    ClearError();
-                }
-            }
-            catch (Exception)
-            {
-                if (Operation.IsCurrent(session))
-                {
-                    ErrorMessage = Text.Get("Social.InvitationFailed");
-                }
-            }
-            finally { IsBusy = false; }
-        }
-    }
-
-    private async Task InviteAsync()
-    {
-        if (!IsBusy && TargetPlayerId != Guid.Empty && !string.IsNullOrWhiteSpace(LobbyCode)
-            && Operation.GetRegisteredSession() is { } session)
-        {
-            string token = session.Token;
-            IsBusy = true;
-            try
-            {
-                List<Guid> targets = new() { TargetPlayerId };
-                ClientResult<List<Guid>> result = await Task.Run(() => _client.SendLobbyInvitations(LobbyCode.Trim(), targets, token));
-                if (!Operation.Check(result, session)) return;
-                ErrorMessage = result.IsSuccess ? string.Empty : Operation.Error(result, "Social.InvitationFailed");
-            }
-            catch (Exception)
-            {
-                if (Operation.IsCurrent(session))
-                {
-                    ErrorMessage = Text.Get("Social.InvitationFailed");
-                }
-            }
-            finally { IsBusy = false; }
-        }
+        return Operation.GetRegisteredGeneration() is { } session
+            ? InvitationsPage.RefreshAsync(session) : Task.CompletedTask;
     }
 
     // Joining the lobby is the server-side acceptance of an invitation.
@@ -141,13 +59,13 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
     public async Task<bool> AcceptInvitationAsync(string code)
     {
         bool accepted = false;
-        SessionSnapshot? session = null;
+        long? session = null;
         string normalizedCode = code?.Trim() ?? string.Empty;
 
         if (!IsBusy && !string.IsNullOrWhiteSpace(normalizedCode))
         {
-            session = Operation.GetRegisteredSession();
-            if (session is not null)
+            session = Operation.GetRegisteredGeneration();
+            if (session is long active)
             {
                 bool isPending = PendingInvitations.Any(invitation =>
                     string.Equals(invitation.LobbyCode, normalizedCode, StringComparison.OrdinalIgnoreCase));
@@ -162,10 +80,10 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
                     ClearError();
                     try
                     {
-                        if (Operation.IsCurrent(session))
+                        if (Operation.IsCurrent(active))
                         {
-                            bool joined = await _lobby.JoinAsync(normalizedCode);
-                            if (Operation.IsCurrent(session))
+                            bool joined = await _lobby.JoinAsync(normalizedCode, active);
+                            if (Operation.IsCurrent(active))
                             {
                                 if (joined)
                                 {
@@ -186,7 +104,7 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
                     }
                     finally
                     {
-                        IsBusy = false;
+                        CompleteOperation(active);
                     }
                 }
             }
@@ -202,13 +120,15 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
 
     private async Task DeclineAsync()
     {
-        if (!IsBusy && !string.IsNullOrWhiteSpace(DeclinedCode) && Operation.GetRegisteredSession() is { } session)
+        string code = DeclinedCode;
+        if (!IsBusy && PendingInvitations.Any(entry => entry.LobbyCode == code)
+            && Operation.GetRegisteredGeneration() is { } session)
         {
-            string token = session.Token;
             IsBusy = true;
             try
             {
-                ClientResult<bool> result = await Task.Run(() => _client.DeclineLobbyInvitation(DeclinedCode.Trim(), token));
+                ClientResult<bool> result = await Operation.RunAsync(session,
+                    token => _client.DeclineLobbyInvitation(code, token));
                 bool isCurrent = Operation.Check(result, session);
                 if (isCurrent && (!result.IsSuccess || !result.Value))
                 {
@@ -226,7 +146,10 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
                     ErrorMessage = Text.Get("Social.InvitationFailed");
                 }
             }
-            finally { IsBusy = false; }
+            finally
+            {
+                CompleteOperation(session);
+            }
             if (Operation.IsCurrent(session))
             {
                 await RefreshAsync();
@@ -236,8 +159,10 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
 
     public void Reset()
     {
-        PendingInvitations.Clear(); InvitableFriends.Clear();
-        LobbyCode = string.Empty; DeclinedCode = string.Empty; AcceptedCode = string.Empty;
-        TargetPlayerId = Guid.Empty; ClearError();
+        IsBusy = false;
+        InvitationsPage.Reset();
+        DeclinedCode = string.Empty;
+        AcceptedCode = string.Empty;
+        ClearError();
     }
 }

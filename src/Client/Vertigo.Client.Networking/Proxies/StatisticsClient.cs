@@ -8,34 +8,47 @@ namespace Vertigo.Client.Networking.Proxies;
 
 public sealed class StatisticsClient(IServiceCaller serviceCaller) : IStatisticsClient
 {
+    public ClientResult<DirectoryPage<RankingEntry, FriendsRankingCursor>> GetFriendsRankingPage(
+        DirectoryPageRequest<FriendsRankingCursor> request, string sessionToken)
+    {
+        return serviceCaller.CallForSession<IStatisticsService, (DirectoryPageRequest<FriendsRankingCursor>, string),
+            DirectoryPage<RankingEntry, FriendsRankingCursor>>(ServiceEndpoints.StatisticsServicePath,
+            (channel, args) => channel.GetFriendsRankingPage(args.Item1, args.Item2),
+            ((request, sessionToken), sessionToken));
+    }
+
     public ClientResult<List<RankingEntry>> GetRanking(string sessionToken)
     {
-        return serviceCaller.Call<IStatisticsService, string, List<RankingEntry>>(
-            ServiceEndpoints.StatisticsServicePath, (channel, token) => channel.GetRanking(token), sessionToken);
+        return serviceCaller.CallForSession<IStatisticsService, string, List<RankingEntry>>(
+            ServiceEndpoints.StatisticsServicePath, (channel, token) => channel.GetRanking(token),
+            (sessionToken, sessionToken));
     }
 
     public ClientResult<PlayerMatchRecord> GetMyRecord(string sessionToken)
     {
-        return serviceCaller.Call<IStatisticsService, string, PlayerMatchRecord>(
-            ServiceEndpoints.StatisticsServicePath, (channel, token) => channel.GetMyRecord(token), sessionToken);
+        return serviceCaller.CallForSession<IStatisticsService, string, PlayerMatchRecord>(
+            ServiceEndpoints.StatisticsServicePath, (channel, token) => channel.GetMyRecord(token),
+            (sessionToken, sessionToken));
     }
     public ClientResult<List<RankingEntry>> GetFriendsRanking(string sessionToken)
     {
-        return serviceCaller.Call<IStatisticsService, string, List<RankingEntry>>(
-            ServiceEndpoints.StatisticsServicePath, (channel, token) => channel.GetFriendsRanking(token), sessionToken);
+        return serviceCaller.CallForSession<IStatisticsService, string, List<RankingEntry>>(
+            ServiceEndpoints.StatisticsServicePath, (channel, token) => channel.GetFriendsRanking(token),
+            (sessionToken, sessionToken));
     }
 
     public ClientResult<List<RankingEntry>> GetCountryRanking(string sessionToken)
     {
-        return serviceCaller.Call<IStatisticsService, string, List<RankingEntry>>(
-            ServiceEndpoints.StatisticsServicePath, (channel, token) => channel.GetCountryRanking(token), sessionToken);
+        return serviceCaller.CallForSession<IStatisticsService, string, List<RankingEntry>>(
+            ServiceEndpoints.StatisticsServicePath, (channel, token) => channel.GetCountryRanking(token),
+            (sessionToken, sessionToken));
     }
 
     public ClientResult<PublicPlayerProfile> GetPlayerProfile(Guid playerId, string sessionToken)
     {
-        return serviceCaller.Call<IStatisticsService, (Guid PlayerId, string Token), PublicPlayerProfile>(
+        return serviceCaller.CallForSession<IStatisticsService, (Guid PlayerId, string Token), PublicPlayerProfile>(
             ServiceEndpoints.StatisticsServicePath,
             (channel, args) => channel.GetPlayerProfile(args.PlayerId, args.Token),
-            (playerId, sessionToken));
+            ((playerId, sessionToken), sessionToken));
     }
 }

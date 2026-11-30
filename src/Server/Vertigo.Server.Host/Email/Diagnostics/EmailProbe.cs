@@ -25,7 +25,15 @@ internal static class EmailProbe
         int result = FailureExitCode;
         if (args is [Command, string recipient] && EmailMessage.IsMailboxAddress(recipient))
         {
-            result = RunWithConfiguration(recipient);
+            try
+            {
+                result = RunWithConfiguration(recipient);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or FormatException
+                                       or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Unable to configure the email probe ({ex.GetType().Name}).");
+            }
         }
         else
         {
@@ -37,7 +45,10 @@ internal static class EmailProbe
 
     private static int RunWithConfiguration(string recipient)
     {
-        HostApplicationBuilder builder = new();
+        HostApplicationBuilder builder = new(new HostApplicationBuilderSettings
+        {
+            ContentRootPath = AppContext.BaseDirectory
+        });
         builder.Logging.ClearProviders();
         using Serilog.Core.Logger logger = ServerLoggingConfiguration.CreateLogger(
             builder.Configuration, builder.Environment);

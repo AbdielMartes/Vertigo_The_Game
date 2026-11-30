@@ -253,7 +253,6 @@ ClientBin/
 *.dbmdl
 *.dbproj.schemaview
 *.jfm
-*.pfx
 *.publishsettings
 orleans.codegen.cs
 
@@ -493,8 +492,23 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Private TLS material
-*.pfx
-*.p12
-*.key
+# Private configuration and cryptographic material
+.[Ee][Nn][Vv].*
+!.env*.example
+appsettings.Local.json
+appsettings.*.local.json
+appsettings.Private.json
+appsettings.*.private.json
+*.secrets.json
+*.[Pp][Ff][Xx]
+*.[Pp]12
+*.[Kk][Ee][Yy]
+*.private.pem
 /certificates-private/
+/certificates-generated/
+
+# Local distribution artifacts and SQL backups
+/output/
+/backups/
+*.sql.bak
+*.trn

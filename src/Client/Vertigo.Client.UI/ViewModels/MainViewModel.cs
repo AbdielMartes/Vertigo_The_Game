@@ -32,7 +32,10 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _home = context.Home;
         _previousPage = _navigation.CurrentPage;
         _navigation.PageChanged += OnPageChanged;
-        if (_playerSession.IsAuthenticated) _navigation.NavigateTo(NavigationPage.Home);
+        if (_playerSession.IsAuthenticated)
+        {
+            _navigation.NavigateTo(NavigationPage.Home);
+        }
         else Access.OnNavigatedTo();
     }
 
@@ -129,7 +132,10 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
         _disposed = true;
         _navigation.PageChanged -= OnPageChanged;
     }

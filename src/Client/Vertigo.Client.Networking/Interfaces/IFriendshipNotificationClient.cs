@@ -16,5 +16,7 @@ public interface IFriendshipNotificationClient : IDisposable
 
     void Disconnect();
 
+    void Disconnect(long generation) => Disconnect();
+
     void Unsubscribe();
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -24,6 +25,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
     private int _generation;
     private bool _active;
     private int _scopeIndex;
+    private RankingScope _displayedScope;
     private RankingRow? _selectedRow;
     private IReadOnlyList<RankingRow> _rows = Array.Empty<RankingRow>();
     private string _status = string.Empty;
@@ -34,17 +36,37 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
         _statistics = statistics;
         _session = session;
         _ui = ui;
+        SocialOperation operation = new(session, ui.Services.SessionGuard, ui.Services.Errors);
+        FriendsPage = new(new(
+            page => _statistics.GetFriendsRankingPage(DirectoryPageItems.Request(page.Cursor), page.Token),
+            entry => entry.MatchesWon >= 0 && entry.FloorsBuilt >= 0
+                ? DirectoryPageItems.Player(entry.Username, entry.PlayerId) : null,
+            (cursor, entry, _) => cursor.PlayerId == entry.PlayerId && cursor.Username == entry.Username
+                && cursor.FloorsBuilt == entry.FloorsBuilt && cursor.MatchesWon == entry.MatchesWon),
+            operation, "Error.Unknown");
+        FriendsPage.PageApplied += (_, _) => RenderFriends();
+        FriendsPage.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(FriendsPage.Error) && !string.IsNullOrEmpty(FriendsPage.Error))
+            {
+                Status = FriendsPage.Error;
+            }
+        };
         BackCommand = new RelayCommand(() => ui.Navigation.NavigateTo(NavigationPage.Home));
         RefreshCommand = new AsyncRelayCommand(LoadAsync);
         ViewProfileCommand = new RelayCommand(() => profileNavigation.Open(SelectedRow?.PlayerId));
     }
+
+    public PagedDirectory<RankingEntry, FriendsRankingCursor> FriendsPage { get; }
+
+    public string LoadMoreText => _ui.Services.Text.Get("Directory.LoadMore");
 
     public IRelayCommand BackCommand { get; }
     public IAsyncRelayCommand RefreshCommand { get; }
     public IRelayCommand ViewProfileCommand { get; }
     public string ViewProfileText => _ui.Services.Text.Get("Profile.View");
     public string ScopeText => _ui.Services.Text.Get("Ranking.Scope");
-    public bool HasScopes => _session.GetActiveSession() is { IsGuest: false };
+    public bool HasScopes => _session.RegisteredGeneration is not null;
     public IReadOnlyList<string> ScopeLabels =>
         [_ui.Services.Text.Get("Ranking.Global"), _ui.Services.Text.Get("Ranking.Friends"),
             _ui.Services.Text.Get("Ranking.Country")];
@@ -99,6 +121,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(BackText));
         OnPropertyChanged(nameof(RefreshText));
+        OnPropertyChanged(nameof(LoadMoreText));
         OnPropertyChanged(nameof(PlayerText));
         OnPropertyChanged(nameof(WinsText));
         OnPropertyChanged(nameof(FloorsText));
@@ -114,6 +137,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
     {
         _active = false;
         _generation++;
+        FriendsPage.Reset();
         SelectedRow = null;
         Rows = Array.Empty<RankingRow>();
         Status = string.Empty;
@@ -121,15 +145,31 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
 
     private async Task LoadAsync()
     {
-        SessionSnapshot? session = _session.GetActiveSession();
-        if (session is not null)
+        if (_session.Generation is long session)
         {
             int generation = ++_generation;
+            RankingScope scope = _session.IsGuest ? RankingScope.Global : (RankingScope)ScopeIndex;
+            if (_displayedScope != scope)
+            {
+                _displayedScope = scope;
+                Rows = Array.Empty<RankingRow>();
+                SelectedRow = null;
+            }
+
+            bool isFriends = scope == RankingScope.Friends;
+            if (isFriends)
+            {
+                Status = _ui.Services.Text.Get("Ranking.Loading");
+                await FriendsPage.RefreshAsync(session);
+                return;
+            }
+
+            FriendsPage.Reset();
             Status = _ui.Services.Text.Get("Ranking.Loading");
             SelectedRow = null;
             Rows = Array.Empty<RankingRow>();
-            RankingScope scope = session.IsGuest ? RankingScope.Global : (RankingScope)ScopeIndex;
-            ClientResult<List<RankingEntry>> result = await Task.Run(() => ReadScope(scope, session.Token));
+            ClientResult<List<RankingEntry>> result = await _session.RunAsync(session,
+            token => ReadScope(scope, token));
             if (generation == _generation && _ui.Services.SessionGuard.IsCurrent(session))
             {
                 if (_ui.Services.Errors.IsUnauthorized(result))
@@ -138,15 +178,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
                 }
                 else if (result.IsSuccess && result.Value is { } entries)
                 {
-                    List<RankingRow> rows = new(entries.Count);
-                    foreach (var entry in entries)
-                    {
-                        rows.Add(new RankingRow(rows.Count + 1, entry.PlayerId, entry.Username, entry.MatchesWon,
-                            entry.FloorsBuilt, AvatarCatalog.Resolve(entry.AvatarId)));
-                    }
-
-                    Rows = rows;
-                    Status = rows.Count == 0 ? _ui.Services.Text.Get("Ranking.Empty") : string.Empty;
+                    RenderRows(entries);
                 }
                 else
                 {
@@ -155,11 +187,30 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
             }
         }
     }
+    private void RenderFriends()
+    {
+        RenderRows(FriendsPage.Items);
+    }
+
+    private void RenderRows(IEnumerable<RankingEntry> entries)
+    {
+        Guid? selectedId = SelectedRow?.PlayerId;
+        List<RankingRow> rows = new();
+        foreach (RankingEntry entry in entries)
+        {
+            rows.Add(new RankingRow(rows.Count + 1, entry.PlayerId, entry.Username, entry.MatchesWon,
+                entry.FloorsBuilt, AvatarCatalog.Resolve(entry.AvatarId)));
+        }
+
+        Rows = rows;
+        SelectedRow = rows.FirstOrDefault(row => row.PlayerId == selectedId);
+        Status = rows.Count == 0 ? _ui.Services.Text.Get("Ranking.Empty") : string.Empty;
+    }
+
     private ClientResult<List<RankingEntry>> ReadScope(RankingScope scope, string token)
     {
         return scope switch
         {
-            RankingScope.Friends => _statistics.GetFriendsRanking(token),
             RankingScope.Country => _statistics.GetCountryRanking(token),
             _ => _statistics.GetRanking(token)
         };

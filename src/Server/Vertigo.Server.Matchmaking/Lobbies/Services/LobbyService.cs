@@ -1,3 +1,4 @@
+using Vertigo.Server.PlayerManagement.Pagination;
 using Vertigo.Contracts.Internal;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -5,7 +6,6 @@ using System.Security.Cryptography;
 using CoreWCF;
 using Vertigo.Contracts.Callbacks;
 using Vertigo.Contracts.Models;
-using Vertigo.Contracts.Synchronization;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Server.Matchmaking.Lobbies;
@@ -20,8 +20,13 @@ namespace Vertigo.Server.Matchmaking.Lobbies.Services;
 [ServiceBehavior(InstanceContextMode = InstanceContextMode.Single, ConcurrencyMode = ConcurrencyMode.Multiple)]
 public sealed class LobbyService : ILobbyService, ILobbyDirectory
 {
-    private const string LobbyCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    private const int LobbyCodeLength = 6;
+    private static readonly IComparer<LobbyState> PublicLobbyOrder =
+        Comparer<LobbyState>.Create(ComparePublicLobbies);
+    private static readonly IComparer<LobbyState> PendingInvitationOrder =
+        Comparer<LobbyState>.Create((left, right) => string.CompareOrdinal(left.LobbyCode, right.LobbyCode));
+
+    private static readonly EventId CallbackInterruptedEvent = new(2201, "LobbyCallbackInterrupted");
+    private static readonly EventId TurnStorageFailedEvent = new(2202, "TurnStorageFailed");
     private static readonly EventId InvalidSessionHeaderEvent = new(2104, "InvalidLobbySessionHeader");
 
     private readonly Dictionary<string, LobbyState> _lobbies = new(StringComparer.OrdinalIgnoreCase);
@@ -51,20 +56,20 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
     private void RestoreLobbies(IMatchRecovery recovery)
     {
-        foreach ((MatchSessionSnapshot session, RecoverableLobby data, IReadOnlyList<Guid> players)
+        foreach ((MatchCreation creation, RecoverableLobby data, IReadOnlyList<Guid> players)
             in recovery.GetRecoveredMatches())
         {
             LobbySettings settings = new()
             {
-                LobbyCode = session.LobbyCode,
-                HostPlayerId = players.Contains(session.InitialHostPlayerId)
-                    ? session.InitialHostPlayerId : players[0],
+                LobbyCode = creation.LobbyCode,
+                HostPlayerId = players.Contains(creation.InitialHostPlayerId)
+                    ? creation.InitialHostPlayerId : players[0],
                 IsPublic = data.IsPublic,
                 MaxPlayers = data.MaxPlayers,
                 CreatedAtUtc = data.CreatedAtUtc
             };
-            LobbyState lobby = new(settings, session.LobbyInstanceId);
-            lobby.RestoreMatch(session.MatchId, data, players);
+            LobbyState lobby = new(settings, creation.LobbyInstanceId);
+            lobby.RestoreMatch(creation.MatchId, data, players);
             _lobbies.Add(lobby.LobbyCode, lobby);
         }
     }
@@ -105,6 +110,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
     public LobbyAdmission ReconnectMatch(MatchPresenceRequest request)
     {
         RequireRequest(request);
+        RequireMatchId(request.MatchId);
         return JoinLobby((request.LobbyCode, request.SessionToken), request.MatchId);
     }
 
@@ -240,6 +246,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
     public bool LeaveMatch(MatchLeaveRequest request)
     {
         RequireRequest(request);
+        RequireMatchId(request.MatchId);
         SessionIdentity identity = ResolveIdentity(request.SessionToken);
         string lobbyCode = RequireLobbyCode(request.LobbyCode);
         List<ILobbyCallback> callbacks = new();
@@ -282,20 +289,24 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         return left;
     }
 
-    private MatchBoardChanged? CreateDepartureNotice(LobbyState lobby)
+    private MatchBoardChanged? CreateDepartureNotice(LobbyState lobby, Guid? expectedPlayer = null)
     {
-        MatchBoardSnapshot? board = _gameOperations.GetBoard(lobby);
-        MatchBoardMove? lastMove = board?.RecentMoves.LastOrDefault();
-        return board is not null && lastMove is not null
-            ? new MatchBoardChanged
+        var activity = _gameOperations.ReadLatestActivity(lobby.MatchId);
+        MatchBoardChanged? notice = null;
+        if (activity is { PlayerId: Guid playerId, Kind: MatchBoardActionKind kind }
+            && (expectedPlayer is null || expectedPlayer == playerId))
+        {
+            notice = new MatchBoardChanged
             {
                 LobbyCode = lobby.LobbyCode,
-                MatchId = board.MatchId,
-                Revision = board.Revision,
-                PlayerUsername = lastMove.PlayerUsername,
-                ActionKind = lastMove.ActionKind
-            }
-            : null;
+                MatchId = lobby.MatchId,
+                Revision = activity.Value.Revision,
+                PlayerUsername = lobby.MatchPlayers.GetValueOrDefault(playerId)?.Username ?? string.Empty,
+                ActionKind = kind
+            };
+        }
+
+        return notice;
     }
 
     public LobbyPreparation GetPreparation(string lobbyCode, string sessionToken)
@@ -326,22 +337,19 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             LobbyState lobby = RequireLobbyMember(lobbyCode, identity.PlayerId);
             if (lobby.Status != LobbyStatus.InGame || lobby.MatchId == Guid.Empty)
             {
-                throw CreateFault(ServiceErrorCodes.LobbyAlreadyInGame, ServiceMessageKeys.LobbyAlreadyInGame);
+                throw CreateFault(ServiceErrorCodes.MatchNotActive, ServiceMessageKeys.MatchNotActive);
             }
 
             MatchPrivateHand? hand = _gameOperations.GetPrivateHand(lobby.MatchId, identity.PlayerId);
-            if (hand is null)
+            if (hand is null
+                && _gameOperations.ReadExpelledRevision(lobby.MatchId, identity.PlayerId) is long revision)
             {
-                MatchBoardSnapshot? board = _gameOperations.GetBoard(lobby);
-                if (board is not null && board.ExpelledPlayerIds.Contains(identity.PlayerId))
+                hand = new MatchPrivateHand
                 {
-                    hand = new MatchPrivateHand
-                    {
-                        MatchId = lobby.MatchId,
-                        PlayerId = identity.PlayerId,
-                        Revision = board.Revision
-                    };
-                }
+                    MatchId = lobby.MatchId,
+                    PlayerId = identity.PlayerId,
+                    Revision = revision
+                };
             }
 
             return hand ?? throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
@@ -351,47 +359,18 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
     public MatchSyncUpdate GetMatchUpdate(MatchSyncRequest request)
     {
         RequireRequest(request);
+        RequireMatchId(request.MatchId);
         SessionIdentity identity = ResolveIdentity(request.SessionToken);
-        MatchSyncState state;
         lock (_lobbyLock)
         {
             LobbyState lobby = RequireLobbyMember(request.LobbyCode, identity.PlayerId);
             EnsureReconnectMatchesLobby(lobby, identity.PlayerId, request.MatchId);
-            MatchBoardSnapshot board = _gameOperations.GetBoard(lobby)
-                ?? throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
-            MatchPrivateHand? hand = _gameOperations.GetPrivateHand(lobby.MatchId, identity.PlayerId);
-            if (hand is null && !board.ExpelledPlayerIds.Contains(identity.PlayerId))
-            {
-                throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
-            }
-
-            state = new MatchSyncState(board, hand);
-        }
-
-        return MatchSynchronization.Compare(state, identity.PlayerId, request.Known);
-    }
-
-    public MatchBoardSnapshot GetMatchBoard(string lobbyCode, string sessionToken)
-    {
-        SessionIdentity identity = ResolveIdentity(sessionToken);
-        MatchBoardSnapshot board;
-
-        lock (_lobbyLock)
-        {
-            LobbyState lobby = RequireLobbyMember(lobbyCode, identity.PlayerId);
-            if (lobby.Status != LobbyStatus.InGame || lobby.MatchId == Guid.Empty)
-            {
-                throw CreateFault(ServiceErrorCodes.LobbyAlreadyStarted, ServiceMessageKeys.LobbyAlreadyStarted);
-            }
-
-            board = _gameOperations.GetBoard(lobby)
+            return _gameOperations.ReadUpdate(lobby, identity.PlayerId, request.Known)
                 ?? throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
         }
-
-        return board;
     }
 
-    public MatchBoardSnapshot PlaceMatchCard(MatchPlaceRequest request)
+    public MatchActionReceipt PlaceMatchCard(MatchPlaceRequest request)
     {
         RequireRequest(request);
         MatchPlacement move = new(request.CardNumber, request.PilePosition, request.ExpectedRevision);
@@ -411,7 +390,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
-    public MatchBoardSnapshot DismantleMatchTower(MatchDismantleRequest request)
+    public MatchActionReceipt DismantleMatchTower(MatchDismantleRequest request)
     {
         RequireRequest(request);
         MatchDismantle move = new(request.PilePosition, request.ExpectedRevision);
@@ -431,10 +410,10 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
-    public MatchBoardSnapshot UseMatchMasterPlan(MatchMasterPlanRequest request)
+    public MatchActionReceipt UseMatchMasterPlan(MatchMasterPlanRequest request)
     {
         RequireRequest(request);
-        int[] modules = request.CardNumbers?.ToArray() ?? Array.Empty<int>();
+        IReadOnlyList<int> modules = request.CardNumbers is { } numbers ? numbers : Array.Empty<int>();
         MatchMasterPlan move = new(modules, request.PilePosition, request.ExpectedRevision);
 
         return ApplyMatchBoardAction((request.LobbyCode, request.SessionToken, nameof(UseMatchMasterPlan)),
@@ -452,14 +431,16 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
-    public MatchBoardSnapshot VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request)
+    public MatchActionReceipt VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request)
     {
         RequireRequest(request);
+        EnsureValidVote(request);
         Guid matchToVote = request.MatchId;
         MatchExpulsionVote vote = new(
             request.TargetPlayerId, request.ExpectedVotingRevision, request.Decision, request.BallotId);
 
-        return ApplyMatchBoardAction((request.LobbyCode, request.SessionToken, nameof(VoteToExpelMatchPlayer)), (0, 0), ApplyVote);
+        return ApplyMatchBoardAction((request.LobbyCode, request.SessionToken, nameof(VoteToExpelMatchPlayer)),
+            (0, 0), ApplyVote);
 
         MatchBoardActionKind? ApplyVote(Guid matchId, Guid voterId)
         {
@@ -476,10 +457,12 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
-    public MatchBoardSnapshot ConfirmMatchPresence(MatchPresenceRequest request)
+    public MatchActionReceipt ConfirmMatchPresence(MatchPresenceRequest request)
     {
         RequireRequest(request);
-        return ApplyMatchBoardAction((request.LobbyCode, request.SessionToken, nameof(ConfirmMatchPresence)), (0, 0), Confirm);
+        RequireMatchId(request.MatchId);
+        return ApplyMatchBoardAction((request.LobbyCode, request.SessionToken, nameof(ConfirmMatchPresence)),
+            (0, 0), Confirm);
 
         MatchBoardActionKind? Confirm(Guid matchId, Guid playerId)
         {
@@ -493,15 +476,17 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
-    private MatchBoardSnapshot ApplyMatchBoardAction(
+    private MatchActionReceipt ApplyMatchBoardAction(
         (string LobbyCode, string SessionToken, string Operation) access,
         (int PilePosition, int CardNumber) action,
         Func<Guid, Guid, MatchBoardActionKind?> apply)
     {
         SessionIdentity identity = ResolveIdentity(access.SessionToken, access.Operation);
-        MatchBoardSnapshot board;
+        MatchActionReceipt receipt;
+        string playerUsername;
         MatchBoardActionKind? kind;
         List<ILobbyCallback> callbacks;
+        string lobbyCode;
         lock (_lobbyLock)
         {
             LobbyState lobby = RequireLobbyMember(access.LobbyCode, identity.PlayerId);
@@ -510,9 +495,18 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
                 throw CreateFault(ServiceErrorCodes.LobbyNotReady, ServiceMessageKeys.LobbyNotReady);
             }
 
+            lobbyCode = lobby.LobbyCode;
             kind = apply(lobby.MatchId, identity.PlayerId);
-            board = _gameOperations.GetBoard(lobby)
+            var activity = _gameOperations.ReadLatestActivity(lobby.MatchId)
                 ?? throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
+            receipt = new MatchActionReceipt { MatchId = lobby.MatchId, Revision = activity.Revision };
+            playerUsername = kind switch
+            {
+                MatchBoardActionKind.ExpelledByVote when activity.PlayerId is Guid expelled =>
+                    lobby.MatchPlayers.GetValueOrDefault(expelled)?.Username ?? string.Empty,
+                MatchBoardActionKind.ExpulsionVoteRecorded => string.Empty,
+                _ => identity.Username
+            };
             callbacks = lobby.GetCallbacksExcept(Guid.Empty);
         }
 
@@ -520,15 +514,10 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         {
             MatchBoardChanged changed = new()
             {
-                LobbyCode = access.LobbyCode,
-                MatchId = board.MatchId,
-                Revision = board.Revision,
-                PlayerUsername = kind switch
-                {
-                    MatchBoardActionKind.ExpelledByVote => board.RecentMoves.Last().PlayerUsername,
-                    MatchBoardActionKind.ExpulsionVoteRecorded => string.Empty,
-                    _ => identity.Username
-                },
+                LobbyCode = lobbyCode,
+                MatchId = receipt.MatchId,
+                Revision = receipt.Revision,
+                PlayerUsername = playerUsername,
                 ActionKind = kind.Value,
                 CardNumber = action.CardNumber,
                 PilePosition = action.PilePosition
@@ -536,7 +525,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             Notify(callbacks, CreateBoardNotification(changed));
         }
 
-        return board;
+        return receipt;
     }
 
     public void ProcessExpiredMatchTurns()
@@ -551,18 +540,8 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
                 if (lobby.Status == LobbyStatus.InGame
                     && TryExpireMatchTurn(lobby.MatchId) is Guid affectedPlayerId)
                 {
-                    MatchBoardSnapshot? board = _gameOperations.GetBoard(lobby);
-                    MatchBoardMove? move = board?.RecentMoves.LastOrDefault();
-                    if (board is not null && move is not null && move.PlayerId == affectedPlayerId)
+                    if (CreateDepartureNotice(lobby, affectedPlayerId) is { } notice)
                     {
-                        MatchBoardChanged notice = new()
-                        {
-                            LobbyCode = lobby.LobbyCode,
-                            MatchId = board.MatchId,
-                            Revision = board.Revision,
-                            PlayerUsername = move.PlayerUsername,
-                            ActionKind = move.ActionKind
-                        };
                         notifications.Add((lobby.GetCallbacksExcept(Guid.Empty), notice));
                     }
                 }
@@ -589,8 +568,9 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             {
                 using IServiceScope scope = _scopeFactory.CreateScope();
                 ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
-                logger.LogError("Could not persist the turn expiration for match {MatchId}. The clock will retry.",
-                    matchId);
+                logger.LogWarning(TurnStorageFailedEvent,
+                    "Could not persist turn expiration for match {MatchId}. Cause: {ErrorType}. The clock will retry.",
+                    matchId, ex.GetType().Name);
             }
         }
 
@@ -669,18 +649,61 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
     public List<LobbySummary> GetPublicLobbies()
     {
-        List<LobbySummary> publicLobbies;
+        List<LobbySummary> items = ReadPublicLobbies(DirectoryPages.LegacyMaximumSize + 1, null)
+            .Select(row => row.Summary).ToList();
+        return DirectoryPages.RequireLegacyResult(items);
+    }
 
+    public DirectoryPage<LobbySummary, PublicLobbiesCursor> GetPublicLobbiesPage(
+        DirectoryPageRequest<PublicLobbiesCursor> request, string sessionToken)
+    {
+        ResolveIdentity(sessionToken);
+        DirectoryPages.RequireRequest(request, IsValidPublicLobbiesCursor);
+        var rows = ReadPublicLobbies(request.Size + 1, request.Cursor);
+        PublicLobbiesCursor? next = rows.Count > request.Size ? rows[request.Size - 1].Cursor : null;
+        return new DirectoryPage<LobbySummary, PublicLobbiesCursor>
+        {
+            Items = rows.Take(request.Size).Select(row => row.Summary).ToList(),
+            NextCursor = next
+        };
+    }
+
+    private List<(LobbySummary Summary, PublicLobbiesCursor Cursor)> ReadPublicLobbies(
+        int take, PublicLobbiesCursor? cursor)
+    {
+        List<(LobbySummary, PublicLobbiesCursor)> rows;
         lock (_lobbyLock)
         {
-            publicLobbies = _lobbies.Values
-                .Where(lobby => lobby.IsPublic && lobby.Status == LobbyStatus.Waiting && !lobby.IsFull)
-                .OrderBy(lobby => lobby.CreatedAtUtc)
-                .Select(lobby => lobby.ToSummary())
-                .ToList();
+            IEnumerable<LobbyState> available = _lobbies.Values.Where(lobby =>
+                lobby.IsPublic && lobby.Status == LobbyStatus.Waiting && !lobby.IsFull
+                && IsAfterPublicCursor(lobby, cursor));
+            rows = DirectoryPages.TakeOrdered(available, take, PublicLobbyOrder)
+                .Select(lobby => (lobby.ToSummary(), new PublicLobbiesCursor
+                {
+                    CreatedAtUtc = lobby.CreatedAtUtc, LobbyCode = lobby.LobbyCode
+                })).ToList();
         }
 
-        return publicLobbies;
+        return rows;
+    }
+
+    private static int ComparePublicLobbies(LobbyState left, LobbyState right)
+    {
+        int date = left.CreatedAtUtc.CompareTo(right.CreatedAtUtc);
+        return date == 0 ? string.CompareOrdinal(left.LobbyCode, right.LobbyCode) : date;
+    }
+
+    private static bool IsAfterPublicCursor(LobbyState lobby, PublicLobbiesCursor? cursor)
+    {
+        return cursor is null || lobby.CreatedAtUtc > cursor.CreatedAtUtc
+            || (lobby.CreatedAtUtc == cursor.CreatedAtUtc
+                && string.CompareOrdinal(lobby.LobbyCode, cursor.LobbyCode) > 0);
+    }
+
+    private static bool IsValidPublicLobbiesCursor(PublicLobbiesCursor cursor)
+    {
+        return cursor.CreatedAtUtc > DateTimeOffset.MinValue && cursor.CreatedAtUtc.Offset == TimeSpan.Zero
+            && LobbyCodeRules.TryNormalize(cursor.LobbyCode, out string code) && code == cursor.LobbyCode;
     }
 
     public LobbyOverview? FindLobby(string lobbyCode)
@@ -699,16 +722,17 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         return overview;
     }
 
-    public bool IsInAnyLobby(Guid playerId)
+    public bool IsAvailableForInvitation(string lobbyCode, Guid playerId)
     {
-        bool isInLobby;
-
+        bool available;
         lock (_lobbyLock)
         {
-            isInLobby = _lobbies.Values.Any(lobby => lobby.Contains(playerId));
+            available = _lobbies.TryGetValue(lobbyCode, out LobbyState? lobby)
+                && !lobby.IsInvited(playerId)
+                && !_lobbies.Values.Any(candidate => candidate.Contains(playerId));
         }
 
-        return isInLobby;
+        return available;
     }
 
     public bool RegisterInvitation(string lobbyCode, Guid targetPlayerId, Guid senderPlayerId)
@@ -720,7 +744,8 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         {
             if (_lobbies.TryGetValue(normalizedCode, out LobbyState? lobby)
                 && lobby.Status == LobbyStatus.Waiting
-                && !lobby.Contains(targetPlayerId))
+                && lobby.Contains(senderPlayerId)
+                && !_lobbies.Values.Any(candidate => candidate.Contains(targetPlayerId)))
             {
                 isRegistered = lobby.Invite(targetPlayerId, senderPlayerId);
             }
@@ -745,19 +770,18 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         return isCancelled;
     }
 
-    public List<LobbyOverview> FindLobbiesInviting(Guid playerId)
+    public List<LobbyInvitationEntry> FindPendingInvitations(Guid playerId, int take, string? afterCode)
     {
-        List<LobbyOverview> overviews;
-
+        List<LobbyInvitationEntry> entries;
         lock (_lobbyLock)
         {
-            overviews = _lobbies.Values
-                .Where(lobby => lobby.Status == LobbyStatus.Waiting && lobby.IsInvited(playerId))
-                .Select(lobby => lobby.ToOverview())
-                .ToList();
+            IEnumerable<LobbyState> invited = _lobbies.Values.Where(lobby => lobby.Status == LobbyStatus.Waiting
+                && lobby.IsInvited(playerId) && string.CompareOrdinal(lobby.LobbyCode, afterCode) > 0);
+            entries = DirectoryPages.TakeOrdered(invited, take, PendingInvitationOrder)
+                .Select(lobby => lobby.GetInvitation(playerId)).ToList();
         }
 
-        return overviews;
+        return entries;
     }
 
     public bool PublishChatMessage(LobbyChatMessage message)
@@ -816,17 +840,32 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         if (lobby.Status == LobbyStatus.InGame && lobby.MatchId == message.MatchId
             && !lobby.IsDisconnected(message.SenderId))
         {
-            MatchBoardSnapshot? board = _gameOperations.GetBoard(lobby);
-            if (board is { EndReason: MatchEndReason.None, TurnDeadlineUtc: not null }
-                && board.Players.Exists(player => player.PlayerId == message.SenderId))
+            IReadOnlyList<Guid> activePlayers = _gameOperations.ReadChatParticipants(lobby.MatchId);
+            if (activePlayers.Contains(message.SenderId))
             {
                 canSend = true;
-                HashSet<Guid> activePlayers = board.Players.Select(player => player.PlayerId).ToHashSet();
                 callbacks = lobby.GetConnectedCallbacks(activePlayers.Contains);
             }
         }
 
         return canSend;
+    }
+
+    private static void RequireMatchId(Guid matchId)
+    {
+        if (matchId == Guid.Empty)
+        {
+            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
+        }
+    }
+
+    private static void EnsureValidVote(MatchExpulsionVoteRequest request)
+    {
+        if (request.MatchId == Guid.Empty || request.TargetPlayerId == Guid.Empty || request.ExpectedVotingRevision < 0
+            || request.BallotId < 0 || !Enum.IsDefined(request.Decision))
+        {
+            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
+        }
     }
 
     private static void RequireRequest([NotNull] object? request)
@@ -839,12 +878,12 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
     private static string RequireLobbyCode(string? lobbyCode)
     {
-        if (string.IsNullOrWhiteSpace(lobbyCode))
+        if (!LobbyCodeRules.TryNormalize(lobbyCode, out string normalized))
         {
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }
 
-        return lobbyCode.Trim();
+        return normalized;
     }
 
     private string? ReadCreationToken(string? bodyToken)
@@ -1010,7 +1049,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
         do
         {
-            lobbyCode = RandomNumberGenerator.GetString(LobbyCodeAlphabet, LobbyCodeLength);
+            lobbyCode = RandomNumberGenerator.GetString(LobbyCodeRules.Alphabet, LobbyCodeRules.Length);
         }
         while (_lobbies.ContainsKey(lobbyCode));
 
@@ -1056,7 +1095,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         };
     }
 
-    private static void Notify(IReadOnlyList<ILobbyCallback> callbacks, LobbyNotification notification)
+    private void Notify(IReadOnlyList<ILobbyCallback> callbacks, LobbyNotification notification)
     {
         foreach (ILobbyCallback callback in callbacks)
         {
@@ -1064,17 +1103,12 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             {
                 callback.Notify(notification);
             }
-            catch (CommunicationException ex)
+            catch (Exception ex) when (ex is CommunicationException or TimeoutException or ObjectDisposedException)
             {
-                System.Diagnostics.Trace.TraceWarning("Lobby callback failed: " + ex.GetType().Name);
-            }
-            catch (TimeoutException ex)
-            {
-                System.Diagnostics.Trace.TraceWarning("Lobby callback failed: " + ex.GetType().Name);
-            }
-            catch (ObjectDisposedException ex)
-            {
-                System.Diagnostics.Trace.TraceWarning("Lobby callback failed: " + ex.GetType().Name);
+                using IServiceScope scope = _scopeFactory.CreateScope();
+                ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
+                logger.LogWarning(CallbackInterruptedEvent, "Lobby callback interrupted. Cause: {ErrorType}.",
+                    ex.GetBaseException().GetType().Name);
             }
         }
     }

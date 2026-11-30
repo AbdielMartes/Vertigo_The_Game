@@ -59,13 +59,30 @@ public sealed class MatchStatisticsRepository(VertigoDatabaseContext database)
             .Where(player => player.Stats != null && player.Stats.MatchesPlayed > 0), limit);
     }
 
-    public List<RankingPlayer> GetFriendsRanking(Guid playerId)
+    public List<RankingPlayer> GetFriendsRanking(Guid playerId, RankingPageQuery page)
     {
-        return ReadRanking(VisiblePlayers(playerId).Where(player =>
+        IQueryable<Player> players = VisiblePlayers(playerId).Where(player =>
             player.PlayerId == playerId || database.Friendships.Any(friendship =>
                 friendship.Status == FriendshipStatus.Accepted
                 && ((friendship.PlayerRequesterId == playerId && friendship.PlayerAddresseeId == player.PlayerId)
-                    || (friendship.PlayerAddresseeId == playerId && friendship.PlayerRequesterId == player.PlayerId)))));
+                    || (friendship.PlayerAddresseeId == playerId && friendship.PlayerRequesterId == player.PlayerId))));
+        if (page.AfterUsername is { } username)
+        {
+            players = ApplyCursor(players, page, username);
+        }
+
+        return ReadRanking(players, page.TakeCount);
+    }
+
+    private static IQueryable<Player> ApplyCursor(IQueryable<Player> players, RankingPageQuery page, string username)
+    {
+        return from player in players
+               let wins = player.Stats == null ? 0 : player.Stats.MatchesWon
+               let floors = player.Stats == null ? 0 : player.Stats.TotalFloorsBuilt
+               where wins < page.AfterWins || (wins == page.AfterWins && (floors < page.AfterFloors
+                   || (floors == page.AfterFloors && (player.Username.CompareTo(username) > 0
+                       || (player.Username == username && player.PlayerId.CompareTo(page.AfterPlayerId) > 0)))))
+               select player;
     }
 
     public List<RankingPlayer> GetCountryRanking(Guid playerId, int limit)

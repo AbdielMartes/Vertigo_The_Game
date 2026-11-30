@@ -39,7 +39,8 @@ public sealed class LobbyState
         ArgumentNullException.ThrowIfNull(settings);
         if (!IsValidCapacity(settings.MaxPlayers))
         {
-            throw new ArgumentOutOfRangeException(nameof(settings.MaxPlayers));
+            throw new ArgumentOutOfRangeException(nameof(settings),
+                $"MaxPlayers must be between {MinimumCapacity} and {MaximumCapacity}.");
         }
 
         LobbyCode = settings.LobbyCode;
@@ -165,6 +166,21 @@ public sealed class LobbyState
         return isInvited;
     }
 
+    internal LobbyInvitationEntry GetInvitation(Guid playerId)
+    {
+        Guid senderId = _invitations[playerId];
+        LobbyMember? sender = _connections.Find(connection => connection.Member.PlayerId == senderId)?.Member;
+        return new LobbyInvitationEntry
+        {
+            LobbyCode = LobbyCode,
+            SenderId = senderId,
+            SenderUsername = sender?.Username ?? string.Empty,
+            AvatarId = sender?.AvatarId,
+            CurrentPlayers = _connections.Count,
+            MaxPlayers = MaxPlayers
+        };
+    }
+
     public List<Guid> GetInvitedPlayerIds()
     {
         List<Guid> invitedIds = _invitations.Keys.ToList();
@@ -180,8 +196,7 @@ public sealed class LobbyState
             HostPlayerId = HostPlayerId,
             MaxPlayers = MaxPlayers,
             IsWaiting = Status == LobbyStatus.Waiting,
-            Members = GetMembersExcept(Guid.Empty),
-            Invitations = new Dictionary<Guid, Guid>(_invitations)
+            Members = GetMembersExcept(Guid.Empty)
         };
 
         return overview;

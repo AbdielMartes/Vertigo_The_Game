@@ -61,6 +61,16 @@
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
+                                <Button Classes="vertigo-button neutral" Content="{Binding LoadMoreText}"
+                                        Command="{Binding Friends.FriendsPage.LoadMoreCommand}"
+                                        IsVisible="{Binding Friends.FriendsPage.HasMore}"/>
+                                <ContentControl Classes="vertigo-message error"
+                                                IsVisible="{Binding Friends.FriendsPage.Error,
+                                                    Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                                AutomationProperties.LiveSetting="Polite">
+                                    <TextBlock Classes="vertigo-message-text"
+                                               Text="{Binding Friends.FriendsPage.Error}"/>
+                                </ContentControl>
                                 <Button Classes="vertigo-button neutral" Command="{Binding Friends.RemoveCommand}"
                                         Content="{Binding RemoveFriendText}" TabIndex="6"/>
                                 <Button Classes="vertigo-button neutral"
@@ -109,6 +119,15 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <Button Classes="vertigo-button neutral" Content="{Binding LoadMoreText}"
+                                Command="{Binding Friends.RequestsPage.LoadMoreCommand}"
+                                IsVisible="{Binding Friends.RequestsPage.HasMore}"/>
+                        <ContentControl Classes="vertigo-message error"
+                                        IsVisible="{Binding Friends.RequestsPage.Error,
+                                            Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                        AutomationProperties.LiveSetting="Polite">
+                            <TextBlock Classes="vertigo-message-text" Text="{Binding Friends.RequestsPage.Error}"/>
+                        </ContentControl>
                         <ContentControl Classes="vertigo-message"
                                         IsVisible="{Binding Friends.ErrorMessage,
                                                    Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
@@ -147,6 +166,16 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <Button Classes="vertigo-button neutral" Content="{Binding LoadMoreText}"
+                                Command="{Binding Invitations.InvitationsPage.LoadMoreCommand}"
+                                IsVisible="{Binding Invitations.InvitationsPage.HasMore}"/>
+                        <ContentControl Classes="vertigo-message error"
+                                        IsVisible="{Binding Invitations.InvitationsPage.Error,
+                                            Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                        AutomationProperties.LiveSetting="Polite">
+                            <TextBlock Classes="vertigo-message-text"
+                                       Text="{Binding Invitations.InvitationsPage.Error}"/>
+                        </ContentControl>
                         <ContentControl Classes="vertigo-message"
                                         IsVisible="{Binding Invitations.ErrorMessage,
                                                    Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
@@ -180,6 +209,15 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <Button Classes="vertigo-button neutral" Content="{Binding LoadMoreText}"
+                                Command="{Binding Blocked.PlayersPage.LoadMoreCommand}"
+                                IsVisible="{Binding Blocked.PlayersPage.HasMore}"/>
+                        <ContentControl Classes="vertigo-message error"
+                                        IsVisible="{Binding Blocked.PlayersPage.Error,
+                                            Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                        AutomationProperties.LiveSetting="Polite">
+                            <TextBlock Classes="vertigo-message-text" Text="{Binding Blocked.PlayersPage.Error}"/>
+                        </ContentControl>
                         <ContentControl Classes="vertigo-message"
                                         IsVisible="{Binding Blocked.ErrorMessage,
                                                    Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"

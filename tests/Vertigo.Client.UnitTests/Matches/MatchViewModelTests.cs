@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using System.Globalization;
 using System.Runtime.Serialization;
 using System.ServiceModel;
@@ -156,6 +157,26 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
+    public void ApplyChatNotification_QueuedBeforeAccountChange_IgnoresOldMessage()
+    {
+        PlayerSession session = new(TimeProvider.System);
+        session.SetSession(Sessions.PlayerSessionTests.CreateSession("old"));
+        long original = session.Generation!.Value;
+        MatchViewModel model = new(new FakeTextLocalizer(), session, TimeProvider.System);
+        Guid matchId = Guid.NewGuid();
+        model.Activate(matchId, "ABC234");
+        LobbyChatMessage message = new() { LobbyCode = "ABC234", MatchId = matchId, Text = "fixture" };
+        Action applyQueued = () => model.ApplyChatNotification(original, message);
+
+        session.SetSession(Sessions.PlayerSessionTests.CreateSession("new"));
+        applyQueued();
+        Assert.Empty(model.ChatMessages);
+        model.ApplyChatNotification(session.Generation, message);
+
+        Assert.Single(model.ChatMessages);
+    }
+
+    [Fact]
     public void ApplyChatMessage_HistoryAtCapacity_DropsOnlyOldestMessage()
     {
         MatchViewModel model = CreateModel();
@@ -219,7 +240,7 @@ public sealed class MatchViewModelTests
         Guid targetId = Guid.NewGuid();
         MatchBoardPlayer otherPlayer = new() { PlayerId = Guid.NewGuid(), Username = "Ana" };
         model.Activate(matchId, "ABC234");
-        model.ApplyBoard(new MatchBoardSnapshot
+        model.ApplyBoard(new MatchObservation
         {
             MatchId = matchId,
             Revision = 1,
@@ -227,7 +248,7 @@ public sealed class MatchViewModelTests
         });
         model.SelectedPlayer = model.Players[0];
 
-        MatchBoardSnapshot updated = new()
+        MatchObservation updated = new()
         {
             MatchId = matchId,
             Revision = 2,
@@ -254,21 +275,21 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_ClosedRound_ExposesSummaryAndIgnoresOlderSnapshots()
+    public void ApplyBoard_ClosedRound_ExposesSummaryAndIgnoresOlderResponses()
     {
         MatchViewModel model = CreateModel();
         Guid matchId = Guid.NewGuid();
         model.Activate(matchId, "ABC234");
         MatchRoundSummary summary = new() { RoundNumber = 1 };
 
-        bool accepted = model.ApplyBoard(new MatchBoardSnapshot
+        bool accepted = model.ApplyBoard(new MatchObservation
         {
             MatchId = matchId,
             Revision = 20,
             RoundNumber = 2,
             RoundSummaries = new List<MatchRoundSummary> { summary }
         });
-        bool stale = model.ApplyBoard(new MatchBoardSnapshot { MatchId = matchId, Revision = 19, RoundNumber = 1 });
+        bool stale = model.ApplyBoard(new MatchObservation { MatchId = matchId, Revision = 19, RoundNumber = 1 });
 
         Assert.True(accepted);
         Assert.False(stale);
@@ -278,32 +299,24 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_SnapshotWithoutNewFields_AcceptsLegacyPayload()
+    public void GetMatchUpdate_SerializedResponse_DistinguishesEmptyFromAbsentGroups()
     {
-        MatchViewModel model = CreateModel();
-        Guid matchId = Guid.NewGuid();
-        model.Activate(matchId, "ABC234");
-        DataContractSerializer serializer = new(typeof(MatchBoardSnapshot));
+        DataContractSerializer serializer = new(typeof(MatchSyncUpdate));
         using MemoryStream stream = new();
-        serializer.WriteObject(stream, new MatchBoardSnapshot { MatchId = matchId, Revision = 1 });
+        serializer.WriteObject(stream, new MatchSyncUpdate
+        {
+            Rounds = [],
+            Presence = new MatchPresence()
+        });
         stream.Position = 0;
-        XElement payload = XElement.Load(stream);
-        payload.Element(payload.Name.Namespace + nameof(MatchBoardSnapshot.RoundSummaries))!.Remove();
-        payload.Element(payload.Name.Namespace + nameof(MatchBoardSnapshot.RecentMoves))!.Remove();
-        payload.Element(payload.Name.Namespace + nameof(MatchBoardSnapshot.ExpelledPlayerIds))!.Remove();
-        payload.Element(payload.Name.Namespace + nameof(MatchBoardSnapshot.ExpelledByVotePlayerIds))!.Remove();
-        payload.Element(payload.Name.Namespace + nameof(MatchBoardSnapshot.ExpulsionVotes))!.Remove();
-        using System.Xml.XmlReader reader = payload.CreateReader();
-        MatchBoardSnapshot board = Assert.IsType<MatchBoardSnapshot>(serializer.ReadObject(reader));
 
-        bool accepted = model.ApplyBoard(board);
+        MatchSyncUpdate update = Assert.IsType<MatchSyncUpdate>(serializer.ReadObject(stream));
 
-        Assert.True(accepted);
-        Assert.Empty(model.RoundSummaries);
-        Assert.Empty(model.RecentMoves);
-        Assert.Empty(board.ExpelledPlayerIds);
-        Assert.Empty(board.ExpelledByVotePlayerIds);
-        Assert.Empty(board.ExpulsionVotes);
+        Assert.Empty(update.Rounds!);
+        Assert.Null(update.RecentMoves);
+        Assert.Empty(update.Presence!.Expelled);
+        Assert.Empty(update.Presence.ExpelledByVote);
+        Assert.Null(update.Voting);
     }
 
     [Fact]
@@ -312,7 +325,7 @@ public sealed class MatchViewModelTests
         MatchViewModel model = CreateModel();
         Guid matchId = Guid.NewGuid();
         model.Activate(matchId, "ABC234");
-        MatchBoardSnapshot board = new()
+        MatchObservation board = new()
         {
             MatchId = matchId,
             Revision = 5,
@@ -327,13 +340,48 @@ public sealed class MatchViewModelTests
         };
 
         Assert.True(model.ApplyBoard(board));
-        Assert.False(model.ApplyBoard(new MatchBoardSnapshot { MatchId = matchId, Revision = 4 }));
+        Assert.False(model.ApplyBoard(new MatchObservation { MatchId = matchId, Revision = 4 }));
 
         string[] expected = { "Ana jugó 12 → 15 · torre 1",
             "Beto desmontó la torre 2.", "Ana usó un Plano Maestro: 20 → 24 → 30 · torre 3" };
         Assert.Equal(expected, model.RecentMoves.Select(move => move.Text));
         model.Reset();
         Assert.Empty(model.RecentMoves);
+    }
+
+    [Theory]
+    [InlineData("es", "Rafa abandonó la partida.", "Expulsaron a Rafa por votación.")]
+    [InlineData("en", "Rafa left the match.", "Rafa was expelled by vote.")]
+    public void ApplyBoard_DepartureAndExpulsion_ShowsDistinctLocalizedHistory(
+        string culture, string departure, string expulsion)
+    {
+        CultureInfo previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            MatchViewModel model = new(new TextLocalizer());
+            Guid matchId = Guid.NewGuid();
+            model.Activate(matchId, "ABC234");
+            MatchObservation board = new()
+            {
+                MatchId = matchId,
+                Revision = 2,
+                RecentMoves =
+                [
+                    new() { Revision = 1, ActionKind = MatchBoardActionKind.LeftMatch, PlayerUsername = "Rafa" },
+                    new() { Revision = 2, ActionKind = MatchBoardActionKind.ExpelledByVote, PlayerUsername = "Rafa" }
+                ]
+            };
+
+            bool applied = model.ApplyBoard(board);
+
+            Assert.True(applied);
+            Assert.Equal(new[] { departure, expulsion }, model.RecentMoves.Select(move => move.Text));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
     }
 
     [Fact]
@@ -357,7 +405,7 @@ public sealed class MatchViewModelTests
 
         void ApplyMove(long revision, long moveRevision)
         {
-            Assert.True(model.ApplyBoard(new MatchBoardSnapshot
+            Assert.True(model.ApplyBoard(new MatchObservation
             {
                 MatchId = matchId,
                 Revision = revision,
@@ -379,7 +427,7 @@ public sealed class MatchViewModelTests
         Guid matchId = Guid.NewGuid();
         Guid winner = Guid.NewGuid();
         model.Activate(matchId, "ABC234");
-        MatchBoardSnapshot final = new()
+        MatchObservation final = new()
         {
             MatchId = matchId,
             Revision = 30,
@@ -390,7 +438,7 @@ public sealed class MatchViewModelTests
         };
 
         Assert.True(model.ApplyBoard(final));
-        Assert.False(model.ApplyBoard(new MatchBoardSnapshot { MatchId = matchId, Revision = 29 }));
+        Assert.False(model.ApplyBoard(new MatchObservation { MatchId = matchId, Revision = 29 }));
         Assert.True(model.Results.HasFinalResult);
         Assert.True(model.Results.IsExpanded);
 
@@ -409,7 +457,7 @@ public sealed class MatchViewModelTests
         model.Activate(matchId, "ABC234");
         Assert.Equal("Match.ExitConfirmTitle", model.ExitConfirmTitleText);
 
-        Assert.True(model.ApplyBoard(new MatchBoardSnapshot
+        Assert.True(model.ApplyBoard(new MatchObservation
         {
             MatchId = matchId,
             Revision = 10,
@@ -429,7 +477,7 @@ public sealed class MatchViewModelTests
         Guid local = Guid.NewGuid();
         Guid other = Guid.NewGuid();
         PlayerSession session = new(TimeProvider.System);
-        session.SetSession(new SessionSnapshot
+        session.SetSession(new UserSession
         {
             PlayerId = local,
             Username = "Ana",
@@ -439,12 +487,12 @@ public sealed class MatchViewModelTests
         });
         MatchViewModel model = new(new FakeTextLocalizer(), session, TimeProvider.System);
         model.Activate(matchId, "ABC234");
-        model.ApplyBoard(new MatchBoardSnapshot { MatchId = matchId, Revision = 4 });
+        model.ApplyBoard(new MatchObservation { MatchId = matchId, Revision = 4 });
         Assert.Equal("Match.Exit", model.ExitText);
         List<string?> changed = new();
         model.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
 
-        Assert.True(model.ApplyBoard(new MatchBoardSnapshot
+        Assert.True(model.ApplyBoard(new MatchObservation
         {
             MatchId = matchId,
             Revision = 5,
@@ -495,7 +543,7 @@ public sealed class MatchViewModelTests
         Guid other = Guid.NewGuid();
         Guid target = isTarget ? local : other;
         PlayerSession session = new(TimeProvider.System);
-        session.SetSession(new SessionSnapshot
+        session.SetSession(new UserSession
         {
             PlayerId = local,
             Username = "Ana",
@@ -506,7 +554,7 @@ public sealed class MatchViewModelTests
         MatchViewModel model = new(new FakeTextLocalizer(), session, TimeProvider.System);
         model.Activate(matchId, "ABC234");
 
-        MatchBoardSnapshot pending = new()
+        MatchObservation pending = new()
         {
             MatchId = matchId,
             Revision = 5,
@@ -538,7 +586,7 @@ public sealed class MatchViewModelTests
             Assert.True(Assert.Single(model.ExpulsionPrompts).CanHide);
         }
 
-        model.ApplyBoardAndHand(new MatchBoardSnapshot
+        model.ApplyBoardAndHand(new MatchObservation
         {
             MatchId = matchId,
             Revision = 6,
@@ -551,7 +599,7 @@ public sealed class MatchViewModelTests
         Assert.Empty(model.ExpulsionPrompts);
         Assert.Equal(isTarget, model.WasExpelledByVote);
         Assert.Equal(isTarget ? "Match.Exit.ReturnHome" : "Match.Exit", model.ExitText);
-        Assert.Equal("Rafa salió de la partida.", Assert.Single(model.RecentMoves).Text);
+        Assert.Equal("Expulsaron a Rafa por votación.", Assert.Single(model.RecentMoves).Text);
     }
 
     private static MatchViewModel CreateModel()
@@ -569,6 +617,7 @@ public sealed class MatchViewModelTests
                 "Match.Move.MasterPlan" => "{0} usó un Plano Maestro: {1} · torre {2}",
                 "Match.Move.Dismantle" => "{0} desmontó la torre {1}.",
                 "Match.Move.LeftMatch" => "{0} salió de la partida.",
+                "Match.Move.ExpelledByVote" => "Expulsaron a {0} por votación.",
                 _ => key
             };
         }

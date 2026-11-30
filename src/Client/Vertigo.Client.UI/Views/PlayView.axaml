@@ -108,6 +108,9 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <Button Classes="vertigo-button neutral" Content="{Binding LoadMoreText}"
+                                Command="{Binding PublicLobbiesPage.LoadMoreCommand}"
+                                IsVisible="{Binding PublicLobbiesPage.HasMore}"/>
                         <Button Classes="vertigo-button primary" Command="{Binding JoinSelectedCommand}"
                                 Content="{Binding JoinText}" IsEnabled="{Binding !IsBusy}"
                                 HorizontalAlignment="Right" TabIndex="9"/>

@@ -2,6 +2,7 @@ using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
+using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.Networking.Sessions;
@@ -10,67 +11,127 @@ public sealed class SessionCoordinator : ISessionCoordinator
 {
     private readonly IAuthClient _authClient;
     private readonly PlayerSession _playerSession;
+    private readonly ActiveServerConnection? _connection;
+    private readonly object _syncRoot = new();
+    private long _authenticationRevision;
 
-    public SessionCoordinator(IAuthClient authClient, PlayerSession playerSession)
+    public SessionCoordinator(IAuthClient authClient, PlayerSession playerSession,
+        ActiveServerConnection? connection = null)
     {
         _authClient = authClient;
         _playerSession = playerSession;
+        _connection = connection;
     }
 
     public ClientResult<UserSession> Login(string username, string password)
     {
-        ClientResult<UserSession> result = _authClient.Login(new LoginCredentials
-        {
-            Username = username,
-            Password = password
-        });
-        ApplySession(result);
-        return result;
+        LoginCredentials request = new() { Username = username, Password = password };
+        return Authenticate(() => _authClient.Login(request));
     }
 
     public ClientResult<UserSession> ResumeSession(string token)
     {
-        ClientResult<UserSession> result = _authClient.ResumeSession(token);
-        ApplySession(result);
-        return result;
+        return Authenticate(() => _authClient.ResumeSession(token), token);
     }
 
     public ClientResult<UserSession> CreateGuestSession()
     {
-        ClientResult<UserSession> result = _authClient.CreateGuestSession();
-        ApplySession(result);
+        return Authenticate(_authClient.CreateGuestSession);
+    }
+
+    private ClientResult<UserSession> Authenticate(Func<ClientResult<UserSession>> call, string? token = null)
+    {
+        using TransportOperation? reservation = _connection?.TryReserveAccess(token);
+        ClientResult<UserSession> result;
+        if (_connection is not null && reservation is null)
+        {
+            result = ClientResult<UserSession>.TechnicalFailure(FailureKind.ConfigurationFailure);
+        }
+        else
+        {
+            var attempt = BeginSessionOperation();
+            result = ApplySession(call(), attempt);
+        }
+
         return result;
     }
 
-    public ClientResult<bool> Logout()
+    public ClientResult<bool> Logout(long? generation = null)
     {
-        SessionSnapshot? session = _playerSession.GetActiveSession();
-        ClientResult<bool> result = ClientResult<bool>.Success(true);
-        if (session is not null)
+        using TransportOperation? reservation = _connection?.TryReserveLogout();
+        return _connection is not null && reservation is null
+            ? ClientResult<bool>.TechnicalFailure(FailureKind.ConfigurationFailure) : LogoutCore(generation);
+    }
+
+    private ClientResult<bool> LogoutCore(long? expected)
+    {
+        long? generation;
+        string token = string.Empty;
+        lock (_syncRoot)
         {
-            result = _authClient.Logout(session.Token);
+            generation = expected ?? _playerSession.Generation;
+            if (generation is long active)
+            {
+                token = _playerSession.GetToken(active);
+            }
+
+            if (expected is null || token.Length != 0)
+            {
+                _authenticationRevision++;
+            }
+        }
+
+        ClientResult<bool> result = ClientResult<bool>.Success(true);
+        if (generation is long original && token.Length != 0)
+        {
+            try
+            {
+                result = _playerSession.RunWithToken(original, _authClient.Logout);
+            }
+            catch (OperationCanceledException)
+            {
+                result = ClientResult<bool>.TechnicalFailure(FailureKind.ConfigurationFailure);
+            }
             if (result.IsSuccess && result.Value)
             {
-                _playerSession.Clear(session);
+                _playerSession.Clear(original);
             }
         }
 
         return result;
     }
 
-    private void ApplySession(ClientResult<UserSession> result)
+    private (long Revision, long SessionVersion) BeginSessionOperation()
     {
-        if (result.IsSuccess && result.Value is UserSession session)
+        lock (_syncRoot)
         {
-            _playerSession.SetSession(new SessionSnapshot
-            {
-                PlayerId = session.PlayerId,
-                Username = session.Username,
-                AvatarId = session.AvatarId,
-                Token = session.Token,
-                ExpiresAt = session.ExpiresAt,
-                IsGuest = session.IsGuest
-            });
+            return (++_authenticationRevision, _playerSession.Version);
         }
+    }
+
+    private ClientResult<UserSession> ApplySession(ClientResult<UserSession> result,
+        (long Revision, long SessionVersion) attempt)
+    {
+        ClientResult<UserSession> applied = result;
+        lock (_syncRoot)
+        {
+            if (attempt.Revision != _authenticationRevision)
+            {
+                applied = ClientResult<UserSession>.TechnicalFailure(FailureKind.Unexpected);
+            }
+            else if (result.IsSuccess && result.Value is UserSession session)
+            {
+                if (_playerSession.TrySetSession(session, attempt.SessionVersion))
+                {
+                    _connection?.RememberToken(session.Token);
+                }
+                else
+                {
+                    applied = ClientResult<UserSession>.TechnicalFailure(FailureKind.ConfigurationFailure);
+                }
+            }
+        }
+
+        return applied;
     }
 }

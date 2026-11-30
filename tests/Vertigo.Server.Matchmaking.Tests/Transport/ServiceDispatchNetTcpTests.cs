@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.ServiceModel;
 using System.ServiceModel.Channels;
+using System.Xml;
 using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +51,48 @@ public sealed class ServiceDispatchNetTcpTests
     }
 
     [Fact]
+    public async Task Ranking_MalformedBody_ReturnsPublicInvalidData()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        ChannelFactory<IEmptyStatistics> factory = server.CreateFactory<IEmptyStatistics>("/StatisticsService");
+        IEmptyStatistics channel = factory.CreateChannel();
+        try
+        {
+            using Message request = Message.CreateMessage(
+                MessageVersion.Soap12WSAddressing10, RankingAction, new MalformedRankingBody());
+            using Message reply = channel.GetRanking(request);
+
+            Assert.True(reply.IsFault);
+            MessageFault fault = MessageFault.CreateFault(reply, 4096);
+            Assert.Equal(ServiceErrorCodes.InvalidData, fault.GetDetail<ServiceFault>().ErrorCode);
+            Assert.Single(server.Log.Messages(2101));
+            Assert.Empty(server.Log.Messages(2102));
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    private sealed class MalformedRankingBody : BodyWriter
+    {
+        public MalformedRankingBody() : base(isBuffered: true)
+        {
+        }
+
+        protected override void OnWriteBodyContents(XmlDictionaryWriter writer)
+        {
+            const string contractNamespace = "http://tempuri.org/";
+            writer.WriteStartElement("GetRanking", contractNamespace);
+            writer.WriteStartElement("sessionToken", contractNamespace);
+            writer.WriteElementString("UnexpectedElement", contractNamespace, "invalid-test-token");
+            writer.WriteEndElement();
+            writer.WriteEndElement();
+        }
+    }
+
+    [Fact]
     public async Task Ranking_DatabaseFailureUsesOnePublicFaultAndLogsTheTechnicalCause()
     {
         DirectoryInfo logs = Directory.CreateTempSubdirectory();
@@ -63,18 +106,21 @@ public sealed class ServiceDispatchNetTcpTests
             {
                 await VerifyDatabaseFailureAsync(logger);
                 logger.ForContext("SourceContext", "Microsoft.EntityFrameworkCore.Database.Command")
+                    .ForContext("EventId", 4242)
                     .Error("Unscoped database diagnostic.");
             }
 
             string[] entries = File.ReadAllLines(Directory.GetFiles(Path.Combine(logs.FullName, "Technical")).Single());
             string entry = Assert.Single(entries,
-                line => line.Contains("UnexpectedServiceFailure", StringComparison.Ordinal));
+                line => line.Contains("ServicePersistenceFailed", StringComparison.Ordinal));
             Assert.Contains("GetRanking", entry, StringComparison.Ordinal);
             Assert.Contains("SqliteException", entry, StringComparison.Ordinal);
             Assert.DoesNotContain(entries, line => line.Contains("no such table", StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain(entries, line => line.Contains("Failed executing DbCommand", StringComparison.Ordinal));
             Assert.DoesNotContain(entries, line => line.Contains("UnavailableStats", StringComparison.Ordinal));
-            Assert.Single(entries, line => line.Contains("Unscoped database diagnostic", StringComparison.Ordinal));
+            Assert.DoesNotContain(entries,
+                line => line.Contains("Unscoped database diagnostic", StringComparison.Ordinal));
+            Assert.Single(entries, line => line.Contains("\"EventId\":4242", StringComparison.Ordinal));
         }
         finally
         {

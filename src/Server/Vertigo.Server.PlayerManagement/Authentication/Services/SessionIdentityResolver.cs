@@ -3,6 +3,7 @@ using CoreWCF;
 using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
+using Vertigo.Server.CrossCutting.Security;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
@@ -14,7 +15,6 @@ namespace Vertigo.Server.PlayerManagement.Authentication.Services;
 
 public sealed class SessionIdentityResolver : ISessionIdentityResolver
 {
-    private const int SessionTokenLength = 64;
     private const string EventCategoryProperty = "EventCategory";
     private const string SecurityCategory = "Security";
     private const string FailedResult = "Failed";
@@ -52,7 +52,7 @@ public sealed class SessionIdentityResolver : ISessionIdentityResolver
         {
             rejection = "MissingToken";
         }
-        else if (token.Length != SessionTokenLength || !token.All(char.IsAsciiHexDigit))
+        else if (!SessionTokenRules.HasValidFormat(token))
         {
             rejection = "MalformedToken";
         }

@@ -1,0 +1,67 @@
+using System.Diagnostics.Tracing;
+using Vertigo.Client.Networking.Results;
+using Vertigo.Client.Networking.Transport;
+
+namespace Vertigo.Client.Networking.Diagnostics;
+
+[EventSource(Name = "Vertigo-Client")]
+public sealed class ClientDiagnostics : EventSource
+{
+    public static ClientDiagnostics Log { get; } = new();
+
+    private ClientDiagnostics()
+    {
+    }
+
+    [NonEvent]
+    internal FailureKind RecordFailure(string operation, Exception ex)
+    {
+        FailureKind failure = CommunicationFailureClassifier.Classify(ex);
+        if (failure == FailureKind.Unexpected)
+        {
+            UnexpectedFailure(operation, ex.GetBaseException().GetType().Name, ex.HResult);
+        }
+        else
+        {
+            CommunicationFailed(operation, failure.ToString(), ex.GetBaseException().GetType().Name);
+        }
+
+        return failure;
+    }
+
+    [Event(3101, Level = EventLevel.Warning)]
+    public void CommunicationFailed(string operation, string category, string causeType)
+    {
+        WriteEvent(3101, operation, category, causeType);
+    }
+
+    [Event(3102, Level = EventLevel.Warning)]
+    public void CleanupFailed(string stage, string causeType)
+    {
+        WriteEvent(3102, stage, causeType);
+    }
+
+    [Event(3103, Level = EventLevel.Informational)]
+    public void ChannelChanged(string contract, string state)
+    {
+        WriteEvent(3103, contract, state);
+    }
+
+    [Event(3104, Level = EventLevel.Warning)]
+    public void SettingsStorageFailed(string operation, string causeType)
+    {
+        WriteEvent(3104, operation, causeType);
+    }
+
+    [Event(3105, Level = EventLevel.Error)]
+    public void UnexpectedFailure(string operation, string causeType, int hResult)
+    {
+        WriteEvent(3105, operation, causeType, hResult);
+    }
+
+    [Event(3106, Level = EventLevel.Verbose)]
+    public void CallbackDiscarded(string contract)
+    {
+        WriteEvent(3106, contract);
+    }
+}

@@ -1,26 +1,28 @@
-using System;
-using System.IO;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.Input;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.ServiceModel;
 using System.Threading.Tasks;
-using Avalonia.Threading;
+using System;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Results;
+using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Resources;
+using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
+using Vertigo.Client.UI.Utilities.Validation;
+using Vertigo.Client.UI.ViewModels.Dependencies;
+using Vertigo.Client.UI.ViewModels.Lifecycle;
+using Vertigo.Client.UI.ViewModels.Presentation;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 using Vertigo.Contracts.Synchronization;
-using CommunityToolkit.Mvvm.Input;
-using Vertigo.Client.UI.Utilities.Localization.Interfaces;
-using Vertigo.Client.UI.Utilities.Validation;
-using Vertigo.Client.UI.ViewModels.Presentation;
-using Vertigo.Client.UI.ViewModels.Lifecycle;
-using Vertigo.Client.UI.ViewModels.Dependencies;
 
 namespace Vertigo.Client.UI.ViewModels;
 
@@ -34,7 +36,6 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     private readonly IClientErrorText? _errors;
     private static readonly TimeSpan CountdownInterval = TimeSpan.FromMilliseconds(200);
     private readonly MatchBoardRetry _boardRetry;
-    private readonly MatchBoardRevision _boardRevision = new();
     private readonly MatchTurnClock _turnClock;
     private readonly MatchTurnClock _presenceClock;
     private int? _presenceSeconds;
@@ -64,9 +65,11 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     private MatchPileRow? _selectedPile;
     private MatchPlayerRow? _selectedPlayer;
     private long _currentBoardRevision;
-    private (SessionSnapshot Session, MatchSyncState State)? _syncBaseline;
-    private bool _pendingBoardRefresh;
-    private long _notifiedRevision;
+    private (long Session, MatchSyncCursor Cursor)? _syncCursor;
+    private MatchTurn _turn = new();
+    private MatchPresence _presence = new();
+    private readonly MatchReadDemand _readDemand = new();
+    private bool _isBoardInvalidated;
     private IReadOnlyList<MatchBoardMove> _recentMoves = Array.Empty<MatchBoardMove>();
     private Guid _matchId;
     private string _lobbyCode = string.Empty;
@@ -88,7 +91,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         ReconnectCommand = new AsyncRelayCommand(ReconnectAsync, () => NeedsReconnect && !IsLoadingBoard
             && !_isSubmittingTurn && !_isLeavingMatch);
         ConfirmPresenceCommand = new AsyncRelayCommand(ConfirmPresenceAsync, CanConfirmPresence);
-        ReturnToMenuCommand = new RelayCommand(ReturnToMenu);
+        ReturnToMenuCommand = new RelayCommand(() => ReturnToMenu(_session?.Generation));
         RefreshBoardCommand = new AsyncRelayCommand(RefreshBoardAsync);
         PlaceCardCommand = new AsyncRelayCommand(PlaceCardAsync, CanPlaceSelectedCard);
         DismantleTowerCommand = new AsyncRelayCommand(DismantleTowerAsync, CanDismantleSelectedTower);
@@ -181,12 +184,13 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     public void Reset()
     {
         _generation++;
-        _boardRevision.Reset();
         _matchId = Guid.Empty;
         _lobbyCode = string.Empty;
         SelectedPlayer = null;
         Players.Clear();
-        _voting.ApplyBoard(null, null);
+        _voting.Reset();
+        _turn = new();
+        _presence = new();
         _hiddenBallots.Clear();
         RefreshExpulsionPrompts();
         Piles.Clear();
@@ -197,10 +201,10 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         SelectedCard = null;
         SelectedPile = null;
         _currentBoardRevision = 0;
-        _syncBaseline = null;
-        _pendingBoardRefresh = false;
+        _syncCursor = null;
+        _readDemand.Reset();
+        _isBoardInvalidated = false;
         _boardRetry.Reset();
-        _notifiedRevision = 0;
         _recentMoves = Array.Empty<MatchBoardMove>();
         RecentMoves.Clear();
         Results.Reset();
@@ -238,6 +242,8 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         {
             _lobbies.MatchBoardUpdated -= OnMatchBoardUpdated;
             _lobbies.MatchBoardUpdated += OnMatchBoardUpdated;
+            _lobbies.StateInvalidated -= HandleLobbyStateInvalidated;
+            _lobbies.StateInvalidated += HandleLobbyStateInvalidated;
             _lobbies.ConnectionLost -= OnConnectionLost;
             _lobbies.ConnectionLost += OnConnectionLost;
             _lobbies.MessageReceived -= OnMatchChatReceived;
@@ -253,16 +259,19 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         if (_lobbies is not null)
         {
             _lobbies.MatchBoardUpdated -= OnMatchBoardUpdated;
+            _lobbies.StateInvalidated -= HandleLobbyStateInvalidated;
             _lobbies.ConnectionLost -= OnConnectionLost;
             _lobbies.MessageReceived -= OnMatchChatReceived;
         }
         StopCountdownTimer();
         ClearMasterPlanDraft();
         _generation++;
-        _pendingBoardRefresh = false;
+        _readDemand.Reset();
+        _isBoardInvalidated = false;
         _boardRetry.Reset();
         _hasCurrentHand = false;
         _voting.ApplyPrivateHand(null);
+        _syncCursor = null;
         _isSubmittingTurn = false;
         IsLoadingBoard = false;
         SetLeavingMatch(false);
@@ -274,9 +283,10 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     private void OnConnectionLost(object? sender, EventArgs args)
     {
         int generation = _generation;
+        long? session = (sender as LobbyCallbackHandler)?.SessionGeneration ?? _session?.Generation;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_generation == generation && _matchId != Guid.Empty)
+            if (IsCurrent(session, _matchId, generation) && _matchId != Guid.Empty)
             {
                 SetNeedsReconnect(true);
             }
@@ -287,26 +297,51 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     {
         // The duplex callback must return immediately: never call NetTCP from this thread.
         int generation = _generation;
-        SessionSnapshot? session = _session?.GetActiveSession();
+        long? session = (sender as LobbyCallbackHandler)?.SessionGeneration ?? _session?.Generation;
         Dispatcher.UIThread.Post(() =>
         {
             if (session is not null && IsCurrent(session, change.MatchId, generation)
                 && MatchBoardNotificationRules.ShouldRefresh(
                     change,
                     new MatchBoardIdentity(_lobbyCode, _matchId),
-                    Math.Max(_currentBoardRevision, _notifiedRevision)))
+                    Math.Max(_currentBoardRevision, _readDemand.RequiredRevision)))
             {
-                _notifiedRevision = Math.Max(_notifiedRevision, change.Revision);
-                if (IsLoadingBoard)
-                {
-                    _pendingBoardRefresh = true;
-                }
-                else if (!_boardRetry.IsPending)
-                {
-                    _ = RefreshBoardAsync();
-                }
+                _readDemand.Require(change.Revision);
+                QueueBoardRefresh();
             }
         });
+    }
+
+    private void QueueBoardRefresh()
+    {
+        if (IsLoadingBoard)
+        {
+            _readDemand.Defer();
+        }
+        else if (!_boardRetry.IsPending)
+        {
+            _ = RefreshBoardAsync();
+        }
+    }
+
+    private void HandleLobbyStateInvalidated(object? sender, EventArgs eventArgs)
+    {
+        int generation = _generation;
+        Guid matchId = _matchId;
+        long? session = (sender as LobbyCallbackHandler)?.SessionGeneration ?? _session?.Generation;
+        Dispatcher.UIThread.Post(() => RefreshInvalidatedBoard(session, matchId, generation));
+    }
+
+    private void RefreshInvalidatedBoard(long? session, Guid matchId, int generation)
+    {
+        if (session is not null && IsCurrent(session, matchId, generation))
+        {
+            _isBoardInvalidated = true;
+            if (!IsLoadingBoard && !_boardRetry.IsPending)
+            {
+                _ = RefreshBoardAsync();
+            }
+        }
     }
 
     public Task RefreshBoardAsync()
@@ -321,30 +356,34 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private async Task RequestBoardAsync(bool reconnect)
     {
-        SessionSnapshot? original = _session?.GetActiveSession();
+        long? original = _session?.Generation;
         Guid matchId = _matchId;
         string lobbyCode = _lobbyCode;
         int generation = _generation;
         if (!IsLoadingBoard && matchId != Guid.Empty && _guard is not null && _lobbies is not null
             && _guard.HasActiveSession() && original is not null)
         {
-            BoardRequestIdentity request = new(original, matchId, generation);
-            await LoadBoardAsync(_lobbies, (lobbyCode, reconnect), request);
+            BoardRequestIdentity request = new(original.Value, matchId, generation);
+            await LoadBoardAsync((lobbyCode, reconnect), request);
         }
     }
 
-    private async Task LoadBoardAsync(ILobbyClient lobbies, (string LobbyCode, bool Reconnect) options,
+    private async Task LoadBoardAsync((string LobbyCode, bool Reconnect) options,
         BoardRequestIdentity request)
     {
-        _boardRetry.BeginAttempt();
+        _boardRetry.CancelPending();
+        bool forceInitial = _isBoardInvalidated;
+        _isBoardInvalidated = false;
+
         _hasCurrentHand = false;
         IsLoadingBoard = true;
         int lossCount = _connectionLossCount;
-        MatchSyncState? baseline = _syncBaseline is { } cached && ReferenceEquals(cached.Session, request.Session)
-            ? cached.State : null;
+        MatchSyncCursor? known = !forceInitial && _syncCursor is { } cached && cached.Session == request.Session
+            ? cached.Cursor : null;
         try
         {
-            var state = await Task.Run(() => ReadBoard(lobbies, (options.LobbyCode, options.Reconnect, baseline), request));
+            var state = await Task.Run(() => _session!.RunWithToken(request.Session,
+                token => ReadBoard((options.LobbyCode, options.Reconnect, known), request, token)));
             await Dispatcher.UIThread.InvokeAsync(() =>
                 ApplyLoadedBoard(state, request, (options.Reconnect, lossCount)));
         }
@@ -372,104 +411,184 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     }
 
     private void ApplyLoadedBoard(
-        (MatchSyncState Snapshot, long ReceivedAt, long? SupersededRevision) state,
+        (MatchSyncUpdate Update, long ReceivedAt) response,
         BoardRequestIdentity request,
         (bool Requested, int LossCount) reconnect)
     {
         if (IsCurrent(request.Session, request.MatchId, request.Generation))
         {
-            MatchBoardSnapshot board = state.Snapshot.Board;
-            long? supersededRevision = reconnect.Requested && reconnect.LossCount == _connectionLossCount
-                ? state.SupersededRevision : null;
-            ApplySynchronizedBoard(state.Snapshot, state.ReceivedAt, supersededRevision);
-            if (board.Revision == _currentBoardRevision)
+            bool sameConnection = reconnect.LossCount == _connectionLossCount;
+            MatchSyncUpdate update = response.Update;
+            MatchSyncCursor? previous = null;
+            if (sameConnection && _syncCursor is { } cached && cached.Session == request.Session)
             {
+                previous = cached.Cursor;
+            }
+
+            if (ApplyMatchUpdate(update, response.ReceivedAt, previous))
+            {
+                _syncCursor = (request.Session, update.Cursor!);
                 _boardRetry.Reset();
-                _syncBaseline = (request.Session, state.Snapshot);
-            }
-
-            if (reconnect.Requested && reconnect.LossCount == _connectionLossCount
-                && board.Revision == _currentBoardRevision
-                && (_hasCurrentHand || board.ExpelledPlayerIds.Contains(request.Session.PlayerId)))
-            {
-                SetNeedsReconnect(false);
-            }
-            else if (!reconnect.Requested && NeedsReconnect)
-            {
-                _hasCurrentHand = false;
+                if (reconnect.Requested && sameConnection)
+                {
+                    SetNeedsReconnect(false);
+                }
+                else if (NeedsReconnect)
+                {
+                    _hasCurrentHand = false;
+                }
             }
         }
     }
 
-    internal void ApplySynchronizedBoard(MatchSyncState state, long receivedAt, long? supersededRevision)
+    private (MatchSyncUpdate Update, long ReceivedAt) ReadBoard(
+        (string LobbyCode, bool Reconnect, MatchSyncCursor? Known) options,
+        BoardRequestIdentity request, string token)
     {
-        if (state.Board.MatchId == _matchId && supersededRevision == _currentBoardRevision
-            && state.Board.Revision < _currentBoardRevision)
-        {
-            _boardRevision.Reset();
-            _currentBoardRevision = 0;
-            _notifiedRevision = state.Board.Revision;
-        }
-
-        ApplyBoardAndHand(state.Board, state.Hand, receivedAt);
-    }
-
-    private (MatchSyncState Snapshot, long ReceivedAt, long? SupersededRevision) ReadBoard(
-        ILobbyClient lobbies, (string LobbyCode, bool Reconnect, MatchSyncState? Baseline) options,
-        BoardRequestIdentity request)
-    {
+        ILobbyClient lobbies = _lobbies!;
+        Guid playerId = _session!.GetPlayerId(request.Session);
         if (options.Reconnect)
         {
-            lobbies.ReconnectMatch(CreatePresenceRequest(options.LobbyCode, request.MatchId, request.Session.Token));
+            lobbies.ReconnectMatch(CreatePresenceRequest(options.LobbyCode, request.MatchId, token));
         }
 
         MatchSyncRequest sync = new()
         {
             LobbyCode = options.LobbyCode,
             MatchId = request.MatchId,
-            SessionToken = request.Session.Token,
-            Known = options.Baseline is null ? null : MatchSynchronization.Describe(options.Baseline)
+            SessionToken = token,
+            Known = options.Known
         };
         MatchSyncUpdate update = lobbies.GetMatchUpdate(sync);
-        long sampleTimestamp = _turnClock.GetTimestamp();
-        if (update.MatchId != request.MatchId)
-        {
-            throw new InvalidDataException("The match update belongs to a different match.");
-        }
-
-        MatchSyncState state = MatchSynchronization.Apply(update, options.Baseline, request.Session.PlayerId);
-        long? supersededRevision = update.BaseRevision is null && sync.Known?.Revision > update.Revision
-            ? sync.Known.Revision : null;
-        return (state, sampleTimestamp, supersededRevision);
+        long receivedAt = _turnClock.GetTimestamp();
+        MatchUpdateRules.Validate(update, (request.MatchId, playerId), options.Known);
+        return (update, receivedAt);
     }
 
-    internal void ApplyBoardAndHand(MatchBoardSnapshot board, MatchPrivateHand? hand, long? receivedAt = null)
+    private void ValidatePresentation(MatchSyncUpdate update, Guid playerId)
     {
-        SessionSnapshot? session = _session?.GetActiveSession();
-        if (session is not null && _matchId != Guid.Empty && board.MatchId == _matchId
-            && board.Revision >= _currentBoardRevision)
+        List<MatchBoardPlayer> players = update.Players ?? _voting.Players;
+        MatchTurn turn = update.Turn ?? _turn;
+        MatchPresence presence = update.Presence ?? _presence;
+        if (turn.DeadlineUtc.HasValue && !players.Exists(player => player.PlayerId == turn.CurrentTurnPlayerId)
+            || update.Hand is { } hand && (presence.Expelled.Contains(playerId)
+                || hand.VotingRevision != (update.Voting?.Revision ?? _voting.Revision)))
         {
-            bool expelled = board.ExpelledPlayerIds.Contains(session.PlayerId);
-            bool validHand = IsValidHand(hand, session.PlayerId, board.Revision);
-            ApplyBoardAndUpdateClock(board, receivedAt);
-
-            ReplacePrivateHand(!expelled && validHand ? hand : null);
-            ErrorMessage = expelled || validHand ? string.Empty : _text.Get("Error.Unknown");
+            throw new InvalidDataException("The match groups contradict the current presentation.");
         }
     }
 
-    private bool IsValidHand(MatchPrivateHand? hand, Guid playerId, long boardRevision)
+    internal bool ApplyMatchUpdate(MatchSyncUpdate update, long? receivedAt, MatchSyncCursor? known)
     {
-        return hand is not null && hand.MatchId == _matchId && hand.PlayerId == playerId
-            && (hand.Revision is null || hand.Revision == boardRevision);
+        bool allowed = MatchBoardRevision.CanApply((update.MatchId, update.Revision),
+            (_matchId, _currentBoardRevision), update.BaseRevision is null
+                && known?.Revision == _currentBoardRevision && known?.Instance != update.Cursor?.Instance);
+        if (allowed)
+        {
+            ApplyGroups(update, receivedAt);
+        }
+
+        return allowed;
     }
 
-    private void ApplyBoardAndUpdateClock(MatchBoardSnapshot board, long? receivedAt)
+    private void ApplyGroups(MatchSyncUpdate update, long? receivedAt)
     {
-        if (!ApplyBoard(board, receivedAt) && board.ServerTimeUtc.HasValue)
+        Guid localPlayer = _session?.PlayerId ?? update.PlayerId;
+        ValidatePresentation(update, localPlayer);
+        MatchSyncCursor? previous = _syncCursor?.Cursor;
+        _syncCursor = null;
+        PrepareGroups(update, localPlayer);
+        ApplyBoardPresentation(update, localPlayer);
+        bool refreshHand = update.BaseRevision is null || update.Cursor?.Hand != previous?.Hand;
+        ApplyHandPresentation(update, (refreshHand, localPlayer));
+        SetBoardClocks(localPlayer, update.ServerTimeUtc, receivedAt);
+        RefreshTurnCountdown();
+        if (update.Presence is not null)
         {
-            SetBoardClocks(board, _session?.GetActiveSession()?.PlayerId, receivedAt);
-            RefreshTurnCountdown();
+            RefreshPresenceNotice();
+        }
+
+        _currentBoardRevision = update.Revision;
+        RefreshTurnCommands();
+        ErrorMessage = string.Empty;
+    }
+
+    private void PrepareGroups(MatchSyncUpdate update, Guid localPlayer)
+    {
+        if (update.Revision < _currentBoardRevision)
+        {
+            _readDemand.Reset(update.Revision);
+        }
+
+        _turn = update.Turn ?? _turn;
+        _presence = update.Presence ?? _presence;
+        _voting.ApplyGroups(update, localPlayer);
+    }
+
+    private void ApplyBoardPresentation(MatchSyncUpdate update, Guid localPlayer)
+    {
+        if (update.Turn is not null || update.Players is not null)
+        {
+            ApplyTurnPresentation(localPlayer);
+        }
+
+        if (update.Turn is not null || update.Players is not null || update.Voting is not null)
+        {
+            RefreshPlayers();
+        }
+
+        if (update.Piles is not null)
+        {
+            UpdatePiles(update.Piles);
+        }
+
+        if (update.RecentMoves is not null)
+        {
+            _recentMoves = update.RecentMoves;
+            RefreshMoveHistory();
+        }
+
+        ApplyResults(update, localPlayer);
+    }
+
+    private void ApplyResults(MatchSyncUpdate update, Guid localPlayer)
+    {
+        if (update.Rounds is not null || update.Turn?.EndReason is not null and not MatchEndReason.None
+            || (update.BaseRevision is null && Results.HasFinalResult))
+        {
+            int previousRoundCount = RoundSummaries.Count;
+            Results.ApplyGroups(update, localPlayer);
+            if (previousRoundCount != RoundSummaries.Count)
+            {
+                OnPropertyChanged(nameof(RoundSummaries));
+            }
+        }
+
+        if (update.Turn is not null || update.Presence is not null)
+        {
+            RefreshExitLabels();
+        }
+    }
+
+    private void ApplyHandPresentation(MatchSyncUpdate update, (bool Changed, Guid LocalPlayer) hand)
+    {
+        bool expelled = _presence.Expelled.Contains(hand.LocalPlayer);
+        if (hand.Changed)
+        {
+            ReplacePrivateHand(expelled ? null : update.Hand);
+        }
+        else
+        {
+            _hasCurrentHand = !expelled;
+            if (update.Piles is not null)
+            {
+                RefreshLegalPlacement();
+            }
+
+            if (update.Turn is not null || update.Players is not null || update.Voting is not null)
+            {
+                RefreshExpulsionPrompts();
+            }
         }
     }
 
@@ -478,9 +597,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         if (request.Generation == _generation)
         {
             IsLoadingBoard = false;
-            bool needsRefresh = _pendingBoardRefresh && (_notifiedRevision > _currentBoardRevision || !_hasCurrentHand);
-            _pendingBoardRefresh = false;
-            if (needsRefresh && !_boardRetry.IsPending && IsCurrent(request.Session, request.MatchId, request.Generation))
+            bool needsRefresh = _readDemand.Complete(_currentBoardRevision, HasCurrentPrivateGroup());
+            if ((needsRefresh || _isBoardInvalidated) && !_boardRetry.IsPending
+                && IsCurrent(request.Session, request.MatchId, request.Generation))
             {
                 _ = RefreshBoardAsync();
             }
@@ -489,23 +608,17 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private async Task ReportBoardFailureAsync(Exception exception, BoardRequestIdentity request, bool isBoardRead)
     {
-        Debug.WriteLine($"Match operation failed: {exception.GetType().Name} (0x{exception.HResult:X8}).");
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (IsCurrent(request.Session, request.MatchId, request.Generation))
             {
-                bool awaitingNotifiedRevision = _notifiedRevision > _currentBoardRevision;
-                if (!NeedsReconnect && IsRetryableBoardFailure(exception, isBoardRead, awaitingNotifiedRevision))
+                bool awaitingNotifiedRevision = _readDemand.RequiredRevision > _currentBoardRevision;
+                FailureKind failure = CommunicationFailureClassifier.Classify(exception);
+                bool canRetry = IsRetryableBoardFailure(exception, isBoardRead, awaitingNotifiedRevision);
+                bool scheduled = !NeedsReconnect && canRetry && _boardRetry.TrySchedule();
+                if (!scheduled)
                 {
-                    _boardRetry.Schedule();
-                }
-                else if (exception is TimeoutException or (CommunicationException and not FaultException))
-                {
-                    SetNeedsReconnect(true);
-                }
-                else if (isBoardRead)
-                {
-                    _boardRetry.Reset();
+                    StopBoardRetry(failure);
                 }
 
                 ErrorMessage = _boardRetry.IsPending ? _text.Get("Match.Connection.SyncRetry")
@@ -518,77 +631,51 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         });
     }
 
+    private void StopBoardRetry(FailureKind failure)
+    {
+        _boardRetry.CancelPending();
+        if (CommunicationFailureClassifier.CanReconnect(failure))
+        {
+            SetNeedsReconnect(true);
+        }
+        else
+        {
+            _readDemand.ClearPending();
+            _isBoardInvalidated = false;
+        }
+    }
+
     internal static bool IsRetryableBoardFailure(Exception exception, bool isBoardRead, bool awaitingNotifiedRevision)
     {
         return isBoardRead && (exception is FaultException<ServiceFault>
             { Detail.ErrorCode: ServiceErrorCodes.Unexpected }
-            || (exception is TimeoutException && awaitingNotifiedRevision));
+            || (CommunicationFailureClassifier.Classify(exception) == FailureKind.Timeout && awaitingNotifiedRevision));
     }
 
-    public bool ApplyBoard(MatchBoardSnapshot board)
+    private void ApplyTurnPresentation(Guid localPlayer)
     {
-        return ApplyBoard(board, null);
-    }
-
-    private bool ApplyBoard(MatchBoardSnapshot board, long? receivedAt)
-    {
-        bool accepted = _boardRevision.TryAdvance(board, _matchId);
-        if (accepted)
+        RoundLabel = _turn.RoundNumber?.ToString() ?? "—";
+        MatchBoardPlayer? current = _voting.Players.Find(player => player.PlayerId == _turn.CurrentTurnPlayerId);
+        _turnPlayerName = current?.Username;
+        _isMyTurn = current is not null && current.PlayerId == localPlayer;
+        if (!_isMyTurn || _turnDeadlineUtc != _turn.DeadlineUtc)
         {
-            _hasCurrentHand = false;
-            Guid? localPlayerId = _session?.GetActiveSession()?.PlayerId;
-            _voting.ApplyBoard(board, localPlayerId);
-            RefreshPlayers();
-            RefreshExpulsionPrompts();
-
-            _currentBoardRevision = board.Revision;
-            UpdatePiles(board.Piles);
-
-            int previousRoundCount = RoundSummaries.Count;
-            Results.ApplyBoard(board, localPlayerId);
-            RefreshExitLabels();
-            if (previousRoundCount != RoundSummaries.Count)
-            {
-                OnPropertyChanged(nameof(RoundSummaries));
-            }
-
-            _recentMoves = board.RecentMoves;
-            RefreshMoveHistory();
-            RoundLabel = board.RoundNumber?.ToString() ?? "—";
-            MatchBoardPlayer? current = board.Players.Find(player =>
-                player.PlayerId == board.CurrentTurnPlayerId);
-            _turnPlayerName = current?.Username;
-            _isMyTurn = current is not null && current.PlayerId == localPlayerId;
-            if (!_isMyTurn || _turnDeadlineUtc != board.TurnDeadlineUtc)
-            {
-                SelectedPile = null;
-                ClearMasterPlanDraft();
-            }
-
-            _turnDeadlineUtc = board.TurnDeadlineUtc;
-            SetBoardClocks(board, localPlayerId, receivedAt);
-            _wasExpelledForInactivity = localPlayerId is Guid playerId && board.InactivePlayerIds.Contains(playerId);
-            RefreshTurnCountdown();
-            RefreshPresenceNotice();
-            OnPropertyChanged(nameof(CurrentTurnLabel));
-            RefreshTurnCommands();
-            ErrorMessage = string.Empty;
+            SelectedPile = null;
+            ClearMasterPlanDraft();
         }
 
-        return accepted;
+        _turnDeadlineUtc = _turn.DeadlineUtc;
+        OnPropertyChanged(nameof(CurrentTurnLabel));
     }
 
     private void RefreshPlayers()
     {
         Guid? selectedPlayerId = SelectedPlayer?.PlayerId;
         Players.Clear();
-        if (_voting.Board is MatchBoardSnapshot board)
+        Guid? localPlayerId = _session?.PlayerId;
+        foreach (MatchBoardPlayer player in _voting.Players)
         {
-            Guid? localPlayerId = _session?.GetActiveSession()?.PlayerId;
-            foreach (MatchBoardPlayer player in board.Players)
-            {
-                Players.Add(CreatePlayerRow(player, board.CurrentTurnPlayerId, localPlayerId));
-            }
+            Players.Add(CreatePlayerRow(player, _turn.CurrentTurnPlayerId, localPlayerId));
         }
 
         SelectedPlayer = Players.FirstOrDefault(player => player.PlayerId == selectedPlayerId);
@@ -600,8 +687,10 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         MatchExpulsionVoteSummary? ballot = _voting.FindBallot(targetId);
         long ballotId = ballot?.BallotId ?? 0;
         bool legacyBallot = ballot is { BallotId: 0, IsRejected: false };
-        bool canShowVote = _voting.IsEligibleTarget(targetId) && (legacyBallot || CanRequestExpulsion(targetId, ballotId));
-        MatchExpulsionDecision decision = legacyBallot ? MatchExpulsionDecision.Support : MatchExpulsionDecision.Request;
+        bool canShowVote = _voting.IsEligibleTarget(targetId)
+            && (legacyBallot || CanRequestExpulsion(targetId, ballotId));
+        MatchExpulsionDecision decision =
+            legacyBallot ? MatchExpulsionDecision.Support : MatchExpulsionDecision.Request;
         return new MatchPlayerRow
         {
             PlayerId = targetId,
@@ -825,44 +914,38 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             : Task.CompletedTask;
     }
 
-    private async Task SubmitTurnAsync(Func<ILobbyClient, string, MatchBoardSnapshot> submit)
+    private async Task SubmitTurnAsync(Func<ILobbyClient, string, MatchActionReceipt> submit)
     {
-        SessionSnapshot? session = _session?.GetActiveSession();
+        long? session = _session?.Generation;
         if (session is not null && _lobbies is not null && _guard?.HasActiveSession() == true)
         {
-            BoardRequestIdentity request = new(session, _matchId, _generation);
+            BoardRequestIdentity request = new(session.Value, _matchId, _generation);
             _isSubmittingTurn = true;
             RefreshTurnCommands();
             ErrorMessage = string.Empty;
             try
             {
-                MatchBoardSnapshot board = await Task.Run(() => submit(_lobbies, session.Token));
-                await Dispatcher.UIThread.InvokeAsync(() => ApplyTurnResult(board, request));
+                MatchActionReceipt receipt = await Task.Run(() =>
+                    _session!.RunWithToken(session, token => submit(_lobbies, token)));
+                await Dispatcher.UIThread.InvokeAsync(() => ApplyTurnResult(receipt, request));
             }
-            catch (FaultException<ServiceFault> exception)
-                when (exception.Detail.ErrorCode is "MATCH_STALE_REVISION" or "MATCH_TURN_EXPIRED"
-                    or "MATCH_STALE_VOTE" or "MATCH_ALREADY_VOTED")
+            catch (FaultException<ServiceFault> ex)
+                when (ex.Detail.ErrorCode is ServiceErrorCodes.MatchStaleRevision or ServiceErrorCodes.MatchTurnExpired
+                    or ServiceErrorCodes.MatchStaleVote or ServiceErrorCodes.MatchAlreadyVoted)
             {
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (IsCurrent(request.Session, request.MatchId, request.Generation))
                     {
                         _hasCurrentHand = false;
-                        if (IsLoadingBoard)
-                        {
-                            _pendingBoardRefresh = true;
-                        }
-                        else
-                        {
-                            _ = RefreshBoardAsync();
-                        }
+                        QueueBoardRefresh();
                     }
                 });
-                await ReportBoardFailureAsync(exception, request, isBoardRead: false);
+                await ReportBoardFailureAsync(ex, request, isBoardRead: false);
             }
-            catch (Exception exception)
+            catch (Exception ex)
             {
-                await ReportBoardFailureAsync(exception, request, isBoardRead: false);
+                await ReportBoardFailureAsync(ex, request, isBoardRead: false);
             }
             finally
             {
@@ -878,20 +961,21 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         }
     }
 
-    private void ApplyTurnResult(MatchBoardSnapshot board, BoardRequestIdentity request)
+    private void ApplyTurnResult(MatchActionReceipt receipt, BoardRequestIdentity request)
     {
-        if (IsCurrent(request.Session, request.MatchId, request.Generation))
+        if (receipt.MatchId == request.MatchId
+            && IsCurrent(request.Session, request.MatchId, request.Generation)
+            && (receipt.Revision > _currentBoardRevision || !HasCurrentPrivateGroup()))
         {
-            ApplyBoard(board);
-            if (IsLoadingBoard)
-            {
-                _pendingBoardRefresh = true;
-            }
-            else
-            {
-                _ = RefreshBoardAsync();
-            }
+            _readDemand.Require(receipt.Revision);
+            _hasCurrentHand = false;
+            QueueBoardRefresh();
         }
+    }
+
+    private bool HasCurrentPrivateGroup()
+    {
+        return _hasCurrentHand || (_session?.PlayerId is Guid playerId && _presence.Expelled.Contains(playerId));
     }
 
     private void ReplacePrivateHand(MatchPrivateHand? hand)
@@ -907,8 +991,6 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             ClearMasterPlanDraft();
         }
 
-        _hasLegalPlacement = hand is not null
-            && MatchTurnRules.HasLegalPlacement(Piles.Select(pile => pile.TopCardNumber), hand.Cards);
         if (hand is not null)
         {
             foreach (int card in hand.Cards)
@@ -922,7 +1004,13 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             }
         }
 
-        RefreshTurnCommands();
+        RefreshLegalPlacement();
+    }
+
+    private void RefreshLegalPlacement()
+    {
+        _hasLegalPlacement = Piles.Any(pile =>
+            Hand.Any(card => MatchTurnRules.CanPlace(pile.TopCardNumber, card.CardNumber)));
     }
 
     private void RefreshTurnCommands()
@@ -1012,12 +1100,17 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         }
     }
 
-    private void SetBoardClocks(MatchBoardSnapshot board, Guid? playerId, long? receivedAt)
+    private void SetBoardClocks(Guid playerId, DateTimeOffset? serverTime, long? receivedAt)
     {
-        _turnClock.SetDeadline(board.TurnDeadlineUtc, board.ServerTimeUtc, receivedAt);
-        DateTimeOffset? presenceDeadline = playerId is Guid id
-            && board.PresenceDeadlinesUtc.TryGetValue(id, out DateTimeOffset deadline) ? deadline : null;
-        _presenceClock.SetDeadline(presenceDeadline, board.ServerTimeUtc, receivedAt);
+        _turnClock.SetDeadline(_turn.DeadlineUtc, serverTime, receivedAt);
+        DateTimeOffset? presenceDeadline = null;
+        if (_presence.DeadlinesUtc.TryGetValue(playerId, out DateTimeOffset deadline))
+        {
+            presenceDeadline = deadline;
+        }
+
+        _wasExpelledForInactivity = _presence.Inactive.Contains(playerId);
+        _presenceClock.SetDeadline(presenceDeadline, serverTime, receivedAt);
     }
 
     private void RefreshTurnCountdown()
@@ -1041,12 +1134,12 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         }
     }
 
-    private sealed record BoardRequestIdentity(SessionSnapshot Session, Guid MatchId, int Generation);
+    private sealed record BoardRequestIdentity(long Session, Guid MatchId, int Generation);
 
-    private bool IsCurrent(SessionSnapshot original, Guid matchId, int generation)
+    private bool IsCurrent(long? original, Guid matchId, int generation)
     {
         return generation == _generation && _matchId == matchId
-            && _guard is not null && _guard.IsCurrent(original);
+            && _guard is not null && original is long active && _guard.IsCurrent(active);
     }
 
     public ObservableCollection<MatchPlayerRow> Players { get; } = new();
@@ -1149,8 +1242,8 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     public string PlayCardText => _text.Get("Match.PlayCard");
     public string DismantleTowerText => _text.Get("Match.DismantleTower");
     private bool IsReturningToMenu => Results.HasFinalResult
-        || (_session?.GetActiveSession()?.PlayerId is Guid playerId
-            && _voting.Board?.ExpelledPlayerIds.Contains(playerId) == true);
+        || (_session?.PlayerId is Guid playerId
+            && _presence.Expelled.Contains(playerId));
 
     public string ExitText => _text.Get(IsReturningToMenu ? "Match.Exit.ReturnHome" : "Match.Exit");
     public string ExitConfirmTitleText => _text.Get(IsReturningToMenu
@@ -1239,7 +1332,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         }
         else if (move.ActionKind is MatchBoardActionKind.LeftMatch or MatchBoardActionKind.ExpelledByVote)
         {
-            label = string.Format(_text.Get("Match.Move.LeftMatch"), move.PlayerUsername);
+            string key = move.ActionKind == MatchBoardActionKind.ExpelledByVote
+                ? "Match.Move.ExpelledByVote" : "Match.Move.LeftMatch";
+            label = string.Format(_text.Get(key), move.PlayerUsername);
         }
         else
         {
@@ -1284,21 +1379,24 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private async Task ConfirmExitAsync()
     {
-        SessionSnapshot? session = _session?.GetActiveSession();
+        long? session = _session?.Generation;
         if (CanConfirmExit() && session is not null && _guard?.HasActiveSession() == true && _lobbies is not null)
         {
-            BoardRequestIdentity identity = new(session, _matchId, _generation);
+            BoardRequestIdentity identity = new(session.Value, _matchId, _generation);
             MatchLeaveRequest request = new()
             {
                 MatchId = _matchId,
-                LobbyCode = _lobbyCode,
-                SessionToken = session.Token
+                LobbyCode = _lobbyCode
             };
             ExitErrorMessage = string.Empty;
             SetLeavingMatch(true);
             try
             {
-                bool left = await Task.Run(() => _lobbies.LeaveMatch(request));
+                bool left = await Task.Run(() => _session!.RunWithToken(session, token =>
+                {
+                    request.SessionToken = token;
+                    return _lobbies.LeaveMatch(request);
+                }));
                 await Dispatcher.UIThread.InvokeAsync(() => ApplyExitResult(identity, left));
             }
             catch (Exception ex)
@@ -1324,7 +1422,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         {
             if (left)
             {
-                ReturnToMenu();
+                ReturnToMenu(identity.Session);
             }
             else
             {
@@ -1333,15 +1431,21 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         }
     }
 
-    private void ReturnToMenu()
+    private void ReturnToMenu(long? generation)
     {
         try
         {
-            _lobbies?.Disconnect();
+            if (generation is long current)
+            {
+                _lobbies?.Disconnect(current);
+            }
         }
         finally
         {
-            _navigation?.NavigateTo(NavigationPage.Home);
+            if (generation is long current && _session?.IsCurrent(current) == true)
+            {
+                _navigation?.NavigateTo(NavigationPage.Home);
+            }
         }
     }
 

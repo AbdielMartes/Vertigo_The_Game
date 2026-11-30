@@ -73,19 +73,19 @@ public sealed class LobbyMatchActivationTests
 
     private sealed class CommitThenThrowStarter : IMatchSessionStarter
     {
-        private readonly Dictionary<Guid, MatchSessionSnapshot> _registered = new();
+        private readonly Dictionary<Guid, MatchCreation> _registered = new();
         private bool _throwAfterCommit = true;
 
         public int CallCount { get; private set; }
         public int CreatedCount => _registered.Count;
         public Guid CreatedMatchId => Assert.Single(_registered.Values).MatchId;
 
-        public MatchSessionSnapshot Start(MatchStartRequest request)
+        public MatchCreation Start(MatchStartRequest request)
         {
             CallCount++;
-            if (!_registered.TryGetValue(request.LobbyInstanceId, out MatchSessionSnapshot? session))
+            if (!_registered.TryGetValue(request.LobbyInstanceId, out MatchCreation? session))
             {
-                session = new MatchSessionSnapshot
+                session = new MatchCreation
                 {
                     MatchId = Guid.NewGuid(),
                     LobbyInstanceId = request.LobbyInstanceId,
@@ -148,7 +148,7 @@ public sealed class LobbyMatchActivationTests
             _wrongLobby = wrongLobby;
         }
 
-        public MatchSessionSnapshot Start(MatchStartRequest request)
+        public MatchCreation Start(MatchStartRequest request)
         {
             Count++;
             if (_shouldThrow)
@@ -156,7 +156,7 @@ public sealed class LobbyMatchActivationTests
                 throw new InvalidOperationException("Simulated game failure.");
             }
 
-            return new MatchSessionSnapshot
+            return new MatchCreation
             {
                 MatchId = Guid.NewGuid(),
                 LobbyInstanceId = request.LobbyInstanceId,

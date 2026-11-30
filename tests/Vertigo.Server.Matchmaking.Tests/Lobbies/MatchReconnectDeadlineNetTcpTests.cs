@@ -1,10 +1,11 @@
+using Vertigo.Testing;
 using System.ServiceModel;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Contracts.Callbacks;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
-using Vertigo.Contracts.Synchronization;
+using Vertigo.Server.Game.Matches.Models;
 using Vertigo.Server.Matchmaking.Lobbies.Services;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
 
@@ -27,7 +28,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
         try
         {
             string code = StartMatch(players);
-            MatchBoardSnapshot started = players[0].Channel.GetMatchBoard(code, players[0].Session.Token);
+            MatchObservation started = players[0].Channel.ReadBoard(code, players[0].Session.Token);
             Player target = players.Single(player => player.Session.PlayerId == started.CurrentTurnPlayerId);
             Player observer = players.First(player => player != target);
             MatchPrivateHand original = target.Channel.GetMatchPrivateHand(code, target.Session.Token);
@@ -38,11 +39,11 @@ public sealed class MatchReconnectDeadlineNetTcpTests
             DateTimeOffset turnDeadline = started.TurnDeadlineUtc!.Value;
             clock.Set(turnDeadline.AddTicks(-1));
             lobby.ProcessExpiredMatchTurns();
-            Assert.Equal(started.Revision, observer.Channel.GetMatchBoard(code, observer.Session.Token).Revision);
+            Assert.Equal(started.Revision, observer.Channel.ReadBoard(code, observer.Session.Token).Revision);
 
             clock.Set(turnDeadline);
             lobby.ProcessExpiredMatchTurns();
-            MatchBoardSnapshot skipped = observer.Channel.GetMatchBoard(code, observer.Session.Token);
+            MatchObservation skipped = observer.Channel.ReadBoard(code, observer.Session.Token);
             Assert.Equal(MatchBoardActionKind.TurnSkipped, skipped.RecentMoves.Last().ActionKind);
             Assert.NotEqual(target.Session.PlayerId, skipped.CurrentTurnPlayerId);
             DateTimeOffset graceDeadline = skipped.PresenceDeadlinesUtc[target.Session.PlayerId];
@@ -66,7 +67,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
 
                 clock.Set(graceDeadline.AddTicks(Math.Max(offset, 0)));
                 lobby.ProcessExpiredMatchTurns();
-                MatchBoardSnapshot after = observer.Channel.GetMatchBoard(code, observer.Session.Token);
+                MatchObservation after = observer.Channel.ReadBoard(code, observer.Session.Token);
                 Assert.Equal(started.MatchId, after.MatchId);
                 Assert.Equal(MatchEndReason.None, after.EndReason);
                 Assert.Equal(!canReconnect, after.ExpelledPlayerIds.Contains(target.Session.PlayerId));
@@ -93,13 +94,126 @@ public sealed class MatchReconnectDeadlineNetTcpTests
         }
     }
 
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_UsesPreviousCursor()
+    {
+        MatchClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
+        using DuplexChannelFactory<ILobbyService> channels =
+            server.CreateDuplexFactory<ILobbyService>(new LobbyCallback());
+        Player[] players = Enumerable.Range(0, 6)
+            .Select(_ => new Player(server.Guests.Create(), channels.CreateChannel())).ToArray();
+        ILobbyService? resumedChannel = null;
+        try
+        {
+            string code = StartMatch(players);
+            MatchObservation started = players[0].Channel.ReadBoard(code, players[0].Session.Token);
+            Player target = players.Single(player => player.Session.PlayerId == started.CurrentTurnPlayerId);
+            Player observer = players.First(player => player != target);
+            MatchRead previous = target.Channel.ReadMatch(code, target.Session.Token);
+            ((IClientChannel)target.Channel).Abort();
+            await WaitForDisconnectAsync(observer, code, target.Session.PlayerId);
+
+            clock.Set(started.TurnDeadlineUtc!.Value);
+            server.Services.GetRequiredService<LobbyService>().ProcessExpiredMatchTurns();
+            MatchObservation board = PlayWhileAway(players, observer, code);
+            MatchActionReceipt vote = observer.Channel.VoteToExpelMatchPlayer(new MatchExpulsionVoteRequest
+            {
+                LobbyCode = code, SessionToken = observer.Session.Token, MatchId = started.MatchId,
+                TargetPlayerId = target.Session.PlayerId, ExpectedVotingRevision = board.VotingRevision
+            });
+            resumedChannel = channels.CreateChannel();
+
+            VerifyResumedGroups(resumedChannel, (code, target.Session, vote), previous);
+        }
+        finally
+        {
+            (resumedChannel as IClientChannel)?.Abort();
+            foreach (Player player in players)
+            {
+                ((IClientChannel)player.Channel).Abort();
+            }
+
+            channels.Abort();
+        }
+    }
+
+    private static MatchObservation PlayWhileAway(IReadOnlyList<Player> players, Player observer, string code)
+    {
+        MatchObservation board = observer.Channel.ReadBoard(code, observer.Session.Token);
+        for (int turn = 0; turn < 3; turn++)
+        {
+            Player active = players.Single(player => player.Session.PlayerId == board.CurrentTurnPlayerId);
+            PlayAvailableAction(active, board, code);
+            board = observer.Channel.ReadBoard(code, observer.Session.Token);
+        }
+
+        return board;
+    }
+
+    private static void PlayAvailableAction(Player active, MatchObservation board, string code)
+    {
+        string token = active.Session.Token;
+        MatchPrivateHand hand = active.Channel.GetMatchPrivateHand(code, token);
+        var legal = (from pile in board.Piles
+                     from card in hand.Cards
+                     where pile.TopCardNumber is int top && MatchPlacementRules.IsValid(top, card)
+                     select (pile.Position, Card: card)).FirstOrDefault();
+        if (legal.Position > 0)
+        {
+            active.Channel.PlaceMatchCard(new MatchPlaceRequest
+            {
+                LobbyCode = code, SessionToken = token, ExpectedRevision = board.Revision,
+                PilePosition = legal.Position, CardNumber = legal.Card
+            });
+        }
+        else
+        {
+            active.Channel.DismantleMatchTower(new MatchDismantleRequest
+            {
+                LobbyCode = code, SessionToken = token, ExpectedRevision = board.Revision,
+                PilePosition = board.Piles.First(pile => pile.TopCardNumber.HasValue).Position
+            });
+        }
+    }
+
+    private static void VerifyResumedGroups(ILobbyService channel,
+        (string Code, AuthenticatedSession Player, MatchActionReceipt Vote) access, MatchRead previous)
+    {
+        Guid matchId = previous.Board.MatchId;
+        channel.ReconnectMatch(new MatchPresenceRequest
+        {
+            LobbyCode = access.Code, MatchId = matchId, SessionToken = access.Player.Token
+        });
+        MatchSyncUpdate update = channel.GetMatchUpdate(new MatchSyncRequest
+        {
+            LobbyCode = access.Code, MatchId = matchId, SessionToken = access.Player.Token,
+            Known = previous.Cursor
+        });
+        MatchRead received = MatchReads.Apply(update, previous, access.Player.PlayerId);
+
+        Assert.Equal(previous.Board.Revision, update.BaseRevision);
+        Assert.Equal(access.Vote.Revision, update.Revision);
+        Assert.True(update.Revision >= previous.Board.Revision + 5);
+        Assert.Equal(previous.Cursor!.Instance, update.Cursor!.Instance);
+        Assert.NotNull(update.RecentMoves);
+        Assert.NotNull(update.Turn);
+        Assert.Equal(access.Player.PlayerId, Assert.Single(received.Board.ExpulsionVotes).TargetPlayerId);
+        Assert.Null(update.Rounds);
+        Assert.Null(update.Hand);
+        Assert.Equal(previous.Hand!.Cards, received.Hand!.Cards);
+    }
+
     private static void VerifyAccepted(ILobbyService channel, MatchPresenceRequest request, MatchPrivateHand original)
     {
         Assert.Equal(request.LobbyCode, channel.ReconnectMatch(request).LobbyCode);
         MatchPrivateHand resumed = channel.GetMatchPrivateHand(request.LobbyCode, request.SessionToken);
         Assert.Equal(original.PlayerId, resumed.PlayerId);
         Assert.Equal(original.Cards, resumed.Cards);
-        MatchBoardSnapshot confirmed = channel.ConfirmMatchPresence(request);
+        MatchActionReceipt receipt = channel.ConfirmMatchPresence(request);
+        MatchObservation confirmed = channel.ReadBoard(request.LobbyCode, request.SessionToken);
+        Assert.Equal(receipt.Revision, confirmed.Revision);
+        Assert.Equal(receipt.MatchId, confirmed.MatchId);
         Assert.Equal(request.MatchId, confirmed.MatchId);
         Assert.DoesNotContain(original.PlayerId, confirmed.PresenceDeadlinesUtc.Keys);
     }
@@ -119,7 +233,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
     private static void VerifyExpelled(ILobbyService channel, MatchPresenceRequest request, Guid playerId)
     {
         Assert.Equal(request.LobbyCode, channel.ReconnectMatch(request).LobbyCode);
-        MatchBoardSnapshot board = channel.GetMatchBoard(request.LobbyCode, request.SessionToken);
+        MatchObservation board = channel.ReadBoard(request.LobbyCode, request.SessionToken);
         MatchPrivateHand hand = channel.GetMatchPrivateHand(request.LobbyCode, request.SessionToken);
         Assert.Equal(request.MatchId, board.MatchId);
         Assert.Contains(playerId, board.InactivePlayerIds);
@@ -132,7 +246,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
             LobbyCode = request.LobbyCode,
             SessionToken = request.SessionToken
         });
-        MatchSyncState synced = MatchSynchronization.Apply(update, null, playerId);
+        MatchRead synced = MatchReads.Apply(update, null, playerId);
         Assert.Equal(request.MatchId, synced.Board.MatchId);
         Assert.Contains(playerId, synced.Board.InactivePlayerIds);
         Assert.Null(synced.Hand);

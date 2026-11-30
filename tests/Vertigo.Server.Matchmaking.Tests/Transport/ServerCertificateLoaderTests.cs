@@ -10,12 +10,17 @@ public sealed class ServerCertificateLoaderTests
     private const string CertificatePasswordKey = "Network:Certificate:Password";
     private const string TestPassword = "test-password";
 
-    [Fact]
-    public void Load_WithValidRelativePath_LoadsServerPrivateKey()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Load_WithPortablePath_LoadsServerPrivateKey(bool useRelativePath)
     {
         using TestCertificates material = new();
-        string pfx = material.SavePfx(TestPassword);
-        IConfiguration configuration = Configure(Path.GetRelativePath(AppContext.BaseDirectory, pfx), TestPassword);
+        string original = material.SavePfx(TestPassword);
+        string pfx = Path.Combine(Path.GetDirectoryName(original)!, "certificado Vértigo.pfx");
+        File.Move(original, pfx);
+        string configuredPath = useRelativePath ? Path.GetRelativePath(AppContext.BaseDirectory, pfx) : pfx;
+        IConfiguration configuration = Configure(configuredPath, TestPassword);
 
         using X509Certificate2 loaded = ServerCertificateLoader.Load(configuration);
 

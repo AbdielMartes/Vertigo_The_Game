@@ -1,3 +1,5 @@
+using Vertigo.Server.DataAccess.Repositories;
+using Vertigo.Server.PlayerManagement.Pagination;
 using CoreWCF;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Internal;
@@ -8,6 +10,7 @@ namespace Vertigo.Server.Matchmaking.Invitations.Services;
 public sealed class LobbyInvitationOperations
 {
     private const int MaximumInvitationsPerRequest = 5;
+    private const int CandidateBatchSize = DirectoryPageLimits.MaximumSize;
 
     private readonly LobbyInvitationFriendLookup _friendLookup;
     private readonly ILobbyDirectory _lobbyDirectory;
@@ -25,16 +28,30 @@ public sealed class LobbyInvitationOperations
 
     internal List<FriendEntry> GetInvitableFriendsForPlayer(InvitableFriendsQuery request)
     {
-        bool isValid = request is not null && request.PlayerId != Guid.Empty;
-
-        if (!isValid)
+        if (request is null || request.PlayerId == Guid.Empty)
         {
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }
 
-        LobbyOverview lobby = FindLobbyOfMember(request!.LobbyCode, request.PlayerId);
+        LobbyOverview lobby = FindLobbyOfMember(request.LobbyCode, request.PlayerId);
 
-        return FindInvitableFriends(request.PlayerId, lobby);
+        return DirectoryPages.RequireLegacyResult(ReadInvitableFriends(request.PlayerId, lobby,
+            (DirectoryPages.LegacyMaximumSize + 1, null)));
+    }
+
+    internal DirectoryPage<FriendEntry, PlayerDirectoryCursor> GetInvitableFriendsPage(InvitableFriendsQuery access,
+        DirectoryPageRequest<PlayerDirectoryCursor> request)
+    {
+        LobbyOverview lobby = FindLobbyOfMember(access.LobbyCode, access.PlayerId);
+        DirectoryPages.RequireRequest(request,
+            cursor => DirectoryPages.IsValidPlayerCursor(
+                cursor, PlayerDirectoryKind.InvitableFriends, lobby.LobbyCode));
+        List<FriendEntry> friends = ReadInvitableFriends(access.PlayerId, lobby, (request.Size + 1, request.Cursor));
+        return DirectoryPages.Create(friends, request.Size, last => new PlayerDirectoryCursor
+        {
+            Kind = PlayerDirectoryKind.InvitableFriends, LobbyCode = lobby.LobbyCode,
+            Username = last.Username, PlayerId = last.PlayerId
+        });
     }
 
     internal List<Guid> SendLobbyInvitationsForPlayer(LobbyInvitations request)
@@ -62,9 +79,9 @@ public sealed class LobbyInvitationOperations
             throw CreateFault(ServiceErrorCodes.LobbyFull, ServiceMessageKeys.LobbyFull);
         }
 
-        List<FriendEntry> invitableFriends = FindInvitableFriends(request.SenderId, lobby)
-            .Where(friend => request.TargetIds.Contains(friend.PlayerId))
-            .ToList();
+        PlayerNamePageQuery candidates = new(MaximumInvitationsPerRequest) { CandidateIds = request.TargetIds };
+        List<FriendEntry> invitableFriends = _friendLookup.ReadBatch(request.SenderId, candidates)
+            .Where(friend => IsInvitable(friend, lobby)).ToList();
 
         foreach (FriendEntry friend in invitableFriends)
         {
@@ -83,34 +100,34 @@ public sealed class LobbyInvitationOperations
 
     internal List<LobbyInvitationEntry> GetPendingInvitationsForPlayer(Guid playerId)
     {
-        List<LobbyInvitationEntry> entries = new List<LobbyInvitationEntry>();
+        return DirectoryPages.RequireLegacyResult(
+            _lobbyDirectory.FindPendingInvitations(playerId, DirectoryPages.LegacyMaximumSize + 1, null));
+    }
 
-        if (playerId == Guid.Empty)
-        {
-            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
-        }
+    internal DirectoryPage<LobbyInvitationEntry, LobbyInvitationCursor> GetPendingInvitationsPage(Guid playerId,
+        DirectoryPageRequest<LobbyInvitationCursor> request)
+    {
+        DirectoryPages.RequireRequest(request, IsValidInvitationCursor);
+        List<LobbyInvitationEntry> entries =
+            _lobbyDirectory.FindPendingInvitations(playerId, request.Size + 1, request.Cursor?.LobbyCode);
+        return DirectoryPages.Create(entries, request.Size,
+            last => new LobbyInvitationCursor { LobbyCode = last.LobbyCode });
+    }
 
-        foreach (LobbyOverview lobby in _lobbyDirectory.FindLobbiesInviting(playerId))
-        {
-            Guid senderId = lobby.Invitations[playerId];
-            LobbyMember? sender = lobby.Members.FirstOrDefault(member => member.PlayerId == senderId);
-
-            entries.Add(CreateEntry(lobby, sender, senderId));
-        }
-
-        return entries;
+    private static bool IsValidInvitationCursor(LobbyInvitationCursor cursor)
+    {
+        return LobbyCodeRules.TryNormalize(cursor.LobbyCode, out string code) && code == cursor.LobbyCode;
     }
 
     internal bool DeclineInvitationForPlayer(LobbyInvitationDecline request)
     {
-        bool isValid = request is not null && request.PlayerId != Guid.Empty;
-
-        if (!isValid)
+        if (request is null || request.PlayerId == Guid.Empty)
         {
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }
 
-        bool isDeclined = _lobbyDirectory.CancelInvitation(request!.LobbyCode, request.PlayerId);
+        string lobbyCode = RequireLobbyCode(request.LobbyCode);
+        bool isDeclined = _lobbyDirectory.CancelInvitation(lobbyCode, request.PlayerId);
 
         return isDeclined;
     }
@@ -133,7 +150,9 @@ public sealed class LobbyInvitationOperations
                        && request.TargetIds is not null
                        && request.TargetIds.Count > 0
                        && request.TargetIds.Count <= MaximumInvitationsPerRequest
-                       && !request.TargetIds.Contains(request.SenderId);
+                       && !request.TargetIds.Contains(request.SenderId)
+                       && !request.TargetIds.Contains(Guid.Empty)
+                       && request.TargetIds.Distinct().Count() == request.TargetIds.Count;
 
         if (!isValid)
         {
@@ -156,7 +175,8 @@ public sealed class LobbyInvitationOperations
 
     private LobbyOverview FindLobbyOfMember(string lobbyCode, Guid playerId)
     {
-        LobbyOverview? lobby = _lobbyDirectory.FindLobby(lobbyCode);
+        string normalized = RequireLobbyCode(lobbyCode);
+        LobbyOverview? lobby = _lobbyDirectory.FindLobby(normalized);
 
         if (lobby is null)
         {
@@ -171,18 +191,40 @@ public sealed class LobbyInvitationOperations
         return lobby;
     }
 
-    private List<FriendEntry> FindInvitableFriends(Guid playerId, LobbyOverview lobby)
+    private static string RequireLobbyCode(string? lobbyCode)
     {
-        List<FriendEntry> friends = _friendLookup.FindUnblockedFriends(playerId);
+        if (!LobbyCodeRules.TryNormalize(lobbyCode, out string normalized))
+        {
+            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
+        }
 
-        List<FriendEntry> invitableFriends = friends
-            .Where(friend => lobby.Members.All(member => member.PlayerId != friend.PlayerId))
-            .Where(friend => !lobby.Invitations.ContainsKey(friend.PlayerId))
-            .Where(friend => _notifier.IsOnline(friend.PlayerId))
-            .Where(friend => !_lobbyDirectory.IsInAnyLobby(friend.PlayerId))
-            .OrderBy(friend => friend.Username)
-            .ToList();
+        return normalized;
+    }
 
-        return invitableFriends;
+    private List<FriendEntry> ReadInvitableFriends(Guid playerId, LobbyOverview lobby,
+        (int Take, PlayerDirectoryCursor? Cursor) page)
+    {
+        PlayerNamePageQuery query = DirectoryPages.PlayerQuery(CandidateBatchSize, page.Cursor);
+        List<FriendEntry> entries = new(page.Take);
+        bool hasMoreCandidates = true;
+        while (entries.Count < page.Take && hasMoreCandidates)
+        {
+            List<FriendEntry> candidates = _friendLookup.ReadBatch(playerId, query);
+            entries.AddRange(candidates.Where(friend => IsInvitable(friend, lobby)).Take(page.Take - entries.Count));
+            hasMoreCandidates = candidates.Count == CandidateBatchSize;
+            if (hasMoreCandidates)
+            {
+                FriendEntry last = candidates[^1];
+                query = query with { AfterUsername = last.Username, AfterPlayerId = last.PlayerId };
+            }
+        }
+
+        return entries;
+    }
+
+    private bool IsInvitable(FriendEntry friend, LobbyOverview lobby)
+    {
+        return _notifier.IsOnline(friend.PlayerId)
+            && _lobbyDirectory.IsAvailableForInvitation(lobby.LobbyCode, friend.PlayerId);
     }
 }

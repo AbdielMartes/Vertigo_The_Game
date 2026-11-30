@@ -1,6 +1,7 @@
 using System.Reflection;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Contracts.Interfaces;
+using Vertigo.Contracts.Models;
 using Xunit;
 
 namespace Vertigo.Client.UnitTests.Matches;
@@ -19,11 +20,11 @@ public sealed class MatchLobbyContractTests
     }
 
     [Fact]
-    public void GetMatchBoard_Contract_HasOneSessionTokenAndOneLobbyCode()
+    public void GetMatchUpdate_Contract_HasOneGroupedRequest()
     {
-        MethodInfo? method = typeof(ILobbyService).GetMethod(nameof(ILobbyService.GetMatchBoard));
+        MethodInfo? method = typeof(ILobbyService).GetMethod(nameof(ILobbyService.GetMatchUpdate));
 
         Assert.NotNull(method);
-        Assert.Equal(2, method.GetParameters().Length);
+        Assert.Equal(typeof(MatchSyncRequest), Assert.Single(method.GetParameters()).ParameterType);
     }
 }

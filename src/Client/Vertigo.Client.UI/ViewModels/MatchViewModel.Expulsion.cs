@@ -19,8 +19,8 @@ public sealed partial class MatchViewModel
     public bool HasHiddenExpulsionPrompts => _hiddenBallots.Count > 0;
     public string ShowExpulsionPromptsText => _text.Get("Match.Expulsion.Show");
     public string ExpelledByVoteText => _text.Get("Match.Expulsion.Removed");
-    public bool WasExpelledByVote => _session?.GetActiveSession()?.PlayerId is Guid playerId
-        && _voting.Board?.ExpelledByVotePlayerIds.Contains(playerId) == true;
+    public bool WasExpelledByVote => _session?.PlayerId is Guid playerId
+        && _presence.ExpelledByVote.Contains(playerId);
 
     private bool CanSubmitExpulsion()
     {
@@ -77,15 +77,14 @@ public sealed partial class MatchViewModel
 
     private void RefreshExpulsionPrompts()
     {
-        MatchBoardSnapshot? board = _voting.Board;
-        Guid? localId = _session?.GetActiveSession()?.PlayerId;
+        Guid? localId = _session?.PlayerId;
         List<MatchExpulsionPrompt> prompts = new();
-        if (board is { EndReason: MatchEndReason.None } && board.Players.Exists(player => player.PlayerId == localId))
+        if (_turn.EndReason == MatchEndReason.None && _voting.Players.Exists(player => player.PlayerId == localId))
         {
-            _hiddenBallots.RemoveWhere(id => !board.ExpulsionVotes.Exists(ballot => ballot.BallotId == id));
-            foreach (MatchExpulsionVoteSummary ballot in board.ExpulsionVotes.OrderBy(vote => vote.BallotId))
+            _hiddenBallots.RemoveWhere(id => !_voting.Ballots.Exists(ballot => ballot.BallotId == id));
+            foreach (MatchExpulsionVoteSummary ballot in _voting.Ballots.OrderBy(vote => vote.BallotId))
             {
-                MatchBoardPlayer? target = board.Players.Find(player => player.PlayerId == ballot.TargetPlayerId);
+                MatchBoardPlayer? target = _voting.Players.Find(player => player.PlayerId == ballot.TargetPlayerId);
                 if (ballot.BallotId > 0 && target is not null && !_hiddenBallots.Contains(ballot.BallotId))
                 {
                     prompts.Add(CreateExpulsionPrompt(ballot, target, target.PlayerId == localId));

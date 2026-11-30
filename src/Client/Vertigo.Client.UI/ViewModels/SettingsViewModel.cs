@@ -80,7 +80,7 @@ public sealed class SettingsViewModel : ObservableObject, INavigationAware
     {
         if (JsonUserSettingsStore.IsSupportedLanguage(Language))
         {
-            if (_store.TrySave(new UserSettings { Language = Language }))
+            if (_store.TrySaveLanguage(Language))
             {
                 UiLanguage.Apply(Language);
                 ErrorMessage = string.Empty;

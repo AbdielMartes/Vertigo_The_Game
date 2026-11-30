@@ -2,12 +2,29 @@
 <root>
   <data name="Error.Unknown" xml:space="preserve"><value>An error occurred. Please try again.</value></data>
   <data name="Error.Timeout" xml:space="preserve"><value>The server took too long to respond.</value></data>
+  <data name="Error.MessageLimit" xml:space="preserve"><value>The message exceeds the communication limit.</value></data>
+  <data name="Error.SecureConnection" xml:space="preserve">
+    <value>A secure connection could not be established. Check the server or contact support.</value>
+  </data>
+  <data name="Error.Certificate" xml:space="preserve">
+    <value>The server certificate could not be validated. Contact support.</value>
+  </data>
+  <data name="Error.ServerIdentity" xml:space="preserve">
+    <value>The certificate does not identify the expected server. Check the configured address.</value>
+  </data>
+  <data name="Error.ProtocolFailure" xml:space="preserve">
+    <value>The server response is incompatible. Check that both sides use the same version of Vertigo.</value>
+  </data>
+  <data name="Error.TransportFailure" xml:space="preserve">
+    <value>Communication was interrupted. Check the connection and current state before trying again.</value>
+  </data>
+  <data name="Error.ConnectionConfiguration" xml:space="preserve">
+    <value>The connection configuration is invalid. Check the address, port, and trusted certificate.</value>
+  </data>
   <data name="Error.Connection" xml:space="preserve"><value>Could not connect to the server.</value></data>
   <data name="Access.MissingCredentials" xml:space="preserve"><value>Enter a username and password.</value></data>
   <data name="Access.LoginFailed" xml:space="preserve"><value>Sign-in could not be completed.</value></data>
   <data name="Access.GuestFailed" xml:space="preserve"><value>Guest access could not be completed.</value></data>
-  <data name="Access.MissingToken" xml:space="preserve"><value>A previous session token is required.</value></data>
-  <data name="Access.ResumeFailed" xml:space="preserve"><value>The session could not be restored.</value></data>
   <data name="Home.LogoutFailed" xml:space="preserve"><value>The session could not be closed.</value></data>
   <data name="Lobby.SessionRequired" xml:space="preserve"><value>Your session has expired. Please sign in again.</value></data>
   <data name="Lobby.CodeRequired" xml:space="preserve"><value>Enter a lobby code.</value></data>
@@ -72,15 +89,6 @@
     </data>
   <data name="Access.Guest" xml:space="preserve">
         <value>Continue as guest</value>
-    </data>
-  <data name="Access.ResumeSection" xml:space="preserve">
-        <value>Resume a session</value>
-    </data>
-  <data name="Access.Token" xml:space="preserve">
-        <value>Session token</value>
-    </data>
-  <data name="Access.Resume" xml:space="preserve">
-        <value>Resume session</value>
     </data>
   <data name="Access.Progress" xml:space="preserve">
         <value>Processing request…</value>
@@ -486,6 +494,7 @@
   <data name="Match.Error.Unstable" xml:space="preserve"><value>The card must exceed the top by 1 to 10.</value></data>
   <data name="Match.Error.Stale" xml:space="preserve"><value>The board changed. Refresh it and try again.</value></data>
   <data name="Match.Error.Unavailable" xml:space="preserve"><value>You cannot play right now.</value></data>
+  <data name="Match.Error.NotActive" xml:space="preserve"><value>The lobby does not have an active match.</value></data>
   <data name="Match.Move.Dismantle" xml:space="preserve"><value>{0} dismantled tower {1}.</value></data>
   <data name="Match.Error.EmptyTower" xml:space="preserve"><value>The tower is empty.</value></data>
   <data name="Match.Error.PlacementAvailable" xml:space="preserve">
@@ -885,4 +894,72 @@
   <data name="Match.Expulsion.Hide" xml:space="preserve">
     <value>Hide</value>
   </data>
+  <data name="Directory.LoadMore" xml:space="preserve">
+    <value>Load more</value>
+  </data>
+  <data name="Lobby.InviteFriends" xml:space="preserve">
+    <value>Invite friends</value>
+  </data>
+  <data name="Lobby.InvitePlayer" xml:space="preserve">
+    <value>Invite</value>
+  </data>
+  <data name="Error.DirectoryPagingRequired" xml:space="preserve">
+    <value>Update Vertigo to view all results in pages.</value>
+  </data>
+  <data name="Connection.Spanish" xml:space="preserve">
+    <value>Español</value>
+  </data>
+  <data name="Connection.English" xml:space="preserve">
+    <value>English</value>
+  </data>
+  <data name="Connection.Server" xml:space="preserve">
+    <value>Server connection</value>
+  </data>
+  <data name="Connection.Host" xml:space="preserve">
+    <value>IP address or DNS name</value>
+  </data>
+  <data name="Connection.Port" xml:space="preserve">
+    <value>Effective port</value>
+  </data>
+  <data name="Connection.Tls" xml:space="preserve">
+    <value>TLS required</value>
+  </data>
+  <data name="Connection.Setup" xml:space="preserve">
+    <value>Set up the server connection to start playing.</value>
+  </data>
+  <data name="Connection.Open" xml:space="preserve">
+    <value>Configure connection</value>
+  </data>
+  <data name="Connection.External" xml:space="preserve">
+    <value>Read-only fields are managed externally.</value>
+  </data>
+  <data name="Connection.Active" xml:space="preserve">
+    <value>Active destination {0}</value>
+  </data>
+  <data name="Connection.Checking" xml:space="preserve">
+    <value>Connecting…</value>
+  </data>
+  <data name="Connection.Connected" xml:space="preserve">
+    <value>Connected</value>
+  </data>
+  <data name="Connection.Failed" xml:space="preserve">
+    <value>Connection error</value>
+  </data>
+  <data name="Connection.Offline" xml:space="preserve">
+    <value>Offline</value>
+  </data>
+  <data name="Connection.BadPort" xml:space="preserve">
+    <value>Enter a port between 1 and 65535.</value>
+  </data>
+  <data name="Connection.BadHost" xml:space="preserve">
+    <value>Enter a valid IP address or DNS name.</value>
+  </data>
+  <data name="Connection.ChangeBusy" xml:space="preserve">
+    <value>Sign out or wait for the current operation to finish.</value>
+  </data>
+  <data name="Connection.General" xml:space="preserve"><value>General</value></data>
+  <data name="Connection.Verified" xml:space="preserve"><value>Connection verified</value></data>
+  <data name="Connection.SaveSettings" xml:space="preserve"><value>Save settings</value></data>
+  <data name="Connection.Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Connection.Check" xml:space="preserve"><value>Check connection</value></data>
 </root>

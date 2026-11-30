@@ -116,28 +116,44 @@ public sealed class MatchResultsViewModel : ViewModelBase
     public string BonusText => _text.Get("Match.Results.Bonus");
     public string TotalText => _text.Get("Match.Results.Total");
 
-    internal void ApplyBoard(MatchBoardSnapshot board, Guid? localPlayerId = null)
+    internal void ApplyGroups(MatchSyncUpdate update, Guid? localPlayerId)
     {
-        bool newRound = board.RoundSummaries.Count > _roundSummaries.Count;
+        IReadOnlyList<MatchRoundSummary> rounds = update.Rounds ?? _roundSummaries;
+        bool newRound = rounds.Count > _roundSummaries.Count;
         bool identityChanged = _localPlayerId != localPlayerId;
         _localPlayerId = localPlayerId;
-        if (identityChanged || _roundSummaries.Count != board.RoundSummaries.Count)
+        if (identityChanged || (update.Rounds is not null && !ReferenceEquals(rounds, _roundSummaries)))
         {
-            UpdateRoundSummaries(board.RoundSummaries);
+            UpdateRoundSummaries(rounds);
         }
 
-        if (_endReason != board.EndReason || (identityChanged && HasFinalResult))
+        ApplyOutcome(update, identityChanged);
+        ShowLatestRoundPreview(newRound);
+
+        OnPropertyChanged(nameof(ShowRoundSummary));
+        OnPropertyChanged(nameof(IsRoundSummaryOpen));
+        OnPropertyChanged(nameof(HasResults));
+        OnPropertyChanged(nameof(HeaderText));
+    }
+
+    private void ApplyOutcome(MatchSyncUpdate update, bool identityChanged)
+    {
+        bool replacingFinalResult = HasFinalResult && (identityChanged || update.BaseRevision is null);
+        if (update.Turn is { } turn && (_endReason != turn.EndReason || replacingFinalResult))
         {
-            bool endedNow = !HasFinalResult && board.EndReason != MatchEndReason.None;
-            _endReason = board.EndReason;
-            ApplyFinalResult(board);
+            bool endedNow = !HasFinalResult && turn.EndReason != MatchEndReason.None;
+            _endReason = turn.EndReason;
+            ApplyFinalResult(update.Players ?? new List<MatchBoardPlayer>(), turn.WinnerIds);
             if (endedNow)
             {
                 IsExpanded = true;
                 _roundPreviewStarted = null;
             }
         }
+    }
 
+    private void ShowLatestRoundPreview(bool newRound)
+    {
         if (newRound && !HasFinalResult)
         {
             if (!IsExpanded)
@@ -150,11 +166,6 @@ public sealed class MatchResultsViewModel : ViewModelBase
                 _roundPreviewStarted = _clock.GetTimestamp();
             }
         }
-
-        OnPropertyChanged(nameof(ShowRoundSummary));
-        OnPropertyChanged(nameof(IsRoundSummaryOpen));
-        OnPropertyChanged(nameof(HasResults));
-        OnPropertyChanged(nameof(HeaderText));
     }
 
     public void ToggleRoundSummary()
@@ -245,14 +256,14 @@ public sealed class MatchResultsViewModel : ViewModelBase
             tower.BuiltFloors, tower.BonusFloors, tower.TotalFloors);
     }
 
-    private void ApplyFinalResult(MatchBoardSnapshot board)
+    private void ApplyFinalResult(List<MatchBoardPlayer> players, IReadOnlyList<Guid> winnerIds)
     {
-        IReadOnlyList<Guid> winners = IsEarlyAbandonment ? Array.Empty<Guid>() : board.WinnerIds;
-        Dictionary<Guid, string> names = board.Players.ToDictionary(
+        IReadOnlyList<Guid> winners = IsEarlyAbandonment ? Array.Empty<Guid>() : winnerIds;
+        Dictionary<Guid, string> names = players.ToDictionary(
             player => player.PlayerId, player => player.Username);
         _winnerNames = winners.Select(id => names.GetValueOrDefault(id))
             .Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name!).ToArray();
-        _finalStandings = board.Players
+        _finalStandings = players
             .Select(player => new MatchFinalStandingRow
             {
                 Position = IsEarlyAbandonment ? null : player.FinalPosition,
@@ -265,7 +276,7 @@ public sealed class MatchResultsViewModel : ViewModelBase
             .ThenByDescending(row => row.IsWinner)
             .ThenByDescending(row => row.TotalFloors)
             .ToArray();
-        _finalTower = IsEarlyAbandonment ? null : BuildFinalTower(board);
+        _finalTower = IsEarlyAbandonment ? null : BuildFinalTower(players);
         RefreshFinalResult();
     }
 
@@ -292,9 +303,9 @@ public sealed class MatchResultsViewModel : ViewModelBase
         return key;
     }
 
-    private MatchTowerResult? BuildFinalTower(MatchBoardSnapshot board)
+    private MatchTowerResult? BuildFinalTower(List<MatchBoardPlayer> players)
     {
-        MatchBoardPlayer? personal = board.Players.Find(player => player.PlayerId == _localPlayerId);
+        MatchBoardPlayer? personal = players.Find(player => player.PlayerId == _localPlayerId);
         MatchTowerResult? result = null;
         if (personal is not null)
         {
@@ -304,7 +315,7 @@ public sealed class MatchResultsViewModel : ViewModelBase
             int bonus = scores.Sum(score => score.BonusFloors);
             result = built + bonus == personal.GlobalFloors
                 ? new MatchTowerResult((built, bonus, personal.GlobalFloors),
-                    board.Players.Max(player => player.GlobalFloors), includeBonusInDrawing: true)
+                    players.Max(player => player.GlobalFloors), includeBonusInDrawing: true)
                 : null;
         }
 

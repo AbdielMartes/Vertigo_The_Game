@@ -6,13 +6,13 @@ public interface ILobbyDirectory
 {
     LobbyOverview? FindLobby(string lobbyCode);
 
-    bool IsInAnyLobby(Guid playerId);
+    bool IsAvailableForInvitation(string lobbyCode, Guid playerId);
 
     bool RegisterInvitation(string lobbyCode, Guid targetPlayerId, Guid senderPlayerId);
 
     bool CancelInvitation(string lobbyCode, Guid targetPlayerId);
 
-    List<LobbyOverview> FindLobbiesInviting(Guid playerId);
+    List<LobbyInvitationEntry> FindPendingInvitations(Guid playerId, int take, string? afterCode);
 
     bool PublishChatMessage(LobbyChatMessage message);
 }

@@ -11,19 +11,22 @@ public sealed class MatchBoardRetryTests
         MatchBoardRetry retry = new(clock);
         foreach (int seconds in new[] { 5, 10, 20, 30, 30 })
         {
-            retry.Schedule();
+            Assert.True(retry.TrySchedule());
             clock.Advance(seconds - 1);
             Assert.True(retry.IsPending);
             Assert.False(retry.IsDue);
             clock.Advance(1);
             Assert.True(retry.IsDue);
-            retry.BeginAttempt();
+            retry.CancelPending();
             Assert.False(retry.IsPending);
             Assert.False(retry.IsDue);
         }
 
+        Assert.False(retry.TrySchedule());
+        Assert.False(retry.IsPending);
+
         retry.Reset();
-        retry.Schedule();
+        Assert.True(retry.TrySchedule());
         clock.Advance(5);
         Assert.True(retry.IsDue);
     }

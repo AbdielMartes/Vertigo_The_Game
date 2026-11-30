@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Implementations;
@@ -20,14 +21,14 @@ public sealed class MatchPlacementTests
             HostPlayerId = host,
             PlayerIds = new[] { host, other }
         };
-        return (game, game.Start(request).MatchId, host, other);
+        return (game, game.StartObserved(request).MatchId, host, other);
     }
 
     [Fact]
     public void Start_FoundationsAndHands_UseDistinctModules()
     {
         var state = Create();
-        var board = state.Game.GetBoard(state.MatchId)!;
+        var board = state.Game.ReadBoard(state.MatchId)!;
         var host = state.Game.GetPrivateHand(state.MatchId, state.Host)!;
         var other = state.Game.GetPrivateHand(state.MatchId, state.Other)!;
         int[] foundations = board.Piles.Select(pile => pile.TopCardNumber!.Value).ToArray();
@@ -42,7 +43,7 @@ public sealed class MatchPlacementTests
     public void TryPlace_OtherPlayerTurn_DoesNotMutateBoard()
     {
         var state = Create();
-        var board = state.Game.GetBoard(state.MatchId)!;
+        var board = state.Game.ReadBoard(state.MatchId)!;
         Guid waitingPlayer = board.Players.Single(player => player.PlayerId != board.CurrentTurnPlayerId).PlayerId;
         MatchPrivateHand hand = state.Game.GetPrivateHand(state.MatchId, waitingPlayer)!;
         var move = new MatchPlacement(hand.Cards[0], 1, board.Revision);
@@ -55,7 +56,7 @@ public sealed class MatchPlacementTests
     public void TryPlace_ForgedCard_DoesNotMutateBoard()
     {
         var state = Create();
-        var board = state.Game.GetBoard(state.MatchId)!;
+        var board = state.Game.ReadBoard(state.MatchId)!;
         Guid waitingPlayer = board.Players.Single(player => player.PlayerId != board.CurrentTurnPlayerId).PlayerId;
         MatchPrivateHand other = state.Game.GetPrivateHand(state.MatchId, waitingPlayer)!;
         MatchPrivateHand activeHand = state.Game.GetPrivateHand(state.MatchId, board.CurrentTurnPlayerId)!;
@@ -81,9 +82,9 @@ public sealed class MatchPlacementTests
             _ => throw new ArgumentOutOfRangeException(nameof(status))
         };
         Assert.True(changed);
-        Assert.Equal(status, game.Get(matchId)!.Status);
+        Assert.Equal(status, game.ReadLifecycle(matchId)?.Status);
 
-        MatchBoardSnapshot board = game.GetBoard(matchId)!;
+        MatchObservation board = game.ReadBoard(matchId)!;
         Guid playerId = board.CurrentTurnPlayerId;
         MatchPrivateHand hand = game.GetPrivateHand(matchId, playerId)!;
         MatchPlacement move = new(hand.Cards[0], 1, board.Revision - 1);
@@ -92,14 +93,14 @@ public sealed class MatchPlacementTests
 
         Assert.Equal(MatchPlacementResult.MatchUnavailable, result);
         AssertPlacementStateUnchanged(game, board, hand);
-        Assert.Equal(status, game.Get(matchId)!.Status);
+        Assert.Equal(status, game.ReadLifecycle(matchId)?.Status);
     }
 
     [Fact]
     public void TryPlace_StaleRevisionOutsideTurn_ReturnsStaleRevisionWithoutMutatingState()
     {
         var (game, matchId, _, _) = Create();
-        MatchBoardSnapshot board = game.GetBoard(matchId)!;
+        MatchObservation board = game.ReadBoard(matchId)!;
         Guid waitingPlayer = board.Players.Single(player => player.PlayerId != board.CurrentTurnPlayerId).PlayerId;
         MatchPrivateHand hand = game.GetPrivateHand(matchId, waitingPlayer)!;
         MatchPlacement move = new(hand.Cards[0], 1, board.Revision - 1);
@@ -114,7 +115,7 @@ public sealed class MatchPlacementTests
     public void TryPlace_UnstablePlacement_RejectsWithoutMutatingState()
     {
         var (game, matchId, _, _) = Create();
-        MatchBoardSnapshot board = game.GetBoard(matchId)!;
+        MatchObservation board = game.ReadBoard(matchId)!;
         Guid playerId = board.CurrentTurnPlayerId;
         MatchPrivateHand hand = game.GetPrivateHand(matchId, playerId)!;
         MatchPlacement invalidPlacement = (from pile in board.Piles
@@ -136,7 +137,7 @@ public sealed class MatchPlacementTests
         for (int attempt = 0; attempt < MaximumAttempts && !verified; attempt++)
         {
             var state = Create();
-            var board = state.Game.GetBoard(state.MatchId)!;
+            var board = state.Game.ReadBoard(state.MatchId)!;
             Guid openingPlayer = board.CurrentTurnPlayerId;
             Guid waitingPlayer = board.Players.Single(player => player.PlayerId != openingPlayer).PlayerId;
             MatchPrivateHand hand = state.Game.GetPrivateHand(state.MatchId, openingPlayer)!;
@@ -151,7 +152,7 @@ public sealed class MatchPlacementTests
             var move = new MatchPlacement(match.card, match.Position, board.Revision);
             Assert.Equal(MatchPlacementResult.Applied,
                 state.Game.TryPlace(state.MatchId, openingPlayer, move));
-            var next = state.Game.GetBoard(state.MatchId)!;
+            var next = state.Game.ReadBoard(state.MatchId)!;
             Assert.Equal(board.Revision + 1, next.Revision);
             Assert.Equal(waitingPlayer, next.CurrentTurnPlayerId);
             Assert.Equal(match.card, next.Piles[match.Position - 1].TopCardNumber);
@@ -171,7 +172,7 @@ public sealed class MatchPlacementTests
     public void TryPlace_UnknownPile_IsRejected()
     {
         var state = Create();
-        var board = state.Game.GetBoard(state.MatchId)!;
+        var board = state.Game.ReadBoard(state.MatchId)!;
         Guid openingPlayer = board.CurrentTurnPlayerId;
         MatchPrivateHand hand = state.Game.GetPrivateHand(state.MatchId, openingPlayer)!;
         Assert.Equal(MatchPlacementResult.InvalidPile,
@@ -180,9 +181,9 @@ public sealed class MatchPlacementTests
     }
 
     private static void AssertPlacementStateUnchanged(
-        InMemoryMatchSessionStarter game, MatchBoardSnapshot expectedBoard, MatchPrivateHand expectedHand)
+        InMemoryMatchSessionStarter game, MatchObservation expectedBoard, MatchPrivateHand expectedHand)
     {
-        MatchBoardSnapshot board = game.GetBoard(expectedBoard.MatchId)!;
+        MatchObservation board = game.ReadBoard(expectedBoard.MatchId)!;
         MatchPrivateHand hand = game.GetPrivateHand(expectedBoard.MatchId, expectedHand.PlayerId)!;
 
         Assert.Equal(expectedBoard.Revision, board.Revision);

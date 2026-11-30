@@ -45,7 +45,7 @@ public sealed class ClientNetTcpTransportTests
     {
         WithEnvironment(host, port, () =>
         {
-            InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
+            InvalidOperationException failure = Assert.ThrowsAny<InvalidOperationException>(
                 ClientNetTcpTransport.FromEnvironment);
 
             Assert.Contains(variable, failure.Message);
@@ -126,6 +126,23 @@ public sealed class ClientNetTcpTransportTests
         Assert.Equal(TimeSpan.FromSeconds(15), first.OpenTimeout);
         Assert.Equal(TimeSpan.FromSeconds(15), first.SendTimeout);
         Assert.NotSame(first, transport.CreateBinding());
+    }
+
+    [Fact]
+    public void CreateBinding_WithDefaultLimits_AppliesReceiveQuotas()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+
+        NetTcpBinding binding = transport.CreateBinding();
+
+        Assert.Equal(NetTcpLimits.MaxReceivedMessageSize, binding.MaxReceivedMessageSize);
+        Assert.Equal(NetTcpLimits.MaxBufferSize, binding.MaxBufferSize);
+        Assert.Equal(NetTcpLimits.MaxBufferPoolSize, binding.MaxBufferPoolSize);
+        Assert.Equal(NetTcpLimits.MaxStringContentLength, binding.ReaderQuotas.MaxStringContentLength);
+        Assert.Equal(NetTcpLimits.MaxArrayLength, binding.ReaderQuotas.MaxArrayLength);
+        Assert.Equal(NetTcpLimits.MaxDepth, binding.ReaderQuotas.MaxDepth);
+        Assert.Equal(NetTcpLimits.MaxBytesPerRead, binding.ReaderQuotas.MaxBytesPerRead);
+        Assert.Equal(NetTcpLimits.MaxNameTableCharCount, binding.ReaderQuotas.MaxNameTableCharCount);
     }
 
     private static void WithEnvironment(string? host, string? port, Action check)

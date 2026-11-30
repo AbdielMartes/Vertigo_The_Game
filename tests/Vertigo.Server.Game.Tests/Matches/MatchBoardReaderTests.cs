@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.Game.Matches.Implementations;
 using Xunit;
@@ -20,8 +21,8 @@ public sealed class MatchBoardReaderTests
             PlayerIds = new[] { host, guest }
         };
 
-        MatchSessionSnapshot match = game.Start(request);
-        var board = game.GetBoard(match.MatchId);
+        MatchCreation match = game.StartObserved(request);
+        var board = game.ReadBoard(match.MatchId);
 
         Assert.NotNull(board);
         Assert.Equal(match.MatchId, board.MatchId);
@@ -40,7 +41,7 @@ public sealed class MatchBoardReaderTests
     {
         InMemoryMatchSessionStarter game = new(TimeProvider.System);
 
-        var board = game.GetBoard(Guid.NewGuid());
+        var board = game.ReadBoard(Guid.NewGuid());
 
         Assert.Null(board);
     }
@@ -57,13 +58,13 @@ public sealed class MatchBoardReaderTests
             HostPlayerId = host,
             PlayerIds = new[] { host, Guid.NewGuid() }
         };
-        Guid matchId = game.Start(request).MatchId;
-        var first = game.GetBoard(matchId);
+        Guid matchId = game.StartObserved(request).MatchId;
+        var first = game.ReadBoard(matchId);
         Assert.NotNull(first);
         first.Players[0].FloorsBuilt = 999;
         first.Players.Clear();
 
-        var second = game.GetBoard(matchId);
+        var second = game.ReadBoard(matchId);
 
         Assert.NotNull(second);
         Assert.Equal(2, second.Players.Count);

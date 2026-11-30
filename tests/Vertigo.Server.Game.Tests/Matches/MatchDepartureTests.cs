@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Implementations;
@@ -10,14 +11,14 @@ public sealed class MatchDepartureTests
     public void TryLeaveMatch_TwoPlayers_FinishesByAbandonmentAndAcceptsRetriesWithoutChangingBoard()
     {
         InMemoryMatchSessionStarter game = new(new ManualClock());
-        MatchBoardSnapshot before = StartMatch(game, 2);
+        MatchObservation before = StartMatch(game, 2);
         Guid leaving = before.Players[0].PlayerId;
         Guid remaining = before.Players[1].PlayerId;
 
         MatchDepartureResult departure = game.TryLeaveMatch(before.MatchId, leaving);
 
         Assert.Equal(new MatchDepartureResult(true, true), departure);
-        MatchBoardSnapshot finished = game.GetBoard(before.MatchId)!;
+        MatchObservation finished = game.ReadBoard(before.MatchId)!;
         Assert.Equal(MatchEndReason.Abandonment, finished.EndReason);
         Assert.Empty(finished.WinnerIds);
         var survivor = Assert.Single(finished.Players);
@@ -31,8 +32,8 @@ public sealed class MatchDepartureTests
 
         Assert.Equal(new MatchDepartureResult(true, false), game.TryLeaveMatch(before.MatchId, leaving));
         Assert.Equal(new MatchDepartureResult(true, false), game.TryLeaveMatch(before.MatchId, remaining));
-        Assert.Equal(finished.Revision, game.GetBoard(before.MatchId)!.Revision);
-        Assert.Empty(game.GetBoard(before.MatchId)!.WinnerIds);
+        Assert.Equal(finished.Revision, game.ReadBoard(before.MatchId)!.Revision);
+        Assert.Empty(game.ReadBoard(before.MatchId)!.WinnerIds);
     }
 
     [Fact]
@@ -40,14 +41,14 @@ public sealed class MatchDepartureTests
     {
         ManualClock clock = new();
         InMemoryMatchSessionStarter game = new(clock);
-        MatchBoardSnapshot before = StartMatch(game, 3);
+        MatchObservation before = StartMatch(game, 3);
         Guid leaving = before.Players.First(player => player.PlayerId != before.CurrentTurnPlayerId).PlayerId;
         clock.Now = clock.Now.AddSeconds(6);
 
         MatchDepartureResult departure = game.TryLeaveMatch(before.MatchId, leaving);
 
         Assert.Equal(new MatchDepartureResult(true, true), departure);
-        MatchBoardSnapshot after = game.GetBoard(before.MatchId)!;
+        MatchObservation after = game.ReadBoard(before.MatchId)!;
         Assert.Equal(MatchEndReason.None, after.EndReason);
         Assert.Equal(before.CurrentTurnPlayerId, after.CurrentTurnPlayerId);
         Assert.Equal(before.TurnDeadlineUtc, after.TurnDeadlineUtc);
@@ -60,7 +61,7 @@ public sealed class MatchDepartureTests
     {
         ManualClock clock = new();
         InMemoryMatchSessionStarter game = new(clock);
-        MatchBoardSnapshot before = StartMatch(game, 3);
+        MatchObservation before = StartMatch(game, 3);
         Guid leaving = before.CurrentTurnPlayerId;
         Guid[] order = before.Players.Select(player => player.PlayerId).ToArray();
         Guid nextPlayer = order[(Array.IndexOf(order, leaving) + 1) % order.Length];
@@ -71,7 +72,7 @@ public sealed class MatchDepartureTests
         MatchDepartureResult departure = game.TryLeaveMatch(before.MatchId, leaving);
 
         Assert.Equal(new MatchDepartureResult(true, true), departure);
-        MatchBoardSnapshot after = game.GetBoard(before.MatchId)!;
+        MatchObservation after = game.ReadBoard(before.MatchId)!;
         Assert.Equal(nextPlayer, after.CurrentTurnPlayerId);
         Assert.Equal(clock.Now + (before.TurnDeadlineUtc!.Value - DateTimeOffset.UnixEpoch), after.TurnDeadlineUtc);
         Assert.Equal(MatchEndReason.None, after.EndReason);
@@ -87,13 +88,13 @@ public sealed class MatchDepartureTests
     {
         ManualClock clock = new();
         InMemoryMatchSessionStarter game = new(clock);
-        MatchBoardSnapshot before = StartMatch(game, 2);
+        MatchObservation before = StartMatch(game, 2);
         Guid leaving = before.Players.Single(player => player.PlayerId != before.CurrentTurnPlayerId).PlayerId;
         clock.Now = before.TurnDeadlineUtc!.Value;
 
         Assert.Equal(new MatchDepartureResult(true, true), game.TryLeaveMatch(before.MatchId, leaving));
 
-        MatchBoardSnapshot after = game.GetBoard(before.MatchId)!;
+        MatchObservation after = game.ReadBoard(before.MatchId)!;
         Assert.Empty(after.WinnerIds);
         Assert.Equal(before.CurrentTurnPlayerId, Assert.Single(after.Players).PlayerId);
         Assert.Equal(new[] { MatchBoardActionKind.TurnSkipped, MatchBoardActionKind.LeftMatch },
@@ -105,16 +106,16 @@ public sealed class MatchDepartureTests
     public void TryLeaveMatch_UnknownParticipant_DoesNotChangeGame()
     {
         InMemoryMatchSessionStarter game = new(new ManualClock());
-        MatchBoardSnapshot before = StartMatch(game, 2);
+        MatchObservation before = StartMatch(game, 2);
 
         Assert.Equal(new MatchDepartureResult(false, false), game.TryLeaveMatch(before.MatchId, Guid.NewGuid()));
-        Assert.Equal(before.Revision, game.GetBoard(before.MatchId)!.Revision);
+        Assert.Equal(before.Revision, game.ReadBoard(before.MatchId)!.Revision);
     }
 
-    private static MatchBoardSnapshot StartMatch(InMemoryMatchSessionStarter game, int count)
+    private static MatchObservation StartMatch(InMemoryMatchSessionStarter game, int count)
     {
         Guid[] players = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
-        MatchSessionSnapshot session = game.Start(new MatchStartRequest
+        MatchCreation session = game.StartObserved(new MatchStartRequest
         {
             LobbyInstanceId = Guid.NewGuid(),
             LobbyCode = "ABC234",
@@ -122,7 +123,7 @@ public sealed class MatchDepartureTests
             PlayerIds = players
         });
 
-        return game.GetBoard(session.MatchId)!;
+        return game.ReadBoard(session.MatchId)!;
     }
 
     private sealed class ManualClock : TimeProvider

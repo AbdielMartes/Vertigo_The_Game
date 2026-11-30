@@ -1,0 +1,221 @@
+using System.Net;
+using System.Net.Sockets;
+using System.ServiceModel;
+using Microsoft.Extensions.DependencyInjection;
+using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking.Proxies;
+using Vertigo.Client.Networking.Results;
+using Vertigo.Client.Networking.Sessions;
+using Vertigo.Client.Networking.Sessions.Services;
+using Vertigo.Client.Networking.Transport;
+using Vertigo.Contracts.Endpoints;
+using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Models;
+using Vertigo.Server.CrossCutting.Security.Interfaces;
+using Vertigo.Server.DataAccess.Contexts;
+using Vertigo.Server.Matchmaking.Tests.Lobbies;
+
+namespace Vertigo.Server.Matchmaking.Tests.Transport;
+
+public sealed class ServerSelectionNetTcpTests
+{
+    [Fact]
+    public async Task Switch_TwoTlsHosts_RebindsOperationsAndRejectsPreviousTokensLocally()
+    {
+        await using LobbyHarness first = await LobbyHarness.StartAsync();
+        await using LobbyHarness second = await LobbyHarness.StartAsync();
+        PlayerSession session = new(TimeProvider.System);
+        ActiveServerConnection selected = new(session);
+        using LobbyClient lobby = new(selected);
+        using FriendshipNotificationClient notifications = new(selected);
+        SessionTransportCleaner cleaner = new(lobby, notifications);
+        ServiceCaller caller = new(selected);
+        SessionCoordinator access = new(new AuthClient(caller), session, selected);
+
+        Activate(selected, first.Transport, cleaner);
+        using (TransportOperation? reservation = selected.TryReserveAccess())
+        {
+            Assert.NotNull(reservation);
+            Assert.Null(selected.TryBeginChange());
+        }
+
+        UserSession firstUser = GetGuest(access);
+        string firstRoom = lobby.CreateLobby(true, 2, firstUser.Token);
+        await VerifyPlayerJoinedAsync(lobby, first, firstRoom);
+        Assert.Null(selected.TryBeginChange());
+        AssertGuestIssuedBy(first, firstUser, expected: true);
+        AssertGuestIssuedBy(second, firstUser, expected: false);
+        Assert.True(access.Logout().Value);
+        Activate(selected, second.Transport, cleaner);
+
+        UserSession secondUser = GetGuest(access);
+        string secondRoom = lobby.CreateLobby(true, 3, secondUser.Token);
+        DirectoryPage<LobbySummary, PublicLobbiesCursor> visible = lobby.GetPublicLobbiesPage(new(), secondUser.Token);
+        first.Channel.JoinLobby(firstRoom, first.Guests.Create().Token);
+        await VerifyPlayerJoinedAsync(lobby, second, secondRoom);
+        ClientResult<List<RankingEntry>> delayed = new StatisticsClient(caller).GetRanking(firstUser.Token);
+
+        Assert.Equal(secondRoom, Assert.Single(visible.Items).LobbyCode);
+        Assert.DoesNotContain(visible.Items, room => room.LobbyCode == firstRoom);
+        AssertGuestIssuedBy(first, secondUser, expected: false);
+        AssertGuestIssuedBy(second, secondUser, expected: true);
+        Assert.Equal(ServiceErrorCodes.Unauthorized, delayed.ErrorCode);
+        Assert.Empty(second.Log.Messages(2003));
+        Assert.True(access.Logout().Value);
+
+        Assert.Equal(FailureKind.ConfigurationFailure, access.ResumeSession(firstUser.Token).Failure);
+        Assert.Empty(second.Log.Messages(2003));
+    }
+
+    [Theory]
+    [InlineData(TestCertificates.WrongName, FailureKind.ServerIdentityFailure)]
+    [InlineData(TestCertificates.Expired, FailureKind.CertificateFailure)]
+    public async Task Check_CertificateRejected_ClassifiesFailure(string certificate, FailureKind expected)
+    {
+        await using LobbyHarness host = await LobbyHarness.StartWithCertificateAsync(certificate);
+
+        ClientResult<bool> result = new ServerAvailabilityProbe().Check(host.Transport);
+
+        Assert.Equal(expected, result.Failure);
+        Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task Check_UntrustedAuthority_RejectsTls()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        using TestCertificates unrelated = new();
+        ClientNetTcpTransport candidate = new(host.Address.Uri.Host, host.Address.Uri.Port, unrelated.RootPath);
+
+        ClientResult<bool> result = new ServerAvailabilityProbe().Check(candidate);
+
+        Assert.Equal(FailureKind.CertificateFailure, result.Failure);
+    }
+
+    [Fact]
+    public async Task Check_ValidTls_DoesNotCreateRegisteredSessions()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        using IServiceScope scope = host.Services.CreateScope();
+        VertigoDatabaseContext db = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        int before = db.SessionTokens.Count();
+
+        ClientResult<bool> result = new ServerAvailabilityProbe().Check(host.Transport);
+
+        Assert.True(result.IsSuccess && result.Value);
+        Assert.Equal(before, db.SessionTokens.Count());
+        Assert.Empty(host.Log.Messages(2001));
+        Assert.Empty(host.Log.Messages(2002));
+    }
+
+    [Theory]
+    [InlineData(true, FailureKind.Timeout)]
+    [InlineData(false, FailureKind.ServerUnreachable)]
+    public void Check_EndpointDoesNotAnswer_ClassifiesNetworkFailure(bool listen, FailureKind expected)
+    {
+        using TestCertificates material = new();
+        using TcpListener endpoint = new(IPAddress.Loopback, 0);
+        endpoint.Start();
+        int port = ((IPEndPoint)endpoint.LocalEndpoint).Port;
+        if (!listen)
+        {
+            endpoint.Stop();
+        }
+
+        ClientNetTcpTransport candidate = new("127.0.0.1", port, material.RootPath);
+        ClientResult<bool> result = new ServerAvailabilityProbe().Check(candidate);
+
+        Assert.Equal(expected, result.Failure);
+    }
+
+    [Fact]
+    public async Task Check_TrustedEndpointWithoutAvailabilityOperation_RejectsConnection()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+
+        ClientResult<bool> result = new ServerAvailabilityProbe().Check(new OtherService(host.Transport));
+
+        Assert.False(result.IsSuccess);
+        Assert.NotEqual(FailureKind.CertificateFailure, result.Failure);
+        Assert.NotEqual(FailureKind.ServerUnreachable, result.Failure);
+        Assert.True(new ServerAvailabilityProbe().Check(host.Transport).Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Check_LocalAuthorityUnavailable_ReturnsCertificateFailure(bool corrupt)
+    {
+        using TestCertificates material = new();
+        if (corrupt)
+        {
+            File.WriteAllText(material.RootPath, "invalid test certificate");
+        }
+        else
+        {
+            File.Delete(material.RootPath);
+        }
+
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081, material.RootPath);
+
+        Assert.Equal(FailureKind.CertificateFailure, new ServerAvailabilityProbe().Check(transport).Failure);
+    }
+
+    private sealed class OtherService(IClientNetTcpTransport transport) : IClientNetTcpTransport
+    {
+        public NetTcpBinding CreateBinding() => transport.CreateBinding();
+
+        public EndpointAddress CreateEndpoint(string servicePath) =>
+            transport.CreateEndpoint(ServiceEndpoints.StatisticsServicePath);
+
+        public void ConfigureFactory(ChannelFactory factory) => transport.ConfigureFactory(factory);
+
+        public void ValidateTrustConfiguration() => transport.ValidateTrustConfiguration();
+    }
+
+    private static async Task VerifyPlayerJoinedAsync(LobbyClient lobby, LobbyHarness host, string room)
+    {
+        TaskCompletionSource<Guid> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lobby.PlayerJoined += OnPlayerJoined;
+        try
+        {
+            var guest = host.Guests.Create();
+            host.Channel.JoinLobby(room, guest.Token);
+
+            Assert.Equal(guest.PlayerId, await received.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            lobby.PlayerJoined -= OnPlayerJoined;
+        }
+
+        void OnPlayerJoined(object? sender, LobbyMember player)
+        {
+            received.TrySetResult(player.PlayerId);
+        }
+    }
+
+    private static void Activate(ActiveServerConnection selected, ClientNetTcpTransport candidate,
+        SessionTransportCleaner cleaner)
+    {
+        using ServerConnectionChange? change = selected.TryBeginChange();
+        Assert.NotNull(change);
+        Assert.True(new ServerAvailabilityProbe().Check(candidate).Value);
+        cleaner.DisconnectAll();
+        change.Activate(candidate);
+    }
+
+    private static UserSession GetGuest(SessionCoordinator access)
+    {
+        ClientResult<UserSession> result = access.CreateGuestSession();
+        Assert.True(result.IsSuccess);
+        return Assert.IsType<UserSession>(result.Value);
+    }
+
+    private static void AssertGuestIssuedBy(LobbyHarness host, UserSession user, bool expected)
+    {
+        ITokenGenerator tokens = host.Services.GetRequiredService<ITokenGenerator>();
+        string hash = tokens.HashSessionToken(user.Token);
+        Assert.Equal(expected, host.Guests.Find(hash)?.PlayerId == user.PlayerId);
+    }
+}

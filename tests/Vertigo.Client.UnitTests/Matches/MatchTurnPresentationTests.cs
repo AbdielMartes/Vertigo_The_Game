@@ -1,8 +1,8 @@
+using Vertigo.Testing;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.ViewModels;
 using Vertigo.Contracts.Models;
-using Vertigo.Contracts.Synchronization;
 using Vertigo.Client.UI.Utilities.Validation;
 using Vertigo.Client.UI.ViewModels.Presentation;
 
@@ -200,7 +200,7 @@ public sealed class MatchTurnPresentationTests
     [InlineData(5L, 23)]
     [InlineData(4L, 15)]
     [InlineData(null, 15)]
-    public void ApplySynchronizedBoard_OlderSnapshotOnlyReplacesItsSupersededRevision(
+    public void ApplyMatchUpdate_OlderResponseOnlyReplacesItsSupersededInstance(
         long? supersededRevision, int expectedCard)
     {
         TurnFixture turn = CreateTurn();
@@ -209,8 +209,9 @@ public sealed class MatchTurnPresentationTests
         turn.Hand.Revision = turn.Board.Revision;
         turn.Hand.Cards = [23];
 
-        turn.Model.ApplySynchronizedBoard(new MatchSyncState(turn.Board, turn.Hand),
-            turn.Clock.GetTimestamp(), supersededRevision);
+        MatchSyncCursor? previous = supersededRevision is long revision
+            ? new MatchSyncCursor { Revision = revision, Instance = Guid.NewGuid() } : null;
+        turn.Model.ApplyMatchUpdate(MatchReads.Present(turn.Board, turn.Hand), turn.Clock.GetTimestamp(), previous);
 
         Assert.Equal(expectedCard, Assert.Single(turn.Model.Hand).CardNumber);
     }
@@ -222,7 +223,7 @@ public sealed class MatchTurnPresentationTests
         long boardReceivedAt = turn.Clock.GetTimestamp();
         turn.Clock.MoveBy(TimeSpan.FromSeconds(4));
 
-        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand, boardReceivedAt);
+        turn.Model.ApplyBoardAndHand(turn.Board, boardReceivedAt, turn.Hand);
 
         Assert.Equal("16", turn.Model.TurnSecondsLabel);
     }
@@ -436,7 +437,7 @@ public sealed class MatchTurnPresentationTests
         ManualClock clock = new();
         PlayerSession session = new(clock);
         Guid player = Guid.NewGuid();
-        session.SetSession(new SessionSnapshot
+        session.SetSession(new UserSession
         {
             PlayerId = player,
             Username = "Ana",
@@ -447,7 +448,7 @@ public sealed class MatchTurnPresentationTests
         Guid matchId = Guid.NewGuid();
         MatchViewModel model = new(new TestText(), session, clock);
         model.Activate(matchId, "ABC234");
-        MatchBoardSnapshot board = new()
+        MatchObservation board = new()
         {
             MatchId = matchId,
             Revision = 5,
@@ -476,7 +477,7 @@ public sealed class MatchTurnPresentationTests
     private sealed class TurnFixture
     {
         public required MatchViewModel Model { get; init; }
-        public required MatchBoardSnapshot Board { get; init; }
+        public required MatchObservation Board { get; init; }
         public required MatchPrivateHand Hand { get; init; }
         public required ManualClock Clock { get; init; }
     }

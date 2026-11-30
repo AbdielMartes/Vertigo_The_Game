@@ -16,7 +16,13 @@ public sealed class SessionTransportCleaner : ISessionTransportCleaner
 
     public void DisconnectAll()
     {
-        _lobby.Disconnect();
-        _notifications.Disconnect();
+        try
+        {
+            _lobby.Disconnect();
+        }
+        finally
+        {
+            _notifications.Disconnect();
+        }
     }
 }

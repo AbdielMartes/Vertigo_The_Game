@@ -46,4 +46,39 @@ public sealed class ServiceCallerTests
         Assert.Equal(ServiceErrorCodes.InvalidData, result.ErrorCode);
         Assert.Equal(ServiceMessageKeys.InvalidData, result.MessageKey);
     }
+
+    [Fact]
+    public void Call_TypedQuotaFailure_UsesMessageLimit()
+    {
+        ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
+
+        ClientResult<string> result = caller.Call<IStatisticsService, string, string>(
+            ServiceEndpoints.StatisticsServicePath, RejectQuota, string.Empty);
+
+        Assert.Equal(FailureKind.MessageLimit, result.Failure);
+    }
+
+    [Fact]
+    public void Call_MutationTimesOut_InvokesItOnceAndReturnsTimeout()
+    {
+        ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
+        int calls = 0;
+
+        ClientResult<bool> result = caller.Call<IAuthService, string, bool>(
+            ServiceEndpoints.AuthServicePath, TimeOutLogout, string.Empty);
+
+        Assert.Equal(1, calls);
+        Assert.Equal(FailureKind.Timeout, result.Failure);
+
+        bool TimeOutLogout(IAuthService channel, string token)
+        {
+            calls++;
+            throw new TimeoutException("The response was not received.");
+        }
+    }
+
+    private static string RejectQuota(IStatisticsService service, string argument)
+    {
+        throw new CommunicationException("Test receiver rejection.", new QuotaExceededException("Test quota."));
+    }
 }

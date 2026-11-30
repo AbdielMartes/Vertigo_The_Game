@@ -2,10 +2,11 @@ using CoreWCF;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
-using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Server.DataAccess.Repositories;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
+using Vertigo.Server.PlayerManagement.Pagination;
 
 namespace Vertigo.Server.PlayerManagement.Blocking.Services;
 
@@ -27,6 +28,22 @@ public class BlockedPlayerService : IBlockedPlayerService
         return GetBlockedPlayersForPlayer(identity.PlayerId);
     }
 
+    public DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> GetBlockedPlayersPage(
+        BlockedPlayersPageRequest request, string sessionToken)
+    {
+        SessionIdentity identity = _sessions.RequireRegistered(sessionToken);
+        EnsureValidPage(request);
+        PlayerNamePageQuery query = new(request.Size + 1)
+        {
+            AfterUsername = request.Cursor?.Username,
+            AfterPlayerId = request.Cursor?.PlayerId ?? Guid.Empty
+        };
+        List<BlockedPlayerSummary> items = _blockedPlayerRepository.GetBlockedPlayersPage(identity.PlayerId, query)
+            .Select(MapBlockedPlayer).ToList();
+        return DirectoryPages.Create(items, request.Size,
+            last => new BlockedPlayersCursor { Username = last.Username, PlayerId = last.PlayerId });
+    }
+
     public bool BlockPlayer(Guid otherPlayerId, string sessionToken)
     {
         SessionIdentity identity = _sessions.RequireRegistered(sessionToken);
@@ -39,6 +56,20 @@ public class BlockedPlayerService : IBlockedPlayerService
         return UnblockPlayerBetween(new PlayerPair { PlayerId = identity.PlayerId, OtherPlayerId = otherPlayerId });
     }
 
+    private static void EnsureValidPage(BlockedPlayersPageRequest? request)
+    {
+        if (request is null || !DirectoryPageLimits.IsValidSize(request.Size)
+            || (request.Cursor is not null && !IsValidCursor(request.Cursor)))
+        {
+            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
+        }
+    }
+
+    private static bool IsValidCursor(BlockedPlayersCursor cursor)
+    {
+        return DirectoryPages.IsValidPlayer(cursor.Username, cursor.PlayerId);
+    }
+
     private List<BlockedPlayerSummary> GetBlockedPlayersForPlayer(Guid playerId)
     {
         if (playerId == Guid.Empty)
@@ -46,14 +77,20 @@ public class BlockedPlayerService : IBlockedPlayerService
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }
 
-        List<BlockedPlayer> blockedPlayers = _blockedPlayerRepository.GetBlockedPlayers(playerId);
-        return blockedPlayers.Select(blocked => new BlockedPlayerSummary
+        PlayerNamePageQuery query = new(DirectoryPages.LegacyMaximumSize + 1);
+        return DirectoryPages.RequireLegacyResult(
+            _blockedPlayerRepository.GetBlockedPlayersPage(playerId, query).Select(MapBlockedPlayer).ToList());
+    }
+
+    private static BlockedPlayerSummary MapBlockedPlayer(BlockedDirectoryRow blocked)
+    {
+        return new BlockedPlayerSummary
         {
-            PlayerId = blocked.PlayerBlockedId,
-            Username = blocked.PlayerBlocked.Username,
-            AvatarId = blocked.PlayerBlocked.AvatarId,
-            BlockedAt = blocked.CreatedAt
-        }).ToList();
+            PlayerId = blocked.Player.PlayerId,
+            Username = blocked.Player.Username,
+            AvatarId = blocked.Player.AvatarId,
+            BlockedAt = blocked.BlockedAt
+        };
     }
 
     private bool BlockPlayerBetween(PlayerPair pair)

@@ -1,27 +1,13 @@
 using System;
-using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels.Lifecycle;
 
-public sealed class MatchBoardRevision
+public static class MatchBoardRevision
 {
-    private long _revision = -1;
-
-    public bool TryAdvance(MatchBoardSnapshot snapshot, Guid activeMatchId)
+    public static bool CanApply((Guid MatchId, long Revision) response, (Guid MatchId, long Revision) current,
+        bool recoveredInstance)
     {
-        bool accepted = activeMatchId != Guid.Empty
-            && snapshot.MatchId == activeMatchId
-            && snapshot.Revision > _revision;
-        if (accepted)
-        {
-            _revision = snapshot.Revision;
-        }
-
-        return accepted;
-    }
-
-    public void Reset()
-    {
-        _revision = -1;
+        return current.MatchId != Guid.Empty && response.MatchId == current.MatchId
+            && (response.Revision >= current.Revision || recoveredInstance);
     }
 }

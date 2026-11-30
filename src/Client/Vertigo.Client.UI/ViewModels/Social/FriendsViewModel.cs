@@ -20,11 +20,22 @@ public sealed class FriendsViewModel : SocialViewModelBase
     private Guid _selectedPlayerId;
     private Guid _selectedSearchPlayerId;
     private Guid _pendingSenderId;
+    private long _pageGeneration;
 
     public FriendsViewModel(IFriendshipClient client, SocialOperation operation, ITextLocalizer text)
         : base(operation, text)
     {
         _client = client;
+        FriendsPage = new(new(
+            page => _client.GetFriendsPage(DirectoryPageItems.Request(page.Cursor), page.Token),
+            friend => DirectoryPageItems.Player(friend.Username, friend.PlayerId),
+            (cursor, friend, _) => DirectoryPageItems.MatchesPlayer(cursor, PlayerDirectoryKind.Friends,
+                (friend.Username, friend.PlayerId, null))), operation, "Social.FriendsFailed");
+        RequestsPage = new(new(
+            page => _client.GetPendingFriendRequestsPage(DirectoryPageItems.Request(page.Cursor), page.Token),
+            request => DirectoryPageItems.Player(request.SenderUsername, request.SenderId),
+            (cursor, request, _) => DirectoryPageItems.MatchesPlayer(cursor, PlayerDirectoryKind.PendingRequests,
+                (request.SenderUsername, request.SenderId, null))), operation, "Social.FriendsFailed");
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         SearchCommand = new AsyncRelayCommand(SearchAsync);
         SendRequestCommand = new AsyncRelayCommand(SendRequestAsync);
@@ -33,9 +44,11 @@ public sealed class FriendsViewModel : SocialViewModelBase
         RemoveCommand = new AsyncRelayCommand(RemoveAsync);
     }
 
-    public ObservableCollection<FriendEntry> Friends { get; } = new();
+    public PagedDirectory<FriendEntry, PlayerDirectoryCursor> FriendsPage { get; }
+    public ObservableCollection<FriendEntry> Friends => FriendsPage.Items;
     public ObservableCollection<PlayerSearchEntry> SearchResults { get; } = new();
-    public ObservableCollection<FriendshipInvitationEntry> PendingRequests { get; } = new();
+    public PagedDirectory<FriendshipInvitationEntry, PlayerDirectoryCursor> RequestsPage { get; }
+    public ObservableCollection<FriendshipInvitationEntry> PendingRequests => RequestsPage.Items;
     public string SearchTerm { get => _searchTerm; set => SetProperty(ref _searchTerm, value); }
     public Guid SelectedSearchPlayerId
     {
@@ -54,68 +67,22 @@ public sealed class FriendsViewModel : SocialViewModelBase
 
     public async Task RefreshAsync()
     {
-        if (!IsBusy && Operation.GetRegisteredSession() is { } session)
+        if (Operation.GetRegisteredGeneration() is { } session)
         {
-            string token = session.Token;
-            IsBusy = true;
-            ClearError();
-            try
+            long generation = _pageGeneration;
+            await FriendsPage.RefreshAsync(session);
+            if (generation == _pageGeneration && Operation.IsCurrent(session))
             {
-                ClientResult<List<FriendEntry>> friendsResult = await Task.Run(() => _client.GetFriends(token));
-                List<FriendEntry>? friends = ReadFriendListResult(friendsResult, session);
-                if (friends is null)
-                {
-                    return;
-                }
-
-                ClientResult<List<FriendshipInvitationEntry>> pendingResult =
-                    await Task.Run(() => _client.GetPendingFriendRequests(token));
-                List<FriendshipInvitationEntry>? pending = ReadFriendListResult(pendingResult, session);
-                if (pending is not null)
-                {
-                    Friends.Clear();
-                    foreach (FriendEntry friend in friends)
-                    {
-                        Friends.Add(friend);
-                    }
-
-                    PendingRequests.Clear();
-                    foreach (FriendshipInvitationEntry request in pending)
-                    {
-                        PendingRequests.Add(request);
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                if (Operation.IsCurrent(session))
-                {
-                    ErrorMessage = Text.Get("Social.FriendsFailed");
-                }
-            }
-            finally
-            {
-                IsBusy = false;
+                await RequestsPage.RefreshAsync(session);
             }
         }
     }
 
-    private List<T>? ReadFriendListResult<T>(ClientResult<List<T>> result, SessionSnapshot session)
+    internal void ResetPages()
     {
-        List<T>? entries = null;
-        if (Operation.Check(result, session))
-        {
-            if (result.IsSuccess && result.Value is not null)
-            {
-                entries = result.Value;
-            }
-            else
-            {
-                ErrorMessage = Operation.Error(result, "Social.FriendsFailed");
-            }
-        }
-
-        return entries;
+        _pageGeneration++;
+        FriendsPage.Reset();
+        RequestsPage.Reset();
     }
 
     private async Task SearchAsync()
@@ -124,14 +91,17 @@ public sealed class FriendsViewModel : SocialViewModelBase
         {
             ErrorMessage = Text.Get("Social.SearchLength");
         }
-        else if (Operation.GetRegisteredSession() is { } session)
+        else if (Operation.GetRegisteredGeneration() is { } session)
         {
-            string token = session.Token;
             IsBusy = true;
             try
             {
-                ClientResult<List<PlayerSearchEntry>> result = await Task.Run(() => _client.SearchPlayers(SearchTerm.Trim(), token));
-                if (!Operation.Check(result, session)) return;
+                ClientResult<List<PlayerSearchEntry>> result = await Operation.RunAsync(session,
+                    token => _client.SearchPlayers(SearchTerm.Trim(), token));
+                if (!Operation.Check(result, session))
+                {
+                    return;
+                }
                 if (!result.IsSuccess || result.Value is null)
                 {
                     ErrorMessage = Operation.Error(result, "Social.SearchFailed");
@@ -150,21 +120,27 @@ public sealed class FriendsViewModel : SocialViewModelBase
                     ErrorMessage = Text.Get("Social.SearchFailed");
                 }
             }
-            finally { IsBusy = false; }
+            finally
+            {
+                CompleteOperation(session);
+            }
         }
     }
 
     private async Task SendRequestAsync()
     {
-        if (!IsBusy && SelectedSearchPlayerId != Guid.Empty && Operation.GetRegisteredSession() is { } session)
+        if (!IsBusy && SelectedSearchPlayerId != Guid.Empty && Operation.GetRegisteredGeneration() is { } session)
         {
-            string token = session.Token;
             Guid targetPlayerId = SelectedSearchPlayerId;
             IsBusy = true;
             try
             {
-                ClientResult<PlayerRelation> result = await Task.Run(() => _client.SendFriendRequest(targetPlayerId, token));
-                if (!Operation.Check(result, session)) return;
+                ClientResult<PlayerRelation> result = await Operation.RunAsync(session,
+                    token => _client.SendFriendRequest(targetPlayerId, token));
+                if (!Operation.Check(result, session))
+                {
+                    return;
+                }
                 ErrorMessage = result.IsSuccess ? string.Empty : Operation.Error(result, "Social.RequestFailed");
             }
             catch (Exception)
@@ -174,19 +150,24 @@ public sealed class FriendsViewModel : SocialViewModelBase
                     ErrorMessage = Text.Get("Social.RequestFailed");
                 }
             }
-            finally { IsBusy = false; }
+            finally
+            {
+                CompleteOperation(session);
+            }
         }
     }
 
     private async Task RespondAsync(bool accept)
     {
-        if (!IsBusy && PendingSenderId != Guid.Empty && Operation.GetRegisteredSession() is { } session)
+        if (!IsBusy && PendingRequests.Any(item => item.SenderId == PendingSenderId)
+            && Operation.GetRegisteredGeneration() is { } session)
         {
-            string token = session.Token;
+            Guid playerId = PendingSenderId;
             IsBusy = true;
             try
             {
-                ClientResult<bool> result = await Task.Run(() => _client.RespondToFriendship(PendingSenderId, accept, token));
+                ClientResult<bool> result = await Operation.RunAsync(session,
+                    token => _client.RespondToFriendship(playerId, accept, token));
                 bool isCurrent = Operation.Check(result, session);
                 if (isCurrent && (!result.IsSuccess || !result.Value))
                 {
@@ -204,7 +185,10 @@ public sealed class FriendsViewModel : SocialViewModelBase
                     ErrorMessage = Text.Get("Social.RequestFailed");
                 }
             }
-            finally { IsBusy = false; }
+            finally
+            {
+                CompleteOperation(session);
+            }
             if (Operation.IsCurrent(session))
             {
                 await RefreshAsync();
@@ -214,13 +198,15 @@ public sealed class FriendsViewModel : SocialViewModelBase
 
     private async Task RemoveAsync()
     {
-        if (!IsBusy && SelectedPlayerId != Guid.Empty && Operation.GetRegisteredSession() is { } session)
+        if (!IsBusy && Friends.Any(item => item.PlayerId == SelectedPlayerId)
+            && Operation.GetRegisteredGeneration() is { } session)
         {
-            string token = session.Token;
+            Guid playerId = SelectedPlayerId;
             IsBusy = true;
             try
             {
-                ClientResult<bool> result = await Task.Run(() => _client.RemoveFriendship(SelectedPlayerId, token));
+                ClientResult<bool> result = await Operation.RunAsync(session,
+                    token => _client.RemoveFriendship(playerId, token));
                 bool isCurrent = Operation.Check(result, session);
                 if (isCurrent && (!result.IsSuccess || !result.Value))
                 {
@@ -238,7 +224,10 @@ public sealed class FriendsViewModel : SocialViewModelBase
                     ErrorMessage = Text.Get("Social.RequestFailed");
                 }
             }
-            finally { IsBusy = false; }
+            finally
+            {
+                CompleteOperation(session);
+            }
             if (Operation.IsCurrent(session))
             {
                 await RefreshAsync();
@@ -248,7 +237,9 @@ public sealed class FriendsViewModel : SocialViewModelBase
 
     public void Reset()
     {
-        Friends.Clear(); SearchResults.Clear(); PendingRequests.Clear();
+        IsBusy = false;
+        ResetPages();
+        SearchResults.Clear();
         SelectedPlayerId = Guid.Empty;
         SelectedSearchPlayerId = Guid.Empty;
         PendingSenderId = Guid.Empty;

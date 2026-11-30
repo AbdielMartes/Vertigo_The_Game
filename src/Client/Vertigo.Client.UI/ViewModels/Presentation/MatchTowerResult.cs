@@ -33,5 +33,3 @@ public sealed class MatchTowerResult
     public int TotalFloors { get; }
     public IReadOnlyList<MatchTowerSegment> Segments { get; }
 }
-
-public sealed record MatchTowerSegment(double Height, bool IsBonus);

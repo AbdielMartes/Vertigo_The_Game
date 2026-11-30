@@ -2,6 +2,8 @@ namespace Vertigo.Contracts.Faults;
 
 public static class ServiceMessageKeys
 {
+    public const string DirectoryPagingRequired = "Error.DirectoryPagingRequired";
+
     public const string UsernameAlreadyRegistered = "RegisterAccount.UsernameAlreadyRegistered";
     public const string EmailAlreadyRegistered = "RegisterAccount.EmailAlreadyRegistered";
     public const string InvalidRegistrationData = "RegisterAccount.ValidationSummary";
@@ -27,8 +29,26 @@ public static class ServiceMessageKeys
     public const string LobbyNotHost = "Lobby.NotHost";
     public const string LobbyNotReady = "Lobby.NotReady";
     public const string LobbyAlreadyInGame = "Lobby.AlreadyInGame";
+    public const string MatchNotActive = "Match.Error.NotActive";
 
     public const string Unauthorized = "Authentication.Unauthorized";
     public const string ChatLanguageBlocked = "Chat.LanguageBlocked";
     public const string LobbyChatNotAllowed = "Lobby.ChatNotAllowed";
+
+    public const string MatchNotYourTurn = "Match.Error.NotYourTurn";
+    public const string MatchCardNotOwned = "Match.Error.CardNotOwned";
+    public const string MatchInvalidPile = "Match.Error.InvalidPile";
+    public const string MatchUnstablePlacement = "Match.Error.Unstable";
+    public const string MatchMasterPlanRequired = "Match.Error.MasterPlanRequired";
+    public const string MatchInvalidMasterPlanChain = "Match.Error.InvalidMasterPlanChain";
+    public const string MatchTurnExpired = "Match.Error.TurnExpired";
+    public const string MatchStaleRevision = "Match.Error.Stale";
+    public const string MatchUnavailable = "Match.Error.Unavailable";
+    public const string MatchEmptyTower = "Match.Error.EmptyTower";
+    public const string MatchPlacementAvailable = "Match.Error.PlacementAvailable";
+    public const string MatchInvalidVoter = "Match.Error.InvalidVoter";
+    public const string MatchInvalidVoteTarget = "Match.Error.InvalidVoteTarget";
+    public const string MatchTooFewPlayersToVote = "Match.Error.TooFewPlayersToVote";
+    public const string MatchAlreadyVoted = "Match.Error.AlreadyVoted";
+    public const string MatchStaleVote = "Match.Error.StaleVote";
 }

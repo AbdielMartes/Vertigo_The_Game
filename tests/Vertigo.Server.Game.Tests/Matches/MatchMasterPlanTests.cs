@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Models;
@@ -13,7 +14,7 @@ public sealed class MatchMasterPlanTests
     public void TryUseMasterPlan_ValidChain_ConsumesOnePlanAndPublishesOneMove()
     {
         MatchRecord match = CreateMatchWithEarnedPlan();
-        MatchBoardSnapshot before = match.ToBoard();
+        MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
         MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
 
@@ -22,9 +23,9 @@ public sealed class MatchMasterPlanTests
 
         Assert.Equal(MatchPlacementResult.Applied, applied);
         Assert.Equal(MatchPlacementResult.StaleRevision, repeated);
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         Assert.Equal(before.Revision + 1, after.Revision);
-        Assert.Equal(match.Session.PlayerIds[0], after.CurrentTurnPlayerId);
+        Assert.Equal(match.Creation.PlayerIds[0], after.CurrentTurnPlayerId);
         Assert.Equal(48, after.Piles[0].TopCardNumber);
         Assert.Equal(3, after.Piles[0].CardCount);
         Assert.Equal(3, after.Players.Single(player => player.PlayerId == playerId).FloorsBuilt);
@@ -56,7 +57,7 @@ public sealed class MatchMasterPlanTests
         int[] modules, int pile, MatchPlacementResult expected)
     {
         MatchRecord match = CreateMatchWithEarnedPlan();
-        MatchBoardSnapshot before = match.ToBoard();
+        MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
         MatchPrivateHand hand = match.ToPrivateHand(playerId)!;
         MatchMasterPlan plan = new(modules, pile, before.Revision);
@@ -64,7 +65,7 @@ public sealed class MatchMasterPlanTests
         MatchPlacementResult result = match.TryUseMasterPlan(playerId, plan, Now);
 
         Assert.Equal(expected, result);
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         Assert.Equal(before.Revision, after.Revision);
         Assert.Equal(before.CurrentTurnPlayerId, after.CurrentTurnPlayerId);
         Assert.Equal(before.Piles[0].CardCount, after.Piles[0].CardCount);
@@ -79,7 +80,7 @@ public sealed class MatchMasterPlanTests
     public void TryUseMasterPlan_EmptyHand_ClosesRoundAndKeepsMoveInHistory()
     {
         MatchRecord match = CreateMatchWithEarnedPlan();
-        MatchBoardSnapshot before = match.ToBoard();
+        MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
         int[] modules = Enumerable.Range(42, 9).ToArray();
 
@@ -87,10 +88,10 @@ public sealed class MatchMasterPlanTests
             playerId, new MatchMasterPlan(modules, 1, before.Revision), Now);
 
         Assert.Equal(MatchPlacementResult.Applied, result);
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         Assert.Equal(2, after.RoundNumber);
         Assert.Equal(before.Revision + 1, after.Revision);
-        Assert.Equal(match.Session.PlayerIds[0], after.CurrentTurnPlayerId);
+        Assert.Equal(match.Creation.PlayerIds[0], after.CurrentTurnPlayerId);
         MatchRoundSummary summary = Assert.Single(after.RoundSummaries);
         Assert.Equal(playerId, summary.ClosedByPlayerId);
         MatchRoundPlayerScore score = summary.Players.Single(entry => entry.PlayerId == playerId);
@@ -104,15 +105,15 @@ public sealed class MatchMasterPlanTests
     public void TryUseMasterPlan_ClosesRoundWhileOpenerIsInGrace_KeepsTheOriginalDeadline()
     {
         MatchRecord match = CreateMatchWithEarnedPlan(skipOtherPlayer: true);
-        MatchBoardSnapshot before = match.ToBoard();
-        Guid skippedPlayer = match.Session.PlayerIds[0];
+        MatchObservation before = match.ToBoard();
+        Guid skippedPlayer = match.Creation.PlayerIds[0];
         DateTimeOffset deadline = before.PresenceDeadlinesUtc[skippedPlayer];
 
         MatchPlacementResult result = match.TryUseMasterPlan(before.CurrentTurnPlayerId,
             new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), deadline.AddSeconds(-1));
 
         Assert.Equal(MatchPlacementResult.Applied, result);
-        MatchBoardSnapshot after = match.ToBoard();
+        MatchObservation after = match.ToBoard();
         Assert.Equal(2, after.RoundNumber);
         Assert.Equal(skippedPlayer, after.CurrentTurnPlayerId);
         Assert.Equal(deadline, after.TurnDeadlineUtc);
@@ -123,7 +124,7 @@ public sealed class MatchMasterPlanTests
     private static MatchRecord CreateMatchWithEarnedPlan(bool skipOtherPlayer = false)
     {
         Guid[] players = { Guid.NewGuid(), Guid.NewGuid() };
-        MatchSessionSnapshot session = new()
+        MatchCreation session = new()
         {
             MatchId = Guid.NewGuid(),
             LobbyInstanceId = Guid.NewGuid(),
@@ -136,12 +137,12 @@ public sealed class MatchMasterPlanTests
             3, 42, 43, 44, 45, 46, 47, 48, 49, 50, 1, 36, 90, 100 };
         MatchRecord match = new(session, Now, (() => new MatchDeck(modules), _ => 1));
 
-        MatchBoardSnapshot before = match.ToBoard();
+        MatchObservation before = match.ToBoard();
         Assert.Equal(MatchPlacementResult.MasterPlanRequired, match.TryUseMasterPlan(
             players[1], new MatchMasterPlan(new[] { 42, 48 }, 1, before.Revision), Now));
         Place(match, 3, 1);
         Place(match, 4, 1);
-        MatchBoardSnapshot towerReady = match.ToBoard();
+        MatchObservation towerReady = match.ToBoard();
         Assert.Equal(MatchDismantleResult.Applied, match.TryDismantle(
             players[1], new MatchDismantle(1, towerReady.Revision), Now));
         if (skipOtherPlayer)
@@ -159,7 +160,7 @@ public sealed class MatchMasterPlanTests
 
     private static void Place(MatchRecord match, int module, int position)
     {
-        MatchBoardSnapshot board = match.ToBoard();
+        MatchObservation board = match.ToBoard();
         MatchPlacement placement = new(module, position, board.Revision);
 
         Assert.Equal(MatchPlacementResult.Applied, match.TryPlace(board.CurrentTurnPlayerId, placement, Now));

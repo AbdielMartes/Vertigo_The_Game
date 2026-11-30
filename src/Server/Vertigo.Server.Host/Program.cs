@@ -1,7 +1,9 @@
+using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using CoreWCF.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Connections;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -18,6 +20,7 @@ using Vertigo.Server.Host.Email.Configuration;
 using Vertigo.Server.Host.Email.Diagnostics;
 using Vertigo.Server.Host.Logging;
 using Vertigo.Server.Host.Matches;
+using Vertigo.Server.Host.Storage;
 using Vertigo.Server.Host.Transport;
 using Vertigo.Server.Matchmaking.Chat.Services;
 using Vertigo.Server.Matchmaking.Invitations.Services;
@@ -48,7 +51,11 @@ static async Task RunHostAsync(string[] args)
     string startupStage = "loading host configuration";
     try
     {
-        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(args);
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+        {
+            Args = args,
+            ContentRootPath = AppContext.BaseDirectory
+        });
         builder.Logging.ClearProviders();
         logger = ServerLoggingConfiguration.CreateLogger(builder.Configuration, builder.Environment);
         builder.Services.AddSerilog(logger, dispose: false);
@@ -68,6 +75,8 @@ static async Task RunHostAsync(string[] args)
             }
             else
             {
+                startupStage = "opening recovery storage (MatchRecovery:Directory)";
+                app.Services.GetRequiredService<RecoveryDirectory>();
                 startupStage = "registering CoreWCF endpoints";
                 ILogger<ServiceDispatchErrors> dispatchLogger = app.Services
                     .GetRequiredService<ILogger<ServiceDispatchErrors>>();
@@ -85,12 +94,13 @@ static async Task RunHostAsync(string[] args)
     }
     catch (Exception ex) when (ex is AddressInUseException or IOException { InnerException: AddressInUseException })
     {
-        ReportFailure(logger, "The NetTCP port is already in use. Check Network:Port.");
+        ReportFailure(logger, "The NetTCP port is already in use. Check Network:Port." + GetStartupErrorCode(ex));
         Environment.ExitCode = StartupFailure;
     }
     catch (Exception ex)
     {
-        ReportFailure(logger, $"Server failed while {startupStage} ({ex.GetType().Name}).");
+        string message = $"Server failed while {startupStage} ({ex.GetType().Name}).";
+        ReportFailure(logger, message + GetStartupErrorCode(ex));
         Environment.ExitCode = StartupFailure;
     }
     finally
@@ -199,17 +209,25 @@ static void ReportFailure(Serilog.ILogger? logger, string message)
     }
     else
     {
-        EventId eventId = new(2501, "ServerStartupFailed");
+        EventId eventId = new(LoggingSettings.StartupFailedEventId, "ServerStartupFailed");
         logger.Fatal("{@EventId} {StartupFailure}", eventId, message);
     }
 }
 
+static string GetStartupErrorCode(Exception exception)
+{
+    return exception.GetBaseException() switch
+    {
+        SocketException socket => $" Socket error: {socket.SocketErrorCode}.",
+        SqlException database => $" SQL error: {database.Number}.",
+        _ => string.Empty
+    };
+}
+
 static void RegisterServices(WebApplicationBuilder builder)
 {
-    string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-    string recoveryPath = builder.Configuration["MatchRecovery:Directory"]
-        ?? Path.Combine(localData, "Vertigo", "Server", "Recovery");
-    builder.Services.AddSingleton<RecoveryDirectory>(_ => new RecoveryDirectory(recoveryPath));
+    builder.Services.AddSingleton(_ => new RecoveryDirectory(
+        ServerDataPaths.Resolve(builder.Configuration["MatchRecovery:Directory"], "Recovery")));
     builder.Services.AddSingleton(TimeProvider.System);
     builder.Services.AddSingleton<IPasswordHasher, PasswordHasher>();
     builder.Services.AddSingleton<ITokenGenerator, TokenGenerator>();

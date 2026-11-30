@@ -6,5 +6,15 @@ public enum FailureKind
     Business,
     ServerUnreachable,
     Timeout,
-    Unexpected
+    Unexpected,
+    MessageLimit,
+    SecurityFailure,
+    CertificateFailure,
+    ServerIdentityFailure,
+    ProtocolFailure,
+    SerializationFailure,
+    ChannelFaulted,
+    ChannelClosed,
+    ConfigurationFailure,
+    TransportFailure
 }

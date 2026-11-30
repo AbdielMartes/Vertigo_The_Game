@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using System.ServiceModel;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
@@ -110,7 +111,7 @@ public sealed class ProfileUpdateNetTcpTests
         lobby.SetReady(code, true, guest);
         lobby.StartMatch(code, token);
 
-        MatchBoardSnapshot board = lobby.GetMatchBoard(code, guest);
+        MatchObservation board = lobby.ReadBoard(code, guest);
         MatchBoardPlayer player = Assert.Single(board.Players, candidate => candidate.PlayerId == playerId);
         Assert.Equal(("TorreNueva", 6), (player.Username, player.AvatarId));
         Assert.Null(Assert.Single(board.Players, candidate => candidate.PlayerId != playerId).AvatarId);

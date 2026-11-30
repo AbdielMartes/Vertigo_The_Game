@@ -39,7 +39,7 @@ public sealed class LobbyMatchActivation
         };
 
         // If Game fails, LobbyState is unchanged and remains Waiting.
-        MatchSessionSnapshot match = _starter.Start(request);
+        MatchCreation match = _starter.Start(request);
         if (match.MatchId == Guid.Empty || match.LobbyInstanceId != lobby.LobbyInstanceId
             || match.LobbyCode != lobby.LobbyCode || match.InitialHostPlayerId != lobby.HostPlayerId
             || !match.PlayerIds.SequenceEqual(players))

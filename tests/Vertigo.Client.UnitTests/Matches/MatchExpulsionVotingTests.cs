@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using Vertigo.Client.UI.ViewModels.Presentation;
 using Vertigo.Contracts.Models;
 
@@ -11,7 +12,7 @@ public sealed class MatchExpulsionVotingTests
         MatchExpulsionVoting voting = new();
         Guid localId = Guid.NewGuid();
         Guid targetId = Guid.NewGuid();
-        MatchBoardSnapshot board = CreateBoard(localId, targetId, Guid.NewGuid());
+        MatchObservation board = CreateBoard(localId, targetId, Guid.NewGuid());
 
         voting.ApplyBoard(board, localId);
         voting.ApplyPrivateHand(CreateHand(board, localId));
@@ -29,7 +30,7 @@ public sealed class MatchExpulsionVotingTests
         Guid localId = Guid.NewGuid();
         Guid targetId = Guid.NewGuid();
         Guid otherId = Guid.NewGuid();
-        MatchBoardSnapshot board = CreateBoard(localId, targetId, otherId);
+        MatchObservation board = CreateBoard(localId, targetId, otherId);
         board.ExpulsionVotes.Add(new MatchExpulsionVoteSummary { TargetPlayerId = targetId, VoteCount = 1 });
 
         voting.ApplyBoard(board, localId);
@@ -48,13 +49,13 @@ public sealed class MatchExpulsionVotingTests
         MatchExpulsionVoting voting = new();
         Guid localId = Guid.NewGuid();
         Guid targetId = Guid.NewGuid();
-        MatchBoardSnapshot twoPlayers = CreateBoard(localId, targetId);
+        MatchObservation twoPlayers = CreateBoard(localId, targetId);
         voting.ApplyBoard(twoPlayers, localId);
         voting.ApplyPrivateHand(CreateHand(twoPlayers, localId));
         Assert.False(voting.IsEligibleTarget(targetId));
         Assert.False(voting.CanVoteFor(targetId));
 
-        MatchBoardSnapshot finished = CreateBoard(localId, targetId, Guid.NewGuid());
+        MatchObservation finished = CreateBoard(localId, targetId, Guid.NewGuid());
         finished.EndReason = MatchEndReason.Completed;
         voting.ApplyBoard(finished, localId);
         voting.ApplyPrivateHand(CreateHand(finished, localId));
@@ -68,7 +69,7 @@ public sealed class MatchExpulsionVotingTests
         MatchExpulsionVoting voting = new();
         Guid localId = Guid.NewGuid();
         Guid targetId = Guid.NewGuid();
-        MatchBoardSnapshot board = CreateBoard(localId, targetId, Guid.NewGuid());
+        MatchObservation board = CreateBoard(localId, targetId, Guid.NewGuid());
         board.VotingRevision = 1;
         MatchPrivateHand stale = CreateHand(board, localId);
         stale.VotingRevision = 0;
@@ -81,9 +82,9 @@ public sealed class MatchExpulsionVotingTests
         Assert.True(voting.CanVoteFor(targetId));
     }
 
-    private static MatchBoardSnapshot CreateBoard(params Guid[] players)
+    private static MatchObservation CreateBoard(params Guid[] players)
     {
-        return new MatchBoardSnapshot
+        return new MatchObservation
         {
             MatchId = Guid.NewGuid(),
             CurrentTurnPlayerId = players[1],
@@ -93,7 +94,7 @@ public sealed class MatchExpulsionVotingTests
         };
     }
 
-    private static MatchPrivateHand CreateHand(MatchBoardSnapshot board, Guid playerId, params Guid[] votedTargets)
+    private static MatchPrivateHand CreateHand(MatchObservation board, Guid playerId, params Guid[] votedTargets)
     {
         return new MatchPrivateHand
         {

@@ -1,10 +1,10 @@
+using Vertigo.Testing;
 using System.ServiceModel;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
-using Vertigo.Contracts.Synchronization;
 using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.Matchmaking.Lobbies.Services;
@@ -23,8 +23,8 @@ public sealed class MatchRecoveryNetTcpTests
             using RecoveryDirectory journal = new(storage.FullName);
             ControlledClock clock = new();
             await using LobbyHarness server = await LobbyHarness.StartAsync(recovery: journal, clock: clock);
-            (string firstCode, string firstToken, MatchBoardSnapshot first) = StartGuestMatch(server);
-            (string secondCode, string secondToken, MatchBoardSnapshot second) = StartGuestMatch(server);
+            (string firstCode, string firstToken, MatchObservation first) = StartGuestMatch(server);
+            (string secondCode, string secondToken, MatchObservation second) = StartGuestMatch(server);
             clock.Now = first.TurnDeadlineUtc!.Value;
             string matchPath = Path.Combine(storage.FullName, "matches-v1", first.MatchId.ToString("N"));
             string blocked = Path.Combine(matchPath, "0000000001.event.json.pending");
@@ -33,12 +33,12 @@ public sealed class MatchRecoveryNetTcpTests
 
             lobbies.ProcessExpiredMatchTurns();
 
-            Assert.Equal(first.Revision, server.Channel.GetMatchBoard(firstCode, firstToken).Revision);
-            Assert.True(server.Channel.GetMatchBoard(secondCode, secondToken).Revision > second.Revision);
+            Assert.Equal(first.Revision, server.Channel.ReadBoard(firstCode, firstToken).Revision);
+            Assert.True(server.Channel.ReadBoard(secondCode, secondToken).Revision > second.Revision);
             Directory.Delete(blocked);
             lobbies.ProcessExpiredMatchTurns();
 
-            Assert.True(server.Channel.GetMatchBoard(firstCode, firstToken).Revision > first.Revision);
+            Assert.True(server.Channel.ReadBoard(firstCode, firstToken).Revision > first.Revision);
             Assert.Single(Directory.GetFiles(matchPath, "*.event.json"));
         }
         finally
@@ -47,7 +47,7 @@ public sealed class MatchRecoveryNetTcpTests
         }
     }
 
-    private static (string Code, string Token, MatchBoardSnapshot Board) StartGuestMatch(LobbyHarness server)
+    private static (string Code, string Token, MatchObservation Board) StartGuestMatch(LobbyHarness server)
     {
         string host = server.Guests.Create().Token;
         string player = server.Guests.Create().Token;
@@ -57,7 +57,7 @@ public sealed class MatchRecoveryNetTcpTests
         lobby.SetReady(code, true, host);
         lobby.SetReady(code, true, player);
         lobby.StartMatch(code, host);
-        return (code, host, lobby.GetMatchBoard(code, host));
+        return (code, host, lobby.ReadBoard(code, host));
     }
 
     private sealed class ControlledClock : TimeProvider
@@ -92,9 +92,10 @@ public sealed class MatchRecoveryNetTcpTests
         string revokedGuestToken;
         string registeredToken;
         string code;
-        MatchBoardSnapshot saved;
+        MatchObservation saved;
         MatchPrivateHand guestHand;
         MatchPrivateHand registeredHand;
+        MatchRead baseline;
 
         using (RecoveryDirectory journal = new(directory))
         await using (LobbyHarness before = await LobbyHarness.StartAsync(database, journal))
@@ -112,12 +113,12 @@ public sealed class MatchRecoveryNetTcpTests
             lobby.SetReady(code, true, registeredToken);
             lobby.StartMatch(code, guestToken);
 
-            MatchBoardSnapshot first = lobby.GetMatchBoard(code, guestToken);
+            MatchObservation first = lobby.ReadBoard(code, guestToken);
             string openingToken = first.CurrentTurnPlayerId == guest.PlayerId ? guestToken : registeredToken;
-            MatchPrivateHand openingHand = lobby.GetMatchPrivateHand(code, openingToken);
-            MatchSyncState initial = new(first, openingHand);
+            MatchRead initial = lobby.ReadMatch(code, openingToken);
             saved = AdvanceTurn(lobby, (first, code), openingToken);
             VerifyChangedBoard(lobby, (code, openingToken), initial);
+            baseline = lobby.ReadMatch(code, guestToken);
             guestHand = lobby.GetMatchPrivateHand(code, guestToken);
             registeredHand = lobby.GetMatchPrivateHand(code, registeredToken);
         }
@@ -129,7 +130,7 @@ public sealed class MatchRecoveryNetTcpTests
             () => restored.GetCurrentLobby(revokedGuestToken));
         Assert.Equal(ServiceErrorCodes.Unauthorized, revoked.Detail.ErrorCode);
         Assert.True(restored.GetPreparation(code, registeredToken).IsSuspended);
-        Assert.Null(restored.GetMatchBoard(code, registeredToken).TurnDeadlineUtc);
+        Assert.Null(restored.ReadBoard(code, registeredToken).TurnDeadlineUtc);
         string newGuest = after.Guests.Create().Token;
         FaultException<ServiceFault> denied = Assert.Throws<FaultException<ServiceFault>>(
             () => restored.ReconnectMatch(Access(code, saved.MatchId, newGuest)));
@@ -137,19 +138,19 @@ public sealed class MatchRecoveryNetTcpTests
         restored.ReconnectMatch(Access(code, saved.MatchId, guestToken));
         restored.ReconnectMatch(Access(code, saved.MatchId, registeredToken));
 
-        MatchSyncState baseline = new(saved, guestHand);
         MatchSyncUpdate delta = restored.GetMatchUpdate(new MatchSyncRequest
         {
             MatchId = saved.MatchId,
             LobbyCode = code,
             SessionToken = guestToken,
-            Known = MatchSynchronization.Describe(baseline)
+            Known = MatchReads.Describe(baseline)
         });
-        Assert.Equal(saved.Revision, delta.BaseRevision);
-        Assert.Null(delta.Piles);
-        Assert.Null(delta.Hand);
-        MatchSyncState received = MatchSynchronization.Apply(delta, baseline, guestHand.PlayerId);
-        MatchBoardSnapshot board = received.Board;
+        Assert.Null(delta.BaseRevision);
+        Assert.NotEqual(MatchReads.Describe(baseline).Instance, delta.Cursor?.Instance);
+        Assert.NotNull(delta.Piles);
+        Assert.NotNull(delta.Hand);
+        MatchRead received = MatchReads.Apply(delta, baseline, guestHand.PlayerId);
+        MatchObservation board = received.Board;
         AssertHand(guestHand, received.Hand!);
         Assert.Equal(saved.MatchId, board.MatchId);
         Assert.Equal(saved.CurrentTurnPlayerId, board.CurrentTurnPlayerId);
@@ -163,20 +164,20 @@ public sealed class MatchRecoveryNetTcpTests
     }
 
     private static void VerifyChangedBoard(ILobbyService lobby, (string Code, string Token) access,
-        MatchSyncState before)
+        MatchRead before)
     {
         MatchSyncUpdate update = lobby.GetMatchUpdate(new MatchSyncRequest
         {
             MatchId = before.Board.MatchId,
             LobbyCode = access.Code,
             SessionToken = access.Token,
-            Known = MatchSynchronization.Describe(before)
+            Known = MatchReads.Describe(before)
         });
 
         Assert.NotNull(update.Piles);
         Assert.NotNull(update.RecentMoves);
-        MatchSyncState merged = MatchSynchronization.Apply(update, before, before.Hand!.PlayerId);
-        MatchBoardSnapshot full = lobby.GetMatchBoard(access.Code, access.Token);
+        MatchRead merged = MatchReads.Apply(update, before, before.Hand!.PlayerId);
+        MatchObservation full = lobby.ReadBoard(access.Code, access.Token);
         Assert.Equal(full.Revision, merged.Board.Revision);
         Assert.Equal(full.CurrentTurnPlayerId, merged.Board.CurrentTurnPlayerId);
         Assert.Equal(full.Piles.Select(pile => (pile.TopCardNumber, pile.CardCount)),
@@ -184,17 +185,17 @@ public sealed class MatchRecoveryNetTcpTests
         AssertHand(lobby.GetMatchPrivateHand(access.Code, access.Token), merged.Hand!);
     }
 
-    private static MatchBoardSnapshot AdvanceTurn(ILobbyService lobby, (MatchBoardSnapshot Board, string Code) match,
+    private static MatchObservation AdvanceTurn(ILobbyService lobby, (MatchObservation Board, string Code) match,
         string token)
     {
-        MatchBoardSnapshot board = match.Board;
+        MatchObservation board = match.Board;
         int top = board.Piles[0].TopCardNumber!.Value;
         int card = lobby.GetMatchPrivateHand(match.Code, token).Cards
             .FirstOrDefault(number => number > top && number - top <= 10);
-        MatchBoardSnapshot result;
+        MatchActionReceipt receipt;
         if (card > 0)
         {
-            result = lobby.PlaceMatchCard(new MatchPlaceRequest
+            receipt = lobby.PlaceMatchCard(new MatchPlaceRequest
             {
                 LobbyCode = match.Code,
                 SessionToken = token,
@@ -205,7 +206,7 @@ public sealed class MatchRecoveryNetTcpTests
         }
         else
         {
-            result = lobby.DismantleMatchTower(new MatchDismantleRequest
+            receipt = lobby.DismantleMatchTower(new MatchDismantleRequest
             {
                 LobbyCode = match.Code,
                 SessionToken = token,
@@ -214,6 +215,8 @@ public sealed class MatchRecoveryNetTcpTests
             });
         }
 
+        MatchObservation result = lobby.ReadBoard(match.Code, token);
+        Assert.Equal((result.MatchId, result.Revision), (receipt.MatchId, receipt.Revision));
         Assert.True(result.Revision > board.Revision);
         return result;
     }

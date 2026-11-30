@@ -1,11 +1,9 @@
-using Vertigo.Client.Core.Sessions;
-
 namespace Vertigo.Client.UI.Utilities.Sessions.Interfaces;
 
 public interface ISessionGuard
 {
     bool HasActiveSession();
-    bool IsCurrent(SessionSnapshot session);
-    void Invalidate(SessionSnapshot? session = null, string? messageKey = null);
+    bool IsCurrent(long generation);
+    void Invalidate(long? generation = null, string? messageKey = null);
     string? TakeInvalidationMessage();
 }

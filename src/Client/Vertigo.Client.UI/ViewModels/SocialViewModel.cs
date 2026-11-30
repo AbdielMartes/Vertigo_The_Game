@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
@@ -36,7 +37,8 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
     private bool _subscribed;
     private bool _isRefreshing;
     private int _generation;
-    private SessionSnapshot? _subscribedSession;
+    private long? _subscribedSession;
+    private long? _pendingSubscription;
     private string _errorMessage = string.Empty;
 
     public SocialViewModel(FriendsViewModel friends, BlockedPlayersViewModel blocked,
@@ -51,6 +53,10 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         _navigation = context.NavigationContext.Navigation;
         _guard = context.NavigationContext.Services.SessionGuard;
         _errors = context.NavigationContext.Services.Errors;
+        Friends.FriendsPage.PreserveSelection(() => SelectedFriend, item => SelectedFriend = item);
+        Friends.RequestsPage.PreserveSelection(() => SelectedRequest, item => SelectedRequest = item);
+        Invitations.InvitationsPage.PreserveSelection(() => SelectedInvitation, item => SelectedInvitation = item);
+        Blocked.PlayersPage.PreserveSelection(() => SelectedBlocked, item => SelectedBlocked = item);
         BackCommand = new RelayCommand(() => _navigation.NavigateTo(NavigationPage.Home));
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         ViewProfileCommand = new RelayCommand<Guid?>(profileNavigation.Open);
@@ -62,6 +68,7 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
 
     public string HeadingText => _text.Get("SocialUi.Title");
     public string BackText => _text.Get("Navigation.Back");
+    public string LoadMoreText => _text.Get("Directory.LoadMore");
     public string RefreshText => _text.Get("SocialUi.Refresh");
     public string FriendsTabText => _text.Get("SocialUi.Friends");
     public string RequestsTabText => _text.Get("SocialUi.Requests");
@@ -143,6 +150,7 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         OnPropertyChanged(nameof(HeadingText));
         OnPropertyChanged(nameof(BackText));
         OnPropertyChanged(nameof(RefreshText));
+        OnPropertyChanged(nameof(LoadMoreText));
         OnPropertyChanged(nameof(FriendsTabText));
         OnPropertyChanged(nameof(RequestsTabText));
         OnPropertyChanged(nameof(InvitationsTabText));
@@ -182,9 +190,10 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         _active = false;
         _generation++;
         _isRefreshing = false;
-        _subscribed = false;
-        _subscribedSession = null;
-        _notifications.Disconnect();
+        DisconnectSubscription();
+        Friends.ResetPages();
+        Blocked.PlayersPage.Reset();
+        Invitations.InvitationsPage.Reset();
     }
 
     public async Task RefreshAsync()
@@ -197,18 +206,18 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         int generation = _generation;
         try
         {
-            SessionSnapshot? session = _session.GetActiveSession();
+            long? session = _session.Generation;
             if (session is null)
             {
                 _guard.Invalidate();
             }
-            else if (session.IsGuest)
+            else if (_session.IsGuest)
             {
                 _navigation.NavigateTo(NavigationPage.Home);
             }
-            else if (await EnsureSubscribedAsync(session, generation))
+            else if (await EnsureSubscribedAsync(session.Value, generation))
             {
-                await RefreshSectionsAsync(session, generation);
+                await RefreshSectionsAsync(session.Value, generation);
             }
         }
         finally
@@ -220,14 +229,16 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         }
     }
 
-    private async Task<bool> EnsureSubscribedAsync(SessionSnapshot session, int generation)
+    private async Task<bool> EnsureSubscribedAsync(long session, int generation)
     {
-        bool isSubscribed = _subscribed && ReferenceEquals(session, _subscribedSession);
+        bool isSubscribed = _subscribed && (session == _subscribedSession);
         if (!isSubscribed)
         {
+            _pendingSubscription = session;
             try
             {
-                bool accepted = await Task.Run(() => _notifications.Subscribe(session.Token));
+                bool accepted = await Task.Run(() => _session.RunWithToken(session,
+                    token => _notifications.Subscribe(token)));
                 if (IsActive(session, generation))
                 {
                     if (accepted)
@@ -257,12 +268,19 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
                     }
                 }
             }
+            finally
+            {
+                if (generation == _generation)
+                {
+                    _pendingSubscription = null;
+                }
+            }
         }
 
         return isSubscribed;
     }
 
-    private async Task RefreshSectionsAsync(SessionSnapshot session, int generation)
+    private async Task RefreshSectionsAsync(long session, int generation)
     {
         if (!IsActive(session, generation))
         {
@@ -280,69 +298,56 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         }
     }
 
-    private bool IsActive(SessionSnapshot session, int generation)
+    private bool IsActive(long session, int generation)
     {
         return !_disposed && _active && generation == _generation
-            && ReferenceEquals(_session.GetActiveSession(), session);
+            && (_session.Generation == session);
     }
 
     private void OnFriendRequest(object? sender, FriendshipInvitationEntry entry)
     {
-        SessionSnapshot? eventSession = _subscribedSession;
-        int generation = _generation;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (eventSession is null || !IsActive(eventSession, generation))
-            {
-                return;
-            }
-            if (Friends.PendingRequests.All(item => item.SenderId != entry.SenderId)) Friends.PendingRequests.Add(entry);
-        });
+        RefreshOnNotification(sender, session => Friends.RequestsPage.RefreshAsync(session));
     }
 
     private void OnFriendship(object? sender, FriendEntry friend)
     {
-        SessionSnapshot? eventSession = _subscribedSession;
-        int generation = _generation;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (eventSession is null || !IsActive(eventSession, generation))
-            {
-                return;
-            }
-            if (Friends.Friends.All(item => item.PlayerId != friend.PlayerId)) Friends.Friends.Add(friend);
-        });
+        RefreshOnNotification(sender, session => Task.WhenAll(
+            Friends.FriendsPage.RefreshAsync(session), Friends.RequestsPage.RefreshAsync(session)));
     }
 
     private void OnInvitation(object? sender, LobbyInvitationEntry invitation)
     {
-        SessionSnapshot? eventSession = _subscribedSession;
-        int generation = _generation;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (eventSession is null || !IsActive(eventSession, generation))
-            {
-                return;
-            }
-            if (Invitations.PendingInvitations.All(item => item.LobbyCode != invitation.LobbyCode))
-                Invitations.PendingInvitations.Add(invitation);
-        });
+        RefreshOnNotification(sender, session => Invitations.InvitationsPage.RefreshAsync(session));
     }
 
     private void OnInvitationWithdrawn(object? sender, string code)
     {
-        SessionSnapshot? eventSession = _subscribedSession;
+        RefreshOnNotification(sender, session => Invitations.InvitationsPage.RefreshAsync(session));
+    }
+
+    private void RefreshOnNotification(object? sender, Func<long, Task> refresh)
+    {
+        long? eventSession = (sender as FriendshipCallbackHandler)?.SessionGeneration ?? _subscribedSession;
         int generation = _generation;
         Dispatcher.UIThread.Post(() =>
         {
-            if (eventSession is null || !IsActive(eventSession, generation))
+            if (eventSession is long active && _subscribedSession == active && IsActive(active, generation))
             {
-                return;
+                _ = refresh(active);
             }
-            LobbyInvitationEntry? item = Invitations.PendingInvitations.FirstOrDefault(
-                invitation => invitation.LobbyCode == code);
-            if (item is not null) Invitations.PendingInvitations.Remove(item);
         });
+    }
+
+    private void DisconnectSubscription()
+    {
+        long? generation = _pendingSubscription ?? _subscribedSession;
+        _subscribed = false;
+        _pendingSubscription = null;
+        _subscribedSession = null;
+        if (generation is long previous)
+        {
+            _notifications.Disconnect(previous);
+        }
     }
 
     public void Reset()
@@ -350,16 +355,17 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         _active = false;
         _generation++;
         _isRefreshing = false;
-        _subscribed = false;
-        _subscribedSession = null;
-        _notifications.Disconnect();
+        DisconnectSubscription();
         ErrorMessage = string.Empty;
         Friends.Reset(); Blocked.Reset(); Invitations.Reset();
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
         _disposed = true;
         _notifications.FriendRequestReceived -= OnFriendRequest;
         _notifications.FriendshipEstablished -= OnFriendship;

@@ -1,3 +1,4 @@
+using Vertigo.Server.CrossCutting.Security;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
@@ -38,7 +39,7 @@ public class SessionService
     public AuthenticatedSession? ResumeSession(string sessionToken)
     {
         AuthenticatedSession? session = null;
-        if (!string.IsNullOrWhiteSpace(sessionToken))
+        if (SessionTokenRules.HasValidFormat(sessionToken))
         {
             string tokenHash = _registeredSessions.HashToken(sessionToken);
             session = _guests.GetSession(tokenHash);
@@ -65,7 +66,7 @@ public class SessionService
     public bool Logout(string sessionToken)
     {
         bool isRevoked = false;
-        if (!string.IsNullOrWhiteSpace(sessionToken))
+        if (SessionTokenRules.HasValidFormat(sessionToken))
         {
             string tokenHash = _registeredSessions.HashToken(sessionToken);
             isRevoked = _guests.Revoke(tokenHash) || _registeredSessions.Revoke(tokenHash);

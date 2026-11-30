@@ -1,3 +1,4 @@
+using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 
 namespace Vertigo.Server.Game.Matches.Models;
@@ -7,7 +8,15 @@ internal sealed class MatchScoring
     private const int HighestTowerBonus = 10;
     private readonly List<RoundScore> _rounds = new();
 
-    public bool HasCompletedRounds => _rounds.Count > 0;
+    public int RoundCount => _rounds.Count;
+
+    public bool HasCompletedRounds => RoundCount > 0;
+
+    public CompletedMatchPlayer GetCompletedPlayer(Guid playerId, bool isWinner)
+    {
+        int[] floors = _rounds.Select(round => round.Floors[playerId]).ToArray();
+        return new CompletedMatchPlayer(playerId, isWinner, floors.Sum(), floors.Max());
+    }
 
     public void AddRound(IReadOnlyDictionary<Guid, int> floors, Guid? closedBy)
     {

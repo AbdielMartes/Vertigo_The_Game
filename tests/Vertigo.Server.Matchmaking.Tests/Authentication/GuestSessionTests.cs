@@ -82,6 +82,23 @@ public sealed class GuestSessionTests
         Assert.Equal(ServiceErrorCodes.Unauthorized, fault.Detail.ErrorCode);
     }
 
+    [Fact]
+    public void Require_MalformedToken_RejectsBeforeHashingOrReadingRepository()
+    {
+        FakeTokenGenerator tokens = new();
+        FakeSessionTokenRepository repository = new();
+        GuestSessionRegistry guests = new(tokens, TimeProvider.System);
+        SessionIdentityResolverDependencies dependencies = new(repository, tokens, guests);
+        SessionIdentityResolver resolver = new(dependencies, NullLogger<SessionIdentityResolver>.Instance);
+
+        FaultException<ServiceFault> failure = Assert.Throws<FaultException<ServiceFault>>(
+            () => resolver.Require("invalid-test-token"));
+
+        Assert.Equal(ServiceErrorCodes.Unauthorized, failure.Detail.ErrorCode);
+        Assert.Equal(0, tokens.HashCalls);
+        Assert.Equal(0, repository.Reads);
+    }
+
     private sealed class ControlledTimeProvider : TimeProvider
     {
         private DateTimeOffset _utcNow;
@@ -104,6 +121,8 @@ public sealed class GuestSessionTests
 
     private sealed class FakeTokenGenerator : ITokenGenerator
     {
+        public int HashCalls { get; private set; }
+
         public string GenerateSessionToken()
         {
             return new string('A', 64);
@@ -116,12 +135,15 @@ public sealed class GuestSessionTests
 
         public string HashSessionToken(string sessionToken)
         {
+            HashCalls++;
             return sessionToken;
         }
     }
 
     private sealed class FakeSessionTokenRepository : ISessionTokenRepository
     {
+        public int Reads { get; private set; }
+
         public bool CreateSessionToken(SessionToken token)
         {
             return false;
@@ -129,6 +151,7 @@ public sealed class GuestSessionTests
 
         public SessionToken? GetActiveSessionToken(string tokenHash)
         {
+            Reads++;
             return null;
         }
 

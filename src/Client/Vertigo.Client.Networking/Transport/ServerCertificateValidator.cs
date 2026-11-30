@@ -34,15 +34,26 @@ internal sealed class ServerCertificateValidator : X509CertificateValidator
         {
             using X509Chain chain = new();
             ConfigureChain(chain.ChainPolicy, root);
+            EnsureServerIdentity(certificate);
             if (!ServerCertificateIdentity.IsServerCertificate(certificate) || !chain.Build(certificate))
             {
                 throw new SecurityTokenValidationException(
-                    "The NetTCP server certificate identity or trust is invalid.");
+                    "The NetTCP server certificate trust is invalid.");
             }
         }
         catch (CryptographicException)
         {
             throw new SecurityTokenValidationException("The NetTCP server certificate could not be validated.");
+        }
+    }
+
+    private static void EnsureServerIdentity(X509Certificate2 certificate)
+    {
+        if (!certificate.MatchesHostname(ServiceEndpoints.ServerIdentity,
+                allowWildcards: false, allowCommonName: false))
+        {
+            throw new SecurityTokenValidationException(
+                "The NetTCP server certificate identity is invalid.", new ServerIdentityException());
         }
     }
 

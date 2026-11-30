@@ -11,7 +11,7 @@ public sealed class InMemoryMatchSessionStarterTests
         InMemoryMatchSessionStarter starter = new(TimeProvider.System);
         MatchStartRequest request = CreateRequest();
 
-        MatchSessionSnapshot result = starter.Start(request);
+        MatchCreation result = starter.Start(request);
 
         Assert.NotEqual(Guid.Empty, result.MatchId);
         Assert.Equal(request.LobbyInstanceId, result.LobbyInstanceId);
@@ -39,8 +39,8 @@ public sealed class InMemoryMatchSessionStarterTests
         InMemoryMatchSessionStarter starter = new(TimeProvider.System);
         MatchStartRequest request = CreateRequest();
 
-        MatchSessionSnapshot first = starter.Start(request);
-        MatchSessionSnapshot second = starter.Start(request);
+        MatchCreation first = starter.Start(request);
+        MatchCreation second = starter.Start(request);
 
         Assert.Same(first, second);
     }

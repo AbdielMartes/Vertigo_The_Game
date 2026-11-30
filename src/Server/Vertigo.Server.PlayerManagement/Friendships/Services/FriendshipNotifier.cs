@@ -1,15 +1,23 @@
-using Vertigo.Server.PlayerManagement.Friendships.Models;
-using Vertigo.Contracts.Internal;
 using System.Collections.Concurrent;
 using CoreWCF;
+using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Callbacks;
+using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
+using Vertigo.Server.PlayerManagement.Friendships.Models;
 
 namespace Vertigo.Server.PlayerManagement.Friendships.Services;
 
 public sealed class FriendshipNotifier : IFriendshipNotifier
 {
+    private static readonly EventId CallbackInterruptedEvent = new(2203, "FriendshipCallbackInterrupted");
+    private readonly ILogger<FriendshipNotifier> _logger;
     private readonly ConcurrentDictionary<Guid, FriendshipSubscription> _subscriptions = new();
+
+    public FriendshipNotifier(ILogger<FriendshipNotifier> logger)
+    {
+        _logger = logger;
+    }
 
     public void Subscribe(Guid playerId, IFriendshipCallback callback, string sessionId)
     {
@@ -21,8 +29,7 @@ public sealed class FriendshipNotifier : IFriendshipNotifier
         if (_subscriptions.TryGetValue(playerId, out FriendshipSubscription? subscription)
             && subscription.SessionId == sessionId)
         {
-            ICollection<KeyValuePair<Guid, FriendshipSubscription>> entries = _subscriptions;
-            entries.Remove(new KeyValuePair<Guid, FriendshipSubscription>(playerId, subscription));
+            RemoveSubscription(playerId, subscription);
         }
     }
 
@@ -90,6 +97,12 @@ public sealed class FriendshipNotifier : IFriendshipNotifier
         return isOnline;
     }
 
+    private void RemoveSubscription(Guid playerId, FriendshipSubscription subscription)
+    {
+        ICollection<KeyValuePair<Guid, FriendshipSubscription>> entries = _subscriptions;
+        entries.Remove(new KeyValuePair<Guid, FriendshipSubscription>(playerId, subscription));
+    }
+
     private void Send(Guid targetPlayerId, FriendshipNotification notification)
     {
         if (_subscriptions.TryGetValue(targetPlayerId, out FriendshipSubscription? subscription))
@@ -98,17 +111,11 @@ public sealed class FriendshipNotifier : IFriendshipNotifier
             {
                 subscription.Callback.Notify(notification);
             }
-            catch (CommunicationException)
+            catch (Exception ex) when (ex is CommunicationException or TimeoutException or ObjectDisposedException)
             {
-                Unsubscribe(targetPlayerId, subscription.SessionId);
-            }
-            catch (TimeoutException)
-            {
-                Unsubscribe(targetPlayerId, subscription.SessionId);
-            }
-            catch (ObjectDisposedException)
-            {
-                Unsubscribe(targetPlayerId, subscription.SessionId);
+                RemoveSubscription(targetPlayerId, subscription);
+                _logger.LogWarning(CallbackInterruptedEvent, "Friendship callback interrupted. Cause: {ErrorType}.",
+                    ex.GetBaseException().GetType().Name);
             }
         }
     }

@@ -21,7 +21,7 @@ public interface ILobbyService
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
-    MatchBoardSnapshot ConfirmMatchPresence(MatchPresenceRequest request);
+    MatchActionReceipt ConfirmMatchPresence(MatchPresenceRequest request);
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
@@ -45,27 +45,23 @@ public interface ILobbyService
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
-    MatchBoardSnapshot GetMatchBoard(string lobbyCode, string sessionToken);
-
-    [OperationContract]
-    [FaultContract(typeof(ServiceFault))]
     LobbyPreparation? GetCurrentLobby(string sessionToken);
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
-    MatchBoardSnapshot PlaceMatchCard(MatchPlaceRequest request);
+    MatchActionReceipt PlaceMatchCard(MatchPlaceRequest request);
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
-    MatchBoardSnapshot DismantleMatchTower(MatchDismantleRequest request);
+    MatchActionReceipt DismantleMatchTower(MatchDismantleRequest request);
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
-    MatchBoardSnapshot UseMatchMasterPlan(MatchMasterPlanRequest request);
+    MatchActionReceipt UseMatchMasterPlan(MatchMasterPlanRequest request);
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
-    MatchBoardSnapshot VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request);
+    MatchActionReceipt VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request);
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
@@ -78,4 +74,9 @@ public interface ILobbyService
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
     LobbyPreparation StartMatch(string lobbyCode, string sessionToken);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
+    DirectoryPage<LobbySummary, PublicLobbiesCursor> GetPublicLobbiesPage(
+        DirectoryPageRequest<PublicLobbiesCursor> request, string sessionToken);
 }

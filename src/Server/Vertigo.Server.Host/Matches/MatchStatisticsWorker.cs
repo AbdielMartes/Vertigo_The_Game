@@ -14,6 +14,9 @@ internal sealed class MatchStatisticsWorker(
     TimeProvider clock)
     : BackgroundService
 {
+    private const int WarningInterval = 12;
+    private int _consecutiveFailures;
+
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(5);
     private static readonly EventId FailedRecording = new(2301, "MatchStatisticsRecordingFailed");
 
@@ -39,19 +42,29 @@ internal sealed class MatchStatisticsWorker(
                 var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
                 await recorder.RecordAsync(match, cancellationToken);
                 matches.AcknowledgeResult(match.MatchId);
+                _consecutiveFailures = 0;
             }
-            catch (Exception exception) when (exception is DbException or DbUpdateException
+            catch (Exception ex) when (ex is DbException or DbUpdateException
                 or IOException or UnauthorizedAccessException or TimeoutException)
             {
                 matches.DeferResult(match.MatchId);
-                Exception cause = exception.GetBaseException();
-                long pendingSeconds = (long)Math.Max(0, (clock.GetUtcNow().UtcDateTime - match.CompletedAt).TotalSeconds);
-                logger.LogWarning(FailedRecording,
-                    "Could not record statistics for match {MatchId}. Pending for {PendingSeconds} seconds. "
-                    + "Cause: {ErrorType} ({HResult}). Stack trace: {StackTrace}",
-                    match.MatchId, pendingSeconds, cause.GetType().FullName, cause.HResult, cause.StackTrace);
+                ReportFailure(match, ex);
                 break;
             }
+        }
+    }
+
+    private void ReportFailure(CompletedMatch match, Exception ex)
+    {
+        _consecutiveFailures++;
+        if (_consecutiveFailures == 1 || _consecutiveFailures % WarningInterval == 0)
+        {
+            Exception cause = ex.GetBaseException();
+            long pendingSeconds = (long)Math.Max(0, (clock.GetUtcNow().UtcDateTime - match.CompletedAt).TotalSeconds);
+            logger.LogWarning(FailedRecording,
+                "Could not record statistics for match {MatchId}. Pending for {PendingSeconds} seconds. "
+                + "Cause: {ErrorType} ({HResult}). Attempt: {Attempt}.",
+                match.MatchId, pendingSeconds, cause.GetType().FullName, cause.HResult, _consecutiveFailures);
         }
     }
 }
