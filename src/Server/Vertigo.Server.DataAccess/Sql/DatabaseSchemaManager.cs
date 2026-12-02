@@ -1,0 +1,158 @@
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
+using Vertigo.Server.CrossCutting.Configuration;
+using Vertigo.Server.DataAccess.Contexts;
+
+namespace Vertigo.Server.DataAccess.Sql;
+
+public static class DatabaseSchemaManager
+{
+    private const string PreparationConnectionKey = "DatabaseSchema:PreparationConnectionString";
+    private const string InitialMigration = "20261201081210_InitialVertigoSchema";
+
+    public static void Prepare(IConfiguration configuration)
+    {
+        SqlConnectionStringBuilder preparation = ReadPreparationConnection(configuration);
+        RuntimeDatabaseIdentity identity = RuntimeDatabaseIdentity.Read(configuration);
+        using VertigoDatabaseContext database = new(CreateOptions(preparation.ConnectionString));
+        ValidateBeforeMigration(database);
+        try
+        {
+            database.Database.Migrate();
+            RuntimeDatabasePrincipal.Provision(preparation, identity);
+        }
+        catch (SqlException ex) when (ex.Number is 51033 or 51034 or 51035)
+        {
+            string diagnostic = ex.Number switch
+            {
+                51033 => "The database schema is not a recognized Vértigo version.",
+                51034 => "Existing usernames or emails exceed the registration limits. "
+                    + "Review the data before retrying.",
+                _ => "The dedicated SQL account must be enabled and mapped to the configured login."
+            };
+            throw StartupConfigurationError.Create(diagnostic);
+        }
+    }
+
+    public static void VerifyReady(VertigoDatabaseContext database)
+    {
+        database.Database.OpenConnection();
+        try
+        {
+            using SqlCommand command = ((SqlConnection)database.Database.GetDbConnection()).CreateCommand();
+            if (!RuntimeDatabasePrincipal.IsRestricted(command))
+            {
+                throw StartupConfigurationError.Create("The SQL connection requires a dedicated restricted account.");
+            }
+
+            string[] applied = ReadHistory(database);
+            if (!database.Database.GetMigrations().SequenceEqual(applied, StringComparer.Ordinal))
+            {
+                throw StartupConfigurationError.Create(
+                    "The database migration history is incompatible. "
+                    + "Run prepare-database using a maintenance account.");
+            }
+
+            if (applied.Length == 1 && applied[0] == InitialMigration)
+            {
+                VerifyInitialTables(command);
+            }
+        }
+        finally
+        {
+            database.Database.CloseConnection();
+        }
+    }
+
+    private static void VerifyInitialTables(SqlCommand command)
+    {
+        command.CommandText = """
+            SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.Players', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.PlayerStats', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.SessionTokens', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.Friendships', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.BlockedPlayers', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.MatchHistory', N'U') IS NOT NULL
+                AND COL_LENGTH(N'dbo.Players', N'Username') = 40
+                AND COL_LENGTH(N'dbo.Players', N'Email') = 140
+                AND COL_LENGTH(N'dbo.Players', N'CountryCode') = 2
+                THEN 1 ELSE 0 END AS bit);
+            """;
+        if (command.ExecuteScalar() is not true)
+        {
+            throw StartupConfigurationError.Create(
+                "The database schema does not match the initial migration. Verify the database before starting.");
+        }
+    }
+
+    internal static DbContextOptions<VertigoDatabaseContext> CreateOptions(string connectionString)
+    {
+        return new DbContextOptionsBuilder<VertigoDatabaseContext>()
+            .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "dbo"))
+            .Options;
+    }
+
+    private static SqlConnectionStringBuilder ReadPreparationConnection(IConfiguration configuration)
+    {
+        string? value = configuration[PreparationConnectionKey];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw StartupConfigurationError.Create($"Missing configuration key '{PreparationConnectionKey}'.");
+        }
+
+        SqlConnectionStringBuilder preparation = new(value);
+        string database = preparation.InitialCatalog;
+        if (string.IsNullOrWhiteSpace(database) || IsSystemDatabase(database)
+            || preparation.AttachDBFilename.Length > 0)
+        {
+            throw StartupConfigurationError.Create(
+                "Specify a dedicated Vértigo database in the preparation connection.");
+        }
+
+        return preparation;
+    }
+
+    private static bool IsSystemDatabase(string name)
+    {
+        string[] protectedNames = ["master", "model", "msdb", "tempdb", "resource"];
+        return protectedNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static void ValidateBeforeMigration(VertigoDatabaseContext database)
+    {
+        if (database.GetService<IRelationalDatabaseCreator>().Exists())
+        {
+            string[] known = database.Database.GetMigrations().ToArray();
+            string[] applied = ReadHistory(database);
+            if (!known.Take(applied.Length).SequenceEqual(applied, StringComparer.Ordinal))
+            {
+                throw StartupConfigurationError.Create("The database contains an incompatible migration history.");
+            }
+
+            if (applied.Length == 0 || applied[^1] == InitialMigration)
+            {
+                InspectExistingSchema(database, allowHistorical: applied.Length == 0);
+            }
+        }
+    }
+
+    private static void InspectExistingSchema(VertigoDatabaseContext database, bool allowHistorical)
+    {
+        try
+        {
+            database.Database.ExecuteSqlRaw(InitialSchema.Inspect(allowHistorical));
+        }
+        catch (SqlException ex) when (ex.Number == 51033)
+        {
+            throw StartupConfigurationError.Create("The database schema is not a recognized Vértigo version.");
+        }
+    }
+
+    private static string[] ReadHistory(VertigoDatabaseContext database)
+    {
+        return database.Database.GetAppliedMigrations().ToArray();
+    }
+}

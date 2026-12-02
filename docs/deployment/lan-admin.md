@@ -4,8 +4,7 @@
 
 Usa `publish/server/win-x64` en un equipo Windows x64 compatible. Instala SQL Server Express
 localmente, restaura o prepara la BD Vértigo y asigna al host su cuenta de aplicación restringida.
-Mantén SQL accesible solo desde el host. Para cambios de esquema existentes usa el modo
-`DatabaseSchema__UpgradeOnly=true` con las credenciales de mantenimiento y retíralo después.
+Mantén SQL accesible solo desde el host. Sigue la [guía de SQL Server](../../src/Server/Vertigo.Server.DataAccess/Sql/README.md) para crear o actualizar la base.
 
 Compara rutas y SHA-256 de los archivos contra el inventario antes de provisionar cada copia.
 Verifica la CA pública y el certificado público del host con la [guía de certificados](../../src/Server/Vertigo.Server.Host/Transport/Certificates/README.md).

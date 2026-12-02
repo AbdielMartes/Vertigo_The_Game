@@ -2,8 +2,8 @@ using System.Net.Sockets;
 using System.ServiceModel;
 using System.ServiceModel.Channels;
 using System.Xml;
-using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Vertigo.Contracts.Faults;
@@ -18,7 +18,7 @@ namespace Vertigo.Server.Matchmaking.Tests.Transport;
 public sealed class ServiceDispatchNetTcpTests
 {
     [Fact]
-    public async Task EmptyTransportAndSoapBody_DoNotExposeDetailsOrDisableEndpoint()
+    public async Task Dispatch_EmptyTransportAndSoapBody_HidesDetailsAndKeepsEndpointAvailable()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using (TcpClient transport = new())
@@ -83,17 +83,17 @@ public sealed class ServiceDispatchNetTcpTests
 
         protected override void OnWriteBodyContents(XmlDictionaryWriter writer)
         {
-            const string contractNamespace = "http://tempuri.org/";
-            writer.WriteStartElement("GetRanking", contractNamespace);
-            writer.WriteStartElement("sessionToken", contractNamespace);
-            writer.WriteElementString("UnexpectedElement", contractNamespace, "invalid-test-token");
+            const string ContractNamespace = "http://tempuri.org/";
+            writer.WriteStartElement("GetRanking", ContractNamespace);
+            writer.WriteStartElement("sessionToken", ContractNamespace);
+            writer.WriteElementString("UnexpectedElement", ContractNamespace, "invalid-test-token");
             writer.WriteEndElement();
             writer.WriteEndElement();
         }
     }
 
     [Fact]
-    public async Task Ranking_DatabaseFailureUsesOnePublicFaultAndLogsTheTechnicalCause()
+    public async Task Ranking_DatabaseFailure_ReturnsOnePublicFaultAndLogsTechnicalCause()
     {
         DirectoryInfo logs = Directory.CreateTempSubdirectory();
         try
@@ -116,7 +116,9 @@ public sealed class ServiceDispatchNetTcpTests
             Assert.Contains("GetRanking", entry, StringComparison.Ordinal);
             Assert.Contains("SqliteException", entry, StringComparison.Ordinal);
             Assert.DoesNotContain(entries, line => line.Contains("no such table", StringComparison.OrdinalIgnoreCase));
-            Assert.DoesNotContain(entries, line => line.Contains("Failed executing DbCommand", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                entries,
+                line => line.Contains("Failed executing DbCommand", StringComparison.Ordinal));
             Assert.DoesNotContain(entries, line => line.Contains("UnavailableStats", StringComparison.Ordinal));
             Assert.DoesNotContain(entries,
                 line => line.Contains("Unscoped database diagnostic", StringComparison.Ordinal));
@@ -131,7 +133,8 @@ public sealed class ServiceDispatchNetTcpTests
     private static async Task VerifyDatabaseFailureAsync(Serilog.ILogger logger)
     {
         await using LobbyHarness server = await LobbyHarness.StartWithTechnicalLogAsync(logger);
-        using ChannelFactory<IStatisticsService> factory = server.CreateFactory<IStatisticsService>("/StatisticsService");
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService channel = factory.CreateChannel();
         string token = server.Guests.Create().Token;
         using IServiceScope scope = server.Services.CreateScope();
@@ -157,7 +160,8 @@ public sealed class ServiceDispatchNetTcpTests
 
     private static void VerifyValidRanking(LobbyHarness server)
     {
-        using ChannelFactory<IStatisticsService> factory = server.CreateFactory<IStatisticsService>("/StatisticsService");
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService channel = factory.CreateChannel();
         try
         {

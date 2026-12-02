@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.ServiceModel;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Sessions.Interfaces;
-using Vertigo.Client.Networking;
 using Vertigo.Client.Reconnection.Smoke;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
@@ -140,9 +140,9 @@ try
     Console.WriteLine("PASS: BOTH PARTICIPANTS RESTORED");
     Console.WriteLine("PASS: Reconnection smoke");
 }
-catch (Exception exception)
+catch (Exception ex)
 {
-    Console.Error.WriteLine(SmokeDiagnostic.Describe("Match reconnection", exception));
+    await Console.Error.WriteLineAsync(SmokeDiagnostic.Describe("Match reconnection", ex));
     exitCode = 1;
 }
 finally
@@ -202,9 +202,9 @@ static void RequireFault(Action operation, string code)
     {
         operation();
     }
-    catch (FaultException<ServiceFault> fault)
+    catch (FaultException<ServiceFault> ex)
     {
-        rejected = fault.Detail.ErrorCode == code;
+        rejected = ex.Detail.ErrorCode == code;
     }
 
     Require(rejected, $"Expected business fault {code}");

@@ -1,5 +1,4 @@
 using Vertigo.Contracts.Internal;
-using Vertigo.Server.Matchmaking.Lobbies;
 
 namespace Vertigo.Server.Matchmaking.Lobbies.Match;
 

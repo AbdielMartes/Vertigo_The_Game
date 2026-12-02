@@ -117,7 +117,7 @@ public sealed class MatchSyncNetTcpTests
     }
 
     [Fact]
-    public async Task VoteToExpelMatchPlayer_RejectionAndExpulsionReachTheTargetOverNetTcp()
+    public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_NotifiesTargetOverNetTcp()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ILobbyService channel = server.Channel;

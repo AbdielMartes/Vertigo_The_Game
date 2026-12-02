@@ -1,8 +1,7 @@
-using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Models;
-using Xunit;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -135,7 +134,7 @@ public sealed class MatchMasterPlanTests
         };
         int[] modules = { 4, 91, 20, 21, 22, 23, 24, 25, 26, 27,
             3, 42, 43, 44, 45, 46, 47, 48, 49, 50, 1, 36, 90, 100 };
-        MatchRecord match = new(session, Now, (() => new MatchDeck(modules), _ => 1));
+        MatchRecord match = new(session, Now, (_ => new MatchDeck(modules), _ => 1, true));
 
         MatchObservation before = match.ToBoard();
         Assert.Equal(MatchPlacementResult.MasterPlanRequired, match.TryUseMasterPlan(

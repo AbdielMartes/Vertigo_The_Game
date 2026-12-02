@@ -6,6 +6,8 @@ public sealed class RecoveryDirectory : IDisposable
 {
     private readonly FileStream _lease;
 
+    public string Root { get; }
+
     public RecoveryDirectory(string path)
     {
         Root = Path.GetFullPath(path);
@@ -18,10 +20,12 @@ public sealed class RecoveryDirectory : IDisposable
             Directory.CreateDirectory(Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        _lease = new FileStream(Path.Combine(Root, "host.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        _lease = new FileStream(
+            Path.Combine(Root, "host.lock"),
+            FileMode.OpenOrCreate,
+            FileAccess.Write,
+            FileShare.None);
     }
-
-    public string Root { get; }
 
     public static void Write<T>(string path, T value)
     {

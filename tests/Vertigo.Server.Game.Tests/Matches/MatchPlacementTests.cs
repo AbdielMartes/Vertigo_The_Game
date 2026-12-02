@@ -1,9 +1,8 @@
-using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Game.Matches.Models;
-using Xunit;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 

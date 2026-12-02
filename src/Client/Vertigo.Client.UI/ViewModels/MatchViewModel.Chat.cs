@@ -66,8 +66,10 @@ public sealed partial class MatchViewModel
 
     private async Task SendChatAsync()
     {
-        long? session = _session?.Generation;
-        if (session is null || _chatClient is null || !CanSendChat() || _guard?.HasActiveSession() != true)
+        PlayerSession? playerSession = _session;
+        long? session = playerSession?.Generation;
+        if (playerSession is null || session is null || _chatClient is null
+            || !CanSendChat() || _guard?.HasActiveSession() != true)
         {
             return;
         }
@@ -81,15 +83,15 @@ public sealed partial class MatchViewModel
         ClientResult<bool> result;
         try
         {
-            result = await Task.Run(() => _session!.RunWithToken(session, token =>
+            result = await Task.Run(() => playerSession.RunWithToken(session, token =>
             {
                 request.SessionToken = token;
                 return _chatClient.SendMatchMessage(request);
             }));
         }
-        catch (Exception exception)
+        catch (Exception ex)
         {
-            Debug.WriteLine($"Match chat send failed: {exception.GetType().Name}.");
+            Debug.WriteLine($"Match chat send failed: {ex.GetType().Name}.");
             result = ClientResult<bool>.TechnicalFailure(FailureKind.Unexpected);
         }
 

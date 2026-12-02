@@ -13,6 +13,9 @@
     <Style Selector="Border.vertigo-status.error">
         <Setter Property="Background" Value="{DynamicResource ColorErrorBackground}"/>
     </Style>
+    <Style Selector="Border.vertigo-status.info">
+        <Setter Property="Background" Value="{DynamicResource ColorInfoBackground}"/>
+    </Style>
     <Style Selector="TextBlock.vertigo-status-text">
         <Setter Property="FontFamily" Value="{DynamicResource FontBody}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}"/>

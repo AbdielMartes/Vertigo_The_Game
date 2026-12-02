@@ -1,5 +1,5 @@
-using Vertigo.Client.Networking.Transport;
 using System.Diagnostics;
+using Vertigo.Client.Networking.Transport;
 
 namespace Vertigo.Client.Networking.Results;
 

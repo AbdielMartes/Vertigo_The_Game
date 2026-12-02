@@ -1,12 +1,12 @@
-using Avalonia.Threading;
-using CommunityToolkit.Mvvm.Input;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.ServiceModel;
 using System.Threading.Tasks;
-using System;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Callbacks;
@@ -34,6 +34,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     private readonly PlayerSession? _session;
     private readonly ISessionGuard? _guard;
     private readonly IClientErrorText? _errors;
+    private static readonly TimeSpan LocalNetworkObservationInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan CountdownInterval = TimeSpan.FromMilliseconds(200);
     private readonly MatchBoardRetry _boardRetry;
     private readonly MatchTurnClock _turnClock;
@@ -44,6 +45,12 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     private bool _infrastructureSuspended;
     private long _infrastructureRevision;
     private bool _replaceMatchChannel;
+    private bool _localNetworkUnavailable;
+    private long? _lastNetworkObservation;
+    private readonly ActiveServerConnection? _serverConnection;
+    private readonly TimeProvider _timeProvider;
+    private int? _remainingDeckModules;
+    private int _boardPileLimit = MatchBoardLimits.MaximumPiles;
     private bool _matchUnavailable;
     private int _connectionLossCount;
     private readonly MatchMasterPlanDraft _masterPlanDraft = new();
@@ -74,6 +81,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     private readonly MatchReadDemand _readDemand = new();
     private bool _isBoardInvalidated;
     private IReadOnlyList<MatchBoardMove> _recentMoves = Array.Empty<MatchBoardMove>();
+    private int? _recyclesRemaining;
+    private bool _inversionAvailable;
+    private MatchAvailableActions? _availableActions;
     private Guid _matchId;
     private string _lobbyCode = string.Empty;
 
@@ -84,6 +94,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     internal MatchViewModel(ITextLocalizer text, PlayerSession? session, TimeProvider timeProvider)
     {
         _text = text;
+        _timeProvider = timeProvider;
         _boardRetry = new MatchBoardRetry(timeProvider);
         Results = new MatchResultsViewModel(text, timeProvider);
         ToggleRoundSummaryCommand = new RelayCommand(Results.ToggleRoundSummary);
@@ -98,6 +109,15 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         RefreshBoardCommand = new AsyncRelayCommand(RefreshBoardAsync);
         PlaceCardCommand = new AsyncRelayCommand(PlaceCardAsync, CanPlaceSelectedCard);
         DismantleTowerCommand = new AsyncRelayCommand(DismantleTowerAsync, CanDismantleSelectedTower);
+        SelectRecycleCommand = new RelayCommand(() => SelectSpecialAction(SpecialAction.Recycle), CanInspectRecycle);
+        SelectInversionCommand = new RelayCommand(
+            () => SelectSpecialAction(SpecialAction.Inversion),
+            CanInspectInversion);
+        CancelMatchInteractionCommand = new RelayCommand(CancelMatchInteraction);
+        ClearModuleSelectionCommand = new RelayCommand(ClearModuleSelection, CanClearModuleSelection);
+        ConfirmSpecialActionCommand = new AsyncRelayCommand(ConfirmSpecialActionAsync, CanConfirmSpecialAction);
+        RecycleModuleCommand = new AsyncRelayCommand(RecycleModuleAsync, CanRecycleSelectedModule);
+        UseInversionCommand = new AsyncRelayCommand(UseInversionAsync, CanInvertSelectedTower);
         AddMasterPlanModuleCommand = new RelayCommand(AddMasterPlanModule, CanAddMasterPlanModule);
         RemoveMasterPlanModuleCommand = new RelayCommand(RemoveMasterPlanModule, CanRemoveMasterPlanModule);
         PlayMasterPlanCommand = new AsyncRelayCommand(PlayMasterPlanAsync, CanPlayMasterPlan);
@@ -111,6 +131,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         : this(context.Text, context.Session, TimeProvider.System)
     {
         _lobbies = context.Lobbies;
+        _serverConnection = context.ServerConnection;
         _chatClient = chatClient;
         _guard = context.Guard;
         _errors = context.Errors;
@@ -124,6 +145,14 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     public IRelayCommand ToggleRoundSummaryCommand { get; }
     public IAsyncRelayCommand PlaceCardCommand { get; }
     public IAsyncRelayCommand DismantleTowerCommand { get; }
+    public IAsyncRelayCommand RecycleModuleCommand { get; }
+    public IAsyncRelayCommand UseInversionCommand { get; }
+    public int? RecyclesRemaining => _recyclesRemaining;
+    public bool InversionAvailable => _inversionAvailable;
+    public MatchAvailableActions? AvailableActions => _availableActions;
+    public string InversionRewardText => _text.Get("Match.Round.InversionReward");
+    public string RoundClosedWithoutMovesText => _text.Get("Match.Round.ClosedWithoutMoves");
+
     public IRelayCommand AddMasterPlanModuleCommand { get; }
     public IRelayCommand RemoveMasterPlanModuleCommand { get; }
     public IAsyncRelayCommand PlayMasterPlanCommand { get; }
@@ -187,16 +216,21 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     public void Reset()
     {
         _generation++;
+        ResetSpecialSelection();
         _matchId = Guid.Empty;
         _lobbyCode = string.Empty;
         SelectedPlayer = null;
         Players.Clear();
         _voting.Reset();
+        ApplySpecialActions(null);
         _turn = new();
         _presence = new();
         _hiddenBallots.Clear();
         RefreshExpulsionPrompts();
         Piles.Clear();
+        SetRemainingDeckModules(null);
+        _boardPileLimit = MatchBoardLimits.MaximumPiles;
+        OnPropertyChanged(nameof(BoardCapacityText));
         Hand.Clear();
         ChatMessages.Clear();
         DraftMessage = string.Empty;
@@ -269,6 +303,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             _lobbies.MessageReceived -= OnMatchChatReceived;
         }
         StopCountdownTimer();
+        ResetSpecialSelection();
+        ObserveLocalConnectivity(false);
+        _lastNetworkObservation = null;
         ClearMasterPlanDraft();
         _generation++;
         _readDemand.Reset();
@@ -276,6 +313,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         _boardRetry.Reset();
         _hasCurrentHand = false;
         _voting.ApplyPrivateHand(null);
+        ApplySpecialActions(null);
         _syncCursor = null;
         _isSubmittingTurn = false;
         IsLoadingBoard = false;
@@ -393,6 +431,11 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     private async Task LoadBoardAsync((string LobbyCode, bool Reconnect) options,
         BoardRequestIdentity request)
     {
+        if (_session is not { } playerSession || _lobbies is not { } lobbies)
+        {
+            return;
+        }
+
         _boardRetry.CancelPending();
         bool forceInitial = _isBoardInvalidated;
         _isBoardInvalidated = false;
@@ -405,13 +448,14 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         try
         {
             bool replaceChannel = options.Reconnect && _replaceMatchChannel;
-            var state = await Task.Run(() => _session!.RunWithToken(request.Session,
-                token => ReadBoard((options.LobbyCode, replaceChannel, known), request, token)));
+            var state = await Task.Run(() => playerSession.RunWithToken(request.Session, token =>
+                ReadBoard((options.LobbyCode, replaceChannel, known),
+                    (lobbies, request.MatchId, playerSession.GetPlayerId(request.Session)), token)));
             await Dispatcher.UIThread.InvokeAsync(() =>
                 ApplyLoadedBoard(state, request, (options.Reconnect, lossCount)));
         }
-        catch (FaultException<ServiceFault> exception) when (options.Reconnect
-            && exception.Detail.ErrorCode == ServiceErrorCodes.LobbyNotFound)
+        catch (FaultException<ServiceFault> ex) when (options.Reconnect
+            && ex.Detail.ErrorCode == ServiceErrorCodes.LobbyNotFound)
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -424,9 +468,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
                 }
             });
         }
-        catch (Exception exception)
+        catch (Exception ex)
         {
-            await ReportBoardFailureAsync(exception, request, isBoardRead: !options.Reconnect);
+            await ReportBoardFailureAsync(ex, request, isBoardRead: !options.Reconnect);
         }
         finally
         {
@@ -479,25 +523,23 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private (MatchSyncUpdate Update, long ReceivedAt) ReadBoard(
         (string LobbyCode, bool Reconnect, MatchSyncCursor? Known) options,
-        BoardRequestIdentity request, string token)
+        (ILobbyClient Lobbies, Guid MatchId, Guid PlayerId) access, string token)
     {
-        ILobbyClient lobbies = _lobbies!;
-        Guid playerId = _session!.GetPlayerId(request.Session);
         if (options.Reconnect)
         {
-            lobbies.ReconnectMatch(CreatePresenceRequest(options.LobbyCode, request.MatchId, token));
+            access.Lobbies.ReconnectMatch(CreatePresenceRequest(options.LobbyCode, access.MatchId, token));
         }
 
         MatchSyncRequest sync = new()
         {
             LobbyCode = options.LobbyCode,
-            MatchId = request.MatchId,
+            MatchId = access.MatchId,
             SessionToken = token,
             Known = options.Known
         };
-        MatchSyncUpdate update = lobbies.GetMatchUpdate(sync);
+        MatchSyncUpdate update = access.Lobbies.GetMatchUpdate(sync);
         long receivedAt = _turnClock.GetTimestamp();
-        MatchUpdateRules.Validate(update, (request.MatchId, playerId), options.Known);
+        MatchUpdateRules.Validate(update, (access.MatchId, access.PlayerId), options.Known);
         return (update, receivedAt);
     }
 
@@ -531,12 +573,22 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     {
         Guid localPlayer = _session?.PlayerId ?? update.PlayerId;
         ValidatePresentation(update, localPlayer);
+        if (_currentBoardRevision != update.Revision || update.BaseRevision is null)
+        {
+            ResetSpecialSelection();
+        }
+
         MatchSyncCursor? previous = _syncCursor?.Cursor;
         _syncCursor = null;
         PrepareGroups(update, localPlayer);
         ApplyBoardPresentation(update, localPlayer);
         bool refreshHand = update.BaseRevision is null || update.Cursor?.Hand != previous?.Hand;
         ApplyHandPresentation(update, (refreshHand, localPlayer));
+        Results.SetRoundReward(_turn.RoundNumber, RecyclesRemaining.HasValue && _hasCurrentHand);
+        if (update.RecentMoves is not null || update.Rounds is not null)
+        {
+            RefreshMoveHistory();
+        }
         SetBoardClocks(localPlayer, update.ServerTimeUtc, receivedAt);
         RefreshTurnCountdown();
         if (update.Presence is not null)
@@ -582,13 +634,15 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
         if (update.Piles is not null)
         {
+            SetProperty(ref _boardPileLimit, update.PileLimit ?? MatchBoardLimits.LegacyMaximumPiles,
+                nameof(BoardCapacityText));
             UpdatePiles(update.Piles);
+            SetRemainingDeckModules(update.RemainingDeckModules);
         }
 
         if (update.RecentMoves is not null)
         {
             _recentMoves = update.RecentMoves;
-            RefreshMoveHistory();
         }
 
         ApplyResults(update, localPlayer);
@@ -663,7 +717,8 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     internal void ApplyBoardFailure(Exception exception, long session, bool isBoardRead)
     {
         FailureKind failure = CommunicationFailureClassifier.Classify(exception);
-        if (CommunicationFailureClassifier.CanReconnect(failure))
+        if (CommunicationFailureClassifier.CanReconnect(failure)
+            || (!isBoardRead && failure == FailureKind.Timeout))
         {
             BeginBoardRecovery(failure != FailureKind.DependencyUnavailable);
         }
@@ -694,6 +749,11 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     {
         _replaceMatchChannel |= replaceChannel;
         SetNeedsReconnect(true);
+        if (_lastNetworkObservation is null)
+        {
+            RefreshLocalConnectivity();
+        }
+
         ErrorMessage = string.Empty;
         if (!_boardRetry.IsPending)
         {
@@ -716,6 +776,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         _isMyTurn = current is not null && current.PlayerId == localPlayer;
         if (!_isMyTurn || _turnDeadlineUtc != _turn.DeadlineUtc)
         {
+            SelectedCard = null;
             SelectedPile = null;
             ClearMasterPlanDraft();
         }
@@ -783,23 +844,67 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             RefreshTurnCommands();
         }
     }
-    public string ReconnectText => _text.Get("Match.Connection.Reconnect");
+    public string ReconnectText => _text.Get(_localNetworkUnavailable && !_infrastructureSuspended
+        ? "Match.Connection.Local.Retry" : "Match.Connection.Reconnect");
+
     public string ConnectionTitle => RecoveryText("Title");
     public string ConnectionText => RecoveryText("Message");
     public string ConnectionStatus => RecoveryText("Status");
 
     private string RecoveryText(string part)
     {
-        string category = _infrastructureSuspended ? "Infrastructure" : "Interrupted";
+        string category = (_infrastructureSuspended, _localNetworkUnavailable) switch
+        {
+            (true, _) => "Infrastructure",
+            (false, true) => "Local",
+            _ => "Interrupted"
+        };
         return _text.Get($"Match.Connection.{category}.{part}");
+    }
+
+    internal bool ObserveLocalConnectivity(bool unavailable)
+    {
+        bool restored = _localNetworkUnavailable && !unavailable;
+        if (_localNetworkUnavailable != unavailable)
+        {
+            _localNetworkUnavailable = unavailable;
+            NotifyConnectionTextChanged();
+        }
+
+        return restored && NeedsReconnect && !_infrastructureSuspended;
+    }
+
+    private bool RefreshLocalConnectivity()
+    {
+        bool restored = false;
+        if (NeedsReconnect && _replaceMatchChannel && !_infrastructureSuspended && _serverConnection is not null)
+        {
+            long now = _timeProvider.GetTimestamp();
+            if (_lastNetworkObservation is null
+                || _timeProvider.GetElapsedTime(_lastNetworkObservation.Value, now) >= LocalNetworkObservationInterval)
+            {
+                _lastNetworkObservation = now;
+                restored = ObserveLocalConnectivity(_serverConnection.IsLocalNetworkUnavailable());
+            }
+        }
+
+        return restored;
+    }
+
+    private void NotifyConnectionTextChanged()
+    {
+        OnPropertyChanged(nameof(ReconnectText));
+        OnPropertyChanged(nameof(ConnectionTitle));
+        OnPropertyChanged(nameof(ConnectionText));
+        OnPropertyChanged(nameof(ConnectionStatus));
     }
 
     private void SetInfrastructureSuspended(bool value)
     {
-        if (SetProperty(ref _infrastructureSuspended, value, nameof(ConnectionTitle)))
+        if (_infrastructureSuspended != value)
         {
-            OnPropertyChanged(nameof(ConnectionText));
-            OnPropertyChanged(nameof(ConnectionStatus));
+            _infrastructureSuspended = value;
+            NotifyConnectionTextChanged();
             if (value)
             {
                 _turnClock.SetDeadline(null, null);
@@ -811,10 +916,28 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     public string ConfirmPresenceText => _text.Get("Match.Presence.Confirm");
     public bool ShowConfirmPresence => _presenceSeconds is > 0 && !_isMyTurn && !NeedsReconnect && !MatchUnavailable;
     public bool HasPresenceNotice => !MatchUnavailable && (_wasExpelledForInactivity || _presenceSeconds.HasValue);
-    public string PresenceNotice => _wasExpelledForInactivity
-        ? _text.Get("Match.Presence.Expelled")
-        : _presenceSeconds == 0 ? _text.Get("Match.Presence.Pending")
-        : string.Format(_text.Get(_isMyTurn ? "Match.Presence.Play" : "Match.Presence.Skipped"), _presenceSeconds);
+    public string PresenceNotice
+    {
+        get
+        {
+            string notice;
+            if (_wasExpelledForInactivity)
+            {
+                notice = _text.Get("Match.Presence.Expelled");
+            }
+            else if (_presenceSeconds == 0)
+            {
+                notice = _text.Get("Match.Presence.Pending");
+            }
+            else
+            {
+                string key = _isMyTurn ? "Match.Presence.Play" : "Match.Presence.Skipped";
+                notice = string.Format(_text.Get(key), _presenceSeconds);
+            }
+
+            return notice;
+        }
+    }
 
     private void SetNeedsReconnect(bool value)
     {
@@ -822,10 +945,13 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         {
             _boardRetry.Reset();
             _replaceMatchChannel = false;
+            _lastNetworkObservation = null;
+            ObserveLocalConnectivity(false);
         }
         else
         {
             _hasCurrentHand = false;
+            ResetSpecialSelection();
         }
 
         if (SetProperty(ref _needsReconnect, value, nameof(NeedsReconnect)))
@@ -878,19 +1004,26 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
                     TopCardText = pile.TopCardNumber?.ToString() ?? "—"
                 });
             }
+            OnPropertyChanged(nameof(BoardCapacityText));
         }
+    }
+
+    private void SetRemainingDeckModules(int? count)
+    {
+        SetProperty(ref _remainingDeckModules, count, nameof(IsCentralDeckEmpty));
     }
 
     private bool CanSubmitTurn()
     {
-        return _isMyTurn && _hasCurrentHand && !NeedsReconnect && !MatchUnavailable && !IsLoadingBoard
-            && !_isSubmittingTurn && !_isLeavingMatch
+        return _isMyTurn && _hasCurrentHand && !_infrastructureSuspended
+            && !NeedsReconnect && !MatchUnavailable && !IsLoadingBoard
+            && !_isSubmittingTurn && !_isLeavingMatch && !IsExitConfirmationOpen
             && _turnClock.GetRemainingSeconds() is > 0;
     }
 
     private bool CanPlaceSelectedCard()
     {
-        return CanSubmitTurn() && _masterPlanDraft.Modules.Count == 0
+        return CanSubmitTurn() && !IsSpecialActionSelected && _masterPlanDraft.Modules.Count == 0
             && SelectedPile is { } pile && Piles.Contains(pile)
             && SelectedCard is { } card && Hand.Contains(card)
             && MatchTurnRules.CanPlace(pile.TopCardNumber, card.CardNumber);
@@ -898,7 +1031,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private bool CanDismantleSelectedTower()
     {
-        return CanSubmitTurn() && !_hasLegalPlacement
+        return CanSubmitTurn() && !IsSpecialActionSelected && !_hasLegalPlacement
             && SelectedPile is { TopCardNumber: not null } pile && Piles.Contains(pile);
     }
 
@@ -936,9 +1069,69 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             : Task.CompletedTask;
     }
 
+    private bool CanRecycleSelectedModule()
+    {
+        return CanSubmitTurn() && _masterPlanDraft.Modules.Count == 0
+            && RecyclesRemaining > 0 && !IsCentralDeckEmpty
+            && AvailableActions is { } actions && actions.HasFlag(MatchAvailableActions.Recycle)
+            && SelectedCard is { } card && Hand.Contains(card)
+            && Piles.All(pile => !MatchTurnRules.CanPlace(pile.TopCardNumber, card.CardNumber));
+    }
+
+    private bool CanInvertSelectedTower()
+    {
+        return CanSelectInversion()
+            && SelectedPile is { } pile && Piles.Contains(pile)
+            && SelectedCard is { } card && Hand.Contains(card)
+            && card.CardNumber is int module && MatchModuleRules.IsValidInversion(pile.TopCardNumber, module);
+    }
+
+    private bool CanSelectInversion()
+    {
+        return CanSubmitTurn() && _masterPlanDraft.Modules.Count == 0 && InversionAvailable
+            && AvailableActions is { } actions && actions.HasFlag(MatchAvailableActions.Inversion);
+    }
+
+    private Task RecycleModuleAsync()
+    {
+        MatchRecycleRequest request = new()
+        {
+            LobbyCode = _lobbyCode,
+            MatchId = _matchId,
+            CardNumber = SelectedCard?.CardNumber ?? 0,
+            ExpectedRevision = _currentBoardRevision
+        };
+        return CanRecycleSelectedModule()
+            ? SubmitTurnAsync((lobbies, token) =>
+            {
+                request.SessionToken = token;
+                return lobbies.RecycleMatchModule(request);
+            })
+            : Task.CompletedTask;
+    }
+
+    private Task UseInversionAsync()
+    {
+        MatchInversionRequest request = new()
+        {
+            LobbyCode = _lobbyCode,
+            MatchId = _matchId,
+            CardNumber = SelectedCard?.CardNumber ?? 0,
+            PilePosition = SelectedPile?.Position ?? 0,
+            ExpectedRevision = _currentBoardRevision
+        };
+        return CanInvertSelectedTower()
+            ? SubmitTurnAsync((lobbies, token) =>
+            {
+                request.SessionToken = token;
+                return lobbies.UseMatchInversion(request);
+            })
+            : Task.CompletedTask;
+    }
+
     private bool CanAddMasterPlanModule()
     {
-        return CanSubmitTurn() && HasMasterPlans
+        return CanSubmitTurn() && !IsSpecialActionSelected && HasMasterPlans
             && SelectedPile is { } pile && Piles.Contains(pile)
             && SelectedCard is { } card && Hand.Contains(card)
             && _masterPlanDraft.CanAppend(pile.TopCardNumber, card.CardNumber);
@@ -968,7 +1161,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private bool CanPlayMasterPlan()
     {
-        return CanSubmitTurn() && HasMasterPlans && _masterPlanDraft.CanPlay
+        return CanSubmitTurn() && !IsSpecialActionSelected && HasMasterPlans && _masterPlanDraft.CanPlay
             && SelectedPile is { TopCardNumber: not null } pile && Piles.Contains(pile);
     }
 
@@ -993,17 +1186,17 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private async Task SubmitTurnAsync(Func<ILobbyClient, string, MatchActionReceipt> submit)
     {
-        long? session = _session?.Generation;
-        if (session is not null && _lobbies is not null && _guard?.HasActiveSession() == true)
+        if (_session is { } playerSession && playerSession.Generation is long session
+            && _lobbies is { } lobbies && _guard?.HasActiveSession() == true)
         {
-            BoardRequestIdentity request = new(session.Value, _matchId, _generation);
+            BoardRequestIdentity request = new(session, _matchId, _generation);
             _isSubmittingTurn = true;
             RefreshTurnCommands();
             ErrorMessage = string.Empty;
             try
             {
                 MatchActionReceipt receipt = await Task.Run(() =>
-                    _session!.RunWithToken(session, token => submit(_lobbies, token)));
+                    playerSession.RunWithToken(session, token => submit(lobbies, token)));
                 await Dispatcher.UIThread.InvokeAsync(() => ApplyTurnResult(receipt, request));
             }
             catch (FaultException<ServiceFault> ex)
@@ -1057,10 +1250,12 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private void ReplacePrivateHand(MatchPrivateHand? hand)
     {
+        int? previouslySelected = SelectedCard?.CardNumber;
         Hand.Clear();
         SelectedCard = null;
         _hasCurrentHand = hand is not null;
         _voting.ApplyPrivateHand(hand);
+        ApplySpecialActions(hand);
         RefreshExpulsionPrompts();
         SetMasterPlanCount(hand?.MasterPlans ?? 0);
         if (hand is null || !HasMasterPlans || !_masterPlanDraft.IsStillInHand(hand.Cards))
@@ -1081,7 +1276,19 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             }
         }
 
+        if (previouslySelected.HasValue)
+        {
+            SelectedCard = Hand.FirstOrDefault(card => card.CardNumber == previouslySelected);
+        }
+
         RefreshLegalPlacement();
+    }
+
+    private void ApplySpecialActions(MatchPrivateHand? hand)
+    {
+        SetProperty(ref _recyclesRemaining, hand?.RecyclesRemaining, nameof(RecyclesRemaining));
+        SetProperty(ref _inversionAvailable, hand?.InversionAvailable ?? false, nameof(InversionAvailable));
+        SetProperty(ref _availableActions, hand?.AvailableActions, nameof(AvailableActions));
     }
 
     private void RefreshLegalPlacement()
@@ -1092,12 +1299,16 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private void RefreshTurnCommands()
     {
+        OnPropertyChanged(nameof(ShowModulePlacementHint));
         SendChatCommand.NotifyCanExecuteChanged();
         ReconnectCommand.NotifyCanExecuteChanged();
         ConfirmPresenceCommand.NotifyCanExecuteChanged();
         ConfirmExitCommand.NotifyCanExecuteChanged();
         PlaceCardCommand.NotifyCanExecuteChanged();
         DismantleTowerCommand.NotifyCanExecuteChanged();
+        RecycleModuleCommand.NotifyCanExecuteChanged();
+        UseInversionCommand.NotifyCanExecuteChanged();
+        RefreshSpecialActionPresentation();
         AddMasterPlanModuleCommand.NotifyCanExecuteChanged();
         RemoveMasterPlanModuleCommand.NotifyCanExecuteChanged();
         PlayMasterPlanCommand.NotifyCanExecuteChanged();
@@ -1170,7 +1381,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     {
         RefreshTurnCountdown();
         Results.UpdateRoundPreview();
-        if (!IsLoadingBoard && !MatchUnavailable && !_isLeavingMatch && !_isSubmittingTurn && _boardRetry.IsDue)
+        bool connectionRestored = RefreshLocalConnectivity();
+        if (!IsLoadingBoard && !MatchUnavailable && !_isLeavingMatch && !_isSubmittingTurn
+            && (connectionRestored || _boardRetry.IsDue))
         {
             _ = NeedsReconnect ? ReconnectAsync() : RefreshBoardAsync();
         }
@@ -1235,8 +1448,23 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         set => SetProperty(ref _roundLabel, value);
     }
 
-    public string CurrentTurnLabel => _isMyTurn ? _text.Get("Match.Turn.YourTurn")
-        : _turnPlayerName is null ? "—" : string.Format(_text.Get("Match.Turn.OtherPlayer"), _turnPlayerName);
+    public string CurrentTurnLabel
+    {
+        get
+        {
+            string label = "—";
+            if (_isMyTurn)
+            {
+                label = _text.Get("Match.Turn.YourTurn");
+            }
+            else if (_turnPlayerName is not null)
+            {
+                label = string.Format(_text.Get("Match.Turn.OtherPlayer"), _turnPlayerName);
+            }
+
+            return label;
+        }
+    }
 
     public string TurnSecondsLabel => _turnSeconds is int seconds
         ? string.Format(_text.Get("Match.Turn.Seconds"), seconds) : string.Empty;
@@ -1264,6 +1492,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         {
             if (SetProperty(ref _selectedCard, value))
             {
+                ResetSpecialSelection();
                 RefreshTurnCommands();
             }
         }
@@ -1300,7 +1529,15 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     public string PlayersText => _text.Get("Match.Players");
     public string FloorsText => _text.Get("Match.Floors");
     public string BoardText => _text.Get("Match.Board");
-    public string BoardHintText => _text.Get("Match.BoardHint");
+    public string BoardHintText => IsSpecialActionSelected ? string.Empty : _text.Get("Match.BoardHint");
+    public string BoardCapacityText => string.Format(_text.Get("Match.BoardCapacity"),
+        Piles.Count(pile => !pile.IsEmpty),
+        _boardPileLimit);
+    public bool IsCentralDeckEmpty => _remainingDeckModules == 0;
+    public string DeckEmptyText => _text.Get("Match.DeckEmpty");
+    public string ModulePlacementHintText => _text.Get("Match.ModulePlacementHint");
+    public bool ShowModulePlacementHint => _isMyTurn && _hasCurrentHand && !NeedsReconnect
+        && SelectedCard is { } card && !Piles.Any(pile => MatchTurnRules.CanPlace(pile.TopCardNumber, card.CardNumber));
     public string HandText => _text.Get("Match.Hand");
     public int MasterPlanCount => _masterPlanCount;
     public string MasterPlanTitle => _text.Get("Match.MasterPlan.Title");
@@ -1344,10 +1581,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     public void RefreshLocalization()
     {
         Results.RefreshLocalization();
-        OnPropertyChanged(nameof(ReconnectText));
-        OnPropertyChanged(nameof(ConnectionTitle));
-        OnPropertyChanged(nameof(ConnectionText));
-        OnPropertyChanged(nameof(ConnectionStatus));
+        NotifyConnectionTextChanged();
         OnPropertyChanged(nameof(MatchUnavailableText));
         OnPropertyChanged(nameof(ReturnToMenuText));
         OnPropertyChanged(nameof(ConfirmPresenceText));
@@ -1363,6 +1597,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         OnPropertyChanged(nameof(FloorsText));
         OnPropertyChanged(nameof(BoardText));
         OnPropertyChanged(nameof(BoardHintText));
+        OnPropertyChanged(nameof(BoardCapacityText));
+        OnPropertyChanged(nameof(DeckEmptyText));
+        OnPropertyChanged(nameof(ModulePlacementHintText));
         OnPropertyChanged(nameof(HandText));
         OnPropertyChanged(nameof(MasterPlanCountLabel));
         OnPropertyChanged(nameof(MasterPlanTitle));
@@ -1377,7 +1614,13 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         OnPropertyChanged(nameof(SendText));
         OnPropertyChanged(nameof(PlayCardText));
         OnPropertyChanged(nameof(DismantleTowerText));
+        OnPropertyChanged(nameof(InversionRewardText));
+        OnPropertyChanged(nameof(RoundClosedWithoutMovesText));
         RefreshExitLabels();
+        OnPropertyChanged(nameof(RecycleText));
+        OnPropertyChanged(nameof(InversionText));
+        OnPropertyChanged(nameof(ClearSelectionText));
+        RefreshSpecialActionPresentation();
         OnPropertyChanged(nameof(CancelText));
         OnPropertyChanged(nameof(ConfirmText));
         OnPropertyChanged(nameof(ErrorTitleText));
@@ -1385,7 +1628,11 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private void RefreshMoveHistory()
     {
-        MatchMoveRow[] rows = _recentMoves.Select(move => new MatchMoveRow(FormatMove(move), move.Revision)).ToArray();
+        List<MatchMoveRow> history = _recentMoves.Select(move => new MatchMoveRow(
+            FormatMove(move),
+            move.Revision)).ToList();
+        AddGlobalClosures(history);
+        MatchMoveRow[] rows = history.OrderBy(move => move.Revision).TakeLast(VisibleMoveLimit).ToArray();
         if (!RecentMoves.SequenceEqual(rows))
         {
             RecentMoves.Clear();
@@ -1398,39 +1645,36 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private string FormatMove(MatchBoardMove move)
     {
-        string label;
-        if (move.ActionKind == MatchBoardActionKind.Dismantle)
+        return move.ActionKind switch
         {
-            label = string.Format(_text.Get("Match.Move.Dismantle"), move.PlayerUsername, move.PilePosition);
-        }
-        else if (move.ActionKind == MatchBoardActionKind.TurnExpired)
-        {
-            label = string.Format(_text.Get("Match.Move.TurnExpired"), move.PlayerUsername);
-        }
-        else if (move.ActionKind == MatchBoardActionKind.TurnSkipped)
-        {
-            label = string.Format(_text.Get("Match.Move.TurnSkipped"), move.PlayerUsername);
-        }
-        else if (move.ActionKind == MatchBoardActionKind.PresenceConfirmed)
-        {
-            label = string.Format(_text.Get("Match.Move.PresenceConfirmed"), move.PlayerUsername);
-        }
-        else if (move.ActionKind is MatchBoardActionKind.LeftMatch or MatchBoardActionKind.ExpelledByVote)
-        {
-            string key = move.ActionKind == MatchBoardActionKind.ExpelledByVote
-                ? "Match.Move.ExpelledByVote" : "Match.Move.LeftMatch";
-            label = string.Format(_text.Get(key), move.PlayerUsername);
-        }
-        else
-        {
-            string key = move.ActionKind == MatchBoardActionKind.MasterPlan
-                ? "Match.Move.MasterPlan" : "Match.Move.Placement";
-            IEnumerable<int> chain = move.PreviousTop is int top
-                ? move.CardNumbers.Prepend(top) : move.CardNumbers;
-            label = string.Format(_text.Get(key), move.PlayerUsername, string.Join(" → ", chain), move.PilePosition);
-        }
+            MatchBoardActionKind.Dismantle => string.Format(_text.Get("Match.Move.Dismantle"),
+                move.PlayerUsername, move.PilePosition),
+            MatchBoardActionKind.TurnExpired => FormatPlayerMove("Match.Move.TurnExpired", move),
+            MatchBoardActionKind.TurnSkipped => FormatPlayerMove("Match.Move.TurnSkipped", move),
+            MatchBoardActionKind.TurnSkippedNoMoves => FormatPlayerMove("Match.Move.SkippedNoMoves", move),
+            MatchBoardActionKind.Recycled => FormatPlayerMove("Match.Move.Recycled", move),
+            MatchBoardActionKind.PresenceConfirmed => FormatPlayerMove("Match.Move.PresenceConfirmed", move),
+            MatchBoardActionKind.LeftMatch => FormatPlayerMove("Match.Move.LeftMatch", move),
+            MatchBoardActionKind.ExpelledByVote => FormatPlayerMove("Match.Move.ExpelledByVote", move),
+            _ => FormatPlacementMove(move)
+        };
+    }
 
-        return label;
+    private string FormatPlayerMove(string key, MatchBoardMove move)
+    {
+        return string.Format(_text.Get(key), move.PlayerUsername);
+    }
+
+    private string FormatPlacementMove(MatchBoardMove move)
+    {
+        string key = move.ActionKind switch
+        {
+            MatchBoardActionKind.MasterPlan => "Match.Move.MasterPlan",
+            MatchBoardActionKind.StructuralInversion => "Match.Move.StructuralInversion",
+            _ => "Match.Move.Placement"
+        };
+        IEnumerable<int> chain = move.PreviousTop is int top ? move.CardNumbers.Prepend(top) : move.CardNumbers;
+        return string.Format(_text.Get(key), move.PlayerUsername, string.Join(" → ", chain), move.PilePosition);
     }
 
     private void RefreshExitLabels()
@@ -1464,8 +1708,10 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private async Task ConfirmExitAsync()
     {
-        long? session = _session?.Generation;
-        if (CanConfirmExit() && session is not null && _guard?.HasActiveSession() == true && _lobbies is not null)
+        PlayerSession? playerSession = _session;
+        long? session = playerSession?.Generation;
+        if (CanConfirmExit() && playerSession is not null && session is not null
+            && _guard?.HasActiveSession() == true && _lobbies is not null)
         {
             BoardRequestIdentity identity = new(session.Value, _matchId, _generation);
             MatchLeaveRequest request = new()
@@ -1477,7 +1723,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             SetLeavingMatch(true);
             try
             {
-                bool left = await Task.Run(() => _session!.RunWithToken(session, token =>
+                bool left = await Task.Run(() => playerSession.RunWithToken(session, token =>
                 {
                     request.SessionToken = token;
                     return _lobbies.LeaveMatch(request);

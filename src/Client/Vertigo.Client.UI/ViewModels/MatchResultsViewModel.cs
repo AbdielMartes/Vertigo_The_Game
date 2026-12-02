@@ -22,8 +22,10 @@ public sealed class MatchResultsViewModel : ViewModelBase
     private MatchTowerResult? _finalTower;
     private IReadOnlyList<MatchFinalStandingRow> _finalStandings = Array.Empty<MatchFinalStandingRow>();
     private MatchEndReason _endReason;
-    private IReadOnlyList<string> _winnerNames = Array.Empty<string>();
+    private string[] _winnerNames = Array.Empty<string>();
     private bool _isExpanded;
+    private int? _rewardRound;
+    private bool _sharedRoundReward;
 
     internal MatchResultsViewModel(ITextLocalizer text, TimeProvider? clock = null)
     {
@@ -51,6 +53,7 @@ public sealed class MatchResultsViewModel : ViewModelBase
                 OnPropertyChanged(nameof(SelectedTower));
                 OnPropertyChanged(nameof(HasSelectedTower));
                 OnPropertyChanged(nameof(SelectedTowerCaption));
+                RefreshRoundMessages();
             }
         }
     }
@@ -79,14 +82,58 @@ public sealed class MatchResultsViewModel : ViewModelBase
             if (SetProperty(ref _isExpanded, value))
             {
                 _roundPreviewStarted = null;
-                OnPropertyChanged(nameof(IsRoundSummaryOpen));
+                RefreshRoundPreviewPresentation();
             }
         }
+    }
+
+    public bool LocalInversionAwarded => _rewardRound.HasValue && !HasFinalResult;
+    public bool ShowRoundReward => LocalInversionAwarded && SelectedRound?.RoundNumber == _rewardRound;
+    public bool ShowGlobalClosure => SelectedRound?.ClosedWithoutMoves == true;
+    public string RoundRewardTitle => _text.Get("Match.Results.InversionAwarded");
+    public string RoundRewardDetail =>
+        _text.Get(_sharedRoundReward ? "Match.Results.InversionShared" : "Match.Results.InversionWinner");
+    public string GlobalClosureDetail => _text.Get("Match.Results.GlobalClosure");
+
+    internal void SetRoundReward(int? currentRound, bool eligible)
+    {
+        int? rewardRound = null;
+        bool shared = false;
+        if (eligible && !HasFinalResult && _roundSummaries.Count > 0
+            && _roundSummaries[^1] is { Players.Count: > 0 } previous && currentRound == previous.RoundNumber + 1)
+        {
+            int maximum = previous.Players.Max(player => player.FloorsBuilt);
+            MatchRoundPlayerScore[] leaders = previous.Players.Where(player => player.FloorsBuilt == maximum).ToArray();
+            if (leaders.Any(player => player.PlayerId == _localPlayerId))
+            {
+                rewardRound = previous.RoundNumber;
+                shared = leaders.Length > 1;
+            }
+        }
+
+        if (_rewardRound != rewardRound || _sharedRoundReward != shared)
+        {
+            _rewardRound = rewardRound;
+            _sharedRoundReward = shared;
+            RefreshRoundMessages();
+        }
+    }
+
+    private void RefreshRoundMessages()
+    {
+        OnPropertyChanged(nameof(LocalInversionAwarded));
+        OnPropertyChanged(nameof(ShowRoundReward));
+        OnPropertyChanged(nameof(ShowGlobalClosure));
+        OnPropertyChanged(nameof(RoundRewardTitle));
+        OnPropertyChanged(nameof(RoundRewardDetail));
+        OnPropertyChanged(nameof(GlobalClosureDetail));
     }
 
     public bool HasRoundSummaries => _roundSummaries.Count > 0;
     public bool ShowRoundSummary => HasRoundSummaries && !HasFinalResult;
     public bool IsRoundSummaryOpen => ShowRoundSummary && IsExpanded;
+    public bool ShowAutomaticRoundPreview => IsRoundSummaryOpen && _roundPreviewStarted.HasValue;
+    public bool ShowRoundDetails => IsRoundSummaryOpen && !_roundPreviewStarted.HasValue;
     public bool HasResults => HasRoundSummaries || HasFinalResult;
     public bool HasFinalResult => _endReason != MatchEndReason.None;
     public bool IsAbandonment => _endReason == MatchEndReason.Abandonment;
@@ -96,7 +143,7 @@ public sealed class MatchResultsViewModel : ViewModelBase
         && _finalStandings.Any(row => row.IsLocal && row.Position.HasValue && !row.IsWinner);
     public string HeaderText => HasFinalResult || !HasRoundSummaries ? _text.Get("Match.Results.Title")
         : string.Format(_text.Get("Match.Results.RoundClosed"), _roundSummaries[^1].RoundNumber);
-    public string WinnerText => _winnerNames.Count switch
+    public string WinnerText => _winnerNames.Length switch
     {
         0 => string.Empty,
         1 => string.Format(_text.Get("Match.Results.Winner"), _winnerNames[0]),
@@ -131,7 +178,7 @@ public sealed class MatchResultsViewModel : ViewModelBase
         ShowLatestRoundPreview(newRound);
 
         OnPropertyChanged(nameof(ShowRoundSummary));
-        OnPropertyChanged(nameof(IsRoundSummaryOpen));
+        RefreshRoundPreviewPresentation();
         OnPropertyChanged(nameof(HasResults));
         OnPropertyChanged(nameof(HeaderText));
     }
@@ -172,8 +219,23 @@ public sealed class MatchResultsViewModel : ViewModelBase
     {
         if (ShowRoundSummary)
         {
-            IsExpanded = !IsExpanded;
+            if (ShowAutomaticRoundPreview)
+            {
+                _roundPreviewStarted = null;
+                RefreshRoundPreviewPresentation();
+            }
+            else
+            {
+                IsExpanded = !IsExpanded;
+            }
         }
+    }
+
+    private void RefreshRoundPreviewPresentation()
+    {
+        OnPropertyChanged(nameof(IsRoundSummaryOpen));
+        OnPropertyChanged(nameof(ShowAutomaticRoundPreview));
+        OnPropertyChanged(nameof(ShowRoundDetails));
     }
 
     internal void UpdateRoundPreview()
@@ -187,6 +249,8 @@ public sealed class MatchResultsViewModel : ViewModelBase
     internal void Reset()
     {
         _localPlayerId = null;
+        _rewardRound = null;
+        _sharedRoundReward = false;
         _roundSummaries = Array.Empty<MatchRoundSummary>();
         BuildRoundOptions(null);
         _endReason = MatchEndReason.None;
@@ -293,7 +357,8 @@ public sealed class MatchResultsViewModel : ViewModelBase
         }
         else if (IsLocalWinner)
         {
-            key = _finalStandings.Count(row => row.IsWinner) > 1 ? "Match.Results.SharedVictory" : "Match.Results.Victory";
+            key = _finalStandings.Count(row =>
+                row.IsWinner) > 1 ? "Match.Results.SharedVictory" : "Match.Results.Victory";
         }
         else if (IsLocalDefeat)
         {
@@ -351,8 +416,8 @@ public sealed class MatchResultsViewModel : ViewModelBase
     {
         Rounds = _roundSummaries.Reverse().Select(round => new MatchRoundResultRow(
             round.RoundNumber, string.Format(_text.Get("Match.Results.RoundOption"), round.RoundNumber),
-            round.Players)).ToArray();
+            round.Players) { ClosedWithoutMoves = round.ClosedWithoutMoves }).ToArray();
         SelectedRound = Rounds.FirstOrDefault(round => round.RoundNumber == selectedRoundNumber)
-            ?? Rounds.FirstOrDefault();
+            ?? (Rounds.Count > 0 ? Rounds[0] : null);
     }
 }

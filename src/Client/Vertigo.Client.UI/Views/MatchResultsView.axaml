@@ -113,7 +113,10 @@
                                                     <TextBlock Grid.Column="1" Text="{Binding Username}"
                                                                TextTrimming="CharacterEllipsis"/>
                                                 </Grid>
-                                                <TextBlock Grid.Column="2" IsVisible="{Binding IsLocal}" FontWeight="SemiBold"
+                                                <TextBlock
+                                                    Grid.Column="2"
+                                                    IsVisible="{Binding IsLocal}"
+                                                    FontWeight="SemiBold"
                                                            Foreground="{DynamicResource ColorSnesBlue}"
                                                            Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).LocalPlayerText}"/>
                                                 <TextBlock Grid.Column="3"
@@ -131,6 +134,19 @@
                 </StackPanel>
 
                 <StackPanel Spacing="10" IsVisible="{Binding HasRoundSummaries}">
+                    <Border Padding="10,7" CornerRadius="5"
+                            Background="{DynamicResource ColorMatchInversionSurface}"
+                            IsVisible="{Binding ShowRoundReward}">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="{Binding RoundRewardTitle}" FontWeight="Bold" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource ColorMatchInversionText}"/>
+                            <TextBlock Text="{Binding RoundRewardDetail}" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource ColorMatchInversionText}"/>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="{Binding GlobalClosureDetail}" IsVisible="{Binding ShowGlobalClosure}"
+                               TextWrapping="Wrap" FontWeight="SemiBold"
+                               Foreground="{DynamicResource ColorTextSecondary}"/>
                     <ComboBox Classes="vertigo-input" ItemsSource="{Binding Rounds}"
                               SelectedItem="{Binding SelectedRound, Mode=TwoWay}"
                               AutomationProperties.Name="{Binding SelectRoundText}">

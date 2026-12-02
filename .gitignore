@@ -512,3 +512,18 @@ appsettings.*.private.json
 /backups/
 *.sql.bak
 *.trn
+
+# Local verification and generated reports
+/docs/deployment/verification-*.md
+/docs/deployment/verification-*.tsv
+/docs/deployment/verification-assets/
+/verification-local/
+*.coverage
+*.coveragexml
+coverage.cobertura.xml
+coverage.opencover.xml
+coverage.lcov
+*.mdf
+*.ldf
+*.db-wal
+*.db-shm

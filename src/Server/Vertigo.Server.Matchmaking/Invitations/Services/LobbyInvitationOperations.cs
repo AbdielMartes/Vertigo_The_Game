@@ -1,9 +1,9 @@
-using Vertigo.Server.DataAccess.Repositories;
-using Vertigo.Server.PlayerManagement.Pagination;
 using CoreWCF;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
+using Vertigo.Server.DataAccess.Repositories;
+using Vertigo.Server.PlayerManagement.Pagination;
 
 namespace Vertigo.Server.Matchmaking.Invitations.Services;
 
@@ -86,7 +86,10 @@ public sealed class LobbyInvitationOperations
         foreach (FriendEntry friend in invitableFriends)
         {
             bool isRegistered = invitedIds.Count < freeSlots
-                                && _lobbyDirectory.RegisterInvitation(lobby.LobbyCode, friend.PlayerId, sender.PlayerId);
+                                && _lobbyDirectory.RegisterInvitation(
+                                    lobby.LobbyCode,
+                                    friend.PlayerId,
+                                    sender.PlayerId);
 
             if (isRegistered)
             {

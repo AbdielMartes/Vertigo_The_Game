@@ -8,10 +8,10 @@ using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
 using Vertigo.Client.UI.Resources;
-using Vertigo.Client.UI.ViewModels.Dependencies;
-using Vertigo.Client.UI.ViewModels.Lifecycle;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
+using Vertigo.Client.UI.ViewModels.Dependencies;
+using Vertigo.Client.UI.ViewModels.Lifecycle;
 
 namespace Vertigo.Client.UI.ViewModels;
 
@@ -206,21 +206,13 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
             try
             {
                 ClientResult<bool> result = await Task.Run(() => _sessions.Logout(session));
-                if ((_playerSession.IsCurrent(session) || _playerSession.HasEnded(session))
-                    && (_errors.IsUnauthorized(result) || (result.IsSuccess && result.Value)))
-                {
-                    _coordinator.Invalidate(session);
-                }
-                else if (_playerSession.IsCurrent(session))
-                {
-                    ErrorMessage = _errors.FromResult(result, "Home.LogoutFailed");
-                }
+                ApplyLogoutResult(result, session);
             }
-            catch (Exception exception)
+            catch (Exception ex)
             {
                 if (_playerSession.IsCurrent(session))
                 {
-                    ErrorMessage = _errors.FromException(exception, "Home.LogoutFailed");
+                    ErrorMessage = _errors.FromException(ex, "Home.LogoutFailed");
                 }
             }
             finally
@@ -232,4 +224,18 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
             }
         }
     }
+
+    private void ApplyLogoutResult(ClientResult<bool> result, long session)
+    {
+        if ((_playerSession.IsCurrent(session) || _playerSession.HasEnded(session))
+            && (_errors.IsUnauthorized(result) || (result.IsSuccess && result.Value)))
+        {
+            _coordinator.Invalidate(session);
+        }
+        else if (_playerSession.IsCurrent(session))
+        {
+            ErrorMessage = _errors.FromResult(result, "Home.LogoutFailed");
+        }
+    }
+
 }

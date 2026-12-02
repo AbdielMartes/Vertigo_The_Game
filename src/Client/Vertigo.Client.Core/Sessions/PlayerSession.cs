@@ -237,8 +237,21 @@ public sealed class PlayerSession(TimeProvider timeProvider)
 
     private bool CanRetire(long? generation)
     {
-        return _token is not null ? generation == _generation
-            : generation.HasValue ? generation == _endedGeneration : !_absenceHandled || _endedGeneration.HasValue;
+        bool canRetire;
+        if (_token is not null)
+        {
+            canRetire = generation == _generation;
+        }
+        else if (generation.HasValue)
+        {
+            canRetire = generation == _endedGeneration;
+        }
+        else
+        {
+            canRetire = !_absenceHandled || _endedGeneration.HasValue;
+        }
+
+        return canRetire;
     }
 
     private T? ReadActive<T>(Func<PlayerSession, T> read)

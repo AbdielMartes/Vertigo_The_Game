@@ -1,12 +1,12 @@
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Proxies;
+using Vertigo.Client.Networking.Sessions;
 using Vertigo.Client.Networking.Sessions.Interfaces;
 using Vertigo.Client.Networking.Sessions.Services;
-using Vertigo.Client.Networking.Sessions;
 using Vertigo.Client.Networking.Transport;
 
 namespace Vertigo.Client.Networking;

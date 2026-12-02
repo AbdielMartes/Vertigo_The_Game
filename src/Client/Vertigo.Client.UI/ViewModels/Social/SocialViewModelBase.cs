@@ -1,6 +1,9 @@
+using System;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Vertigo.Client.UI.ViewModels.Utilities;
+using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
+using Vertigo.Client.UI.ViewModels.Utilities;
 
 namespace Vertigo.Client.UI.ViewModels.Social;
 
@@ -34,6 +37,40 @@ public abstract class SocialViewModelBase : ObservableObject
         if (Operation.IsCurrent(generation))
         {
             IsBusy = false;
+        }
+    }
+
+    protected async Task RunMutationAndRefreshAsync(long generation, Func<string, ClientResult<bool>> mutation,
+        (string ErrorKey, Func<Task> Refresh) presentation)
+    {
+        IsBusy = true;
+        bool refresh;
+        try
+        {
+            ClientResult<bool> result = await Operation.RunAsync(generation, mutation);
+            bool isCurrent = Operation.Check(result, generation);
+            refresh = isCurrent && result.IsSuccess && result.Value;
+            if (isCurrent && !refresh)
+            {
+                ErrorMessage = Operation.Error(result, presentation.ErrorKey);
+            }
+        }
+        catch (Exception)
+        {
+            refresh = Operation.IsCurrent(generation);
+            if (refresh)
+            {
+                ErrorMessage = Text.Get(presentation.ErrorKey);
+            }
+        }
+        finally
+        {
+            CompleteOperation(generation);
+        }
+
+        if (refresh && Operation.IsCurrent(generation))
+        {
+            await presentation.Refresh();
         }
     }
 

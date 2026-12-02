@@ -1,24 +1,24 @@
 using System;
+using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
-using Avalonia;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Transport;
-using Vertigo.Client.Networking;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Localization.Services;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Services;
 using Vertigo.Client.UI.Utilities.Settings.Interfaces;
 using Vertigo.Client.UI.Utilities.Settings.Services;
+using Vertigo.Client.UI.ViewModels;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Social;
 using Vertigo.Client.UI.ViewModels.Utilities;
-using Vertigo.Client.UI.ViewModels;
 using Vertigo.Client.UI.Views;
 
 namespace Vertigo.Client.UI;
@@ -67,7 +67,7 @@ public partial class App : Application
         registrations.AddSingleton<IServerAvailabilityProbe, ServerAvailabilityProbe>();
         registrations.AddSingleton<PreLoginConnection>();
         registrations.AddSingleton<AccessConnectionViewModel>();
-        registrations.AddSingleton<ITextLocalizer, TextLocalizer>();
+        registrations.AddSingleton<ITextLocalizer>(_ => new TextLocalizer(static () => UiLanguage.SelectedCulture));
         registrations.AddSingleton<IClientErrorText, ClientErrorText>();
         registrations.AddSingleton<ISessionGuard, SessionGuard>();
         registrations.AddTransient<UiServices>();
@@ -91,7 +91,12 @@ public partial class App : Application
         registrations.AddSingleton<AccessViewModel>();
         registrations.AddSingleton<PlayViewModel>();
         registrations.AddSingleton<HomeViewModel>();
-        registrations.AddTransient<MatchBoardContext>();
+        registrations.AddTransient<MatchBoardContext>(provider =>
+            new MatchBoardContext(provider.GetRequiredService<ILobbyClient>(),
+                provider.GetRequiredService<PlayerSession>(), provider.GetRequiredService<UiNavigationContext>())
+            {
+                ServerConnection = provider.GetRequiredService<ActiveServerConnection>()
+            });
         registrations.AddSingleton<MatchViewModel>(provider =>
             new MatchViewModel(provider.GetRequiredService<MatchBoardContext>(),
                 provider.GetRequiredService<IChatClient>()));

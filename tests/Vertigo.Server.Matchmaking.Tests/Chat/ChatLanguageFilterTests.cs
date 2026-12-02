@@ -14,7 +14,7 @@ public sealed class ChatLanguageFilterTests
     [InlineData("hijo, de  perra")]
     [InlineData("SH1T.")]
     [InlineData("co\u006E\u0303o")]
-    public void ContainsBlockedLanguage_NormalizesCommonVariations(string text)
+    public void ContainsBlockedLanguage_CommonVariations_NormalizesBeforeMatching(string text)
     {
         Assert.True(_filter.ContainsBlockedLanguage(text));
     }
@@ -24,13 +24,13 @@ public sealed class ChatLanguageFilterTests
     [InlineData("Pasa por el cono.")]
     [InlineData("We are building a classic tower.")]
     [InlineData("Mi jugada usa 15, 21 y 43.")]
-    public void ContainsBlockedLanguage_AllowsSubstringMatchesAndOrdinaryMessages(string text)
+    public void ContainsBlockedLanguage_SubstringsAndOrdinaryMessages_AllowsText(string text)
     {
         Assert.False(_filter.ContainsBlockedLanguage(text));
     }
 
     [Fact]
-    public void ContainsBlockedLanguage_PreservesNumericTermsAndPhraseBoundaries()
+    public void ContainsBlockedLanguage_NumericTermsAndPhrases_PreservesBoundaries()
     {
         ChatLanguageFilter custom = new(["torre 51", "a b"]);
 
@@ -40,7 +40,7 @@ public sealed class ChatLanguageFilterTests
     }
 
     [Fact]
-    public void ContainsBlockedLanguage_AConfiguredDictionaryReplacesDefaults()
+    public void ContainsBlockedLanguage_ConfiguredDictionary_ReplacesDefaults()
     {
         ChatLanguageFilter custom = new(["frase prohibida", " ", "FRASE PROHIBIDA"]);
 

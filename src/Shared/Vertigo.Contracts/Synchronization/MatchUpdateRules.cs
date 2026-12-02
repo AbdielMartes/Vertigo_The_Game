@@ -4,9 +4,6 @@ namespace Vertigo.Contracts.Synchronization;
 
 public static class MatchUpdateRules
 {
-    private const int MinimumCardNumber = 1;
-    private const int MaximumCardNumber = 100;
-
     public static void Validate(MatchSyncUpdate? update, (Guid MatchId, Guid PlayerId) identity, MatchSyncCursor? known)
     {
         if (update?.Cursor is not { } current || !HasIdentity(update, identity))
@@ -52,10 +49,10 @@ public static class MatchUpdateRules
 
     private static bool HasValidPublicGroups(MatchSyncUpdate update)
     {
-        return (update.Piles is null || update.Piles.All(IsValidPile))
+        return HasValidBoard(update)
             && (update.Players is null || IsValidRoster(update.Players, update.Turn))
             && (update.RecentMoves is null || update.RecentMoves.All(move => IsValidMove(move, update.Revision)))
-            && (update.Rounds is null || update.Rounds.All(IsValidRound))
+            && (update.Rounds is null || update.Rounds.All(round => IsValidRound(round, update.Revision)))
             && HasValidStatus(update);
     }
 
@@ -117,12 +114,21 @@ public static class MatchUpdateRules
     {
         return hand is { Cards: not null, VotedExpulsionTargetIds: not null, MasterPlans: >= 0, VotingRevision: >= 0 }
             && hand.PlayerId != Guid.Empty && hand.MatchId != Guid.Empty
-            && hand.Cards.All(IsValidCard) && IsValidPlayerList(hand.VotedExpulsionTargetIds);
+            && hand.Cards.All(IsValidCard) && IsValidPlayerList(hand.VotedExpulsionTargetIds)
+            && hand.RecyclesRemaining is null or >= 0 and <= MatchBoardLimits.RecyclesPerRound
+            && (hand.AvailableActions is not { } actions || IsValidActions(actions));
+    }
+
+    private static bool IsValidActions(MatchAvailableActions actions)
+    {
+        const MatchAvailableActions Allowed = MatchAvailableActions.Placement | MatchAvailableActions.MasterPlan
+            | MatchAvailableActions.Inversion | MatchAvailableActions.Recycle | MatchAvailableActions.Dismantle;
+        return (actions & ~Allowed) == 0;
     }
 
     private static bool IsValidCard(int number)
     {
-        return number is >= MinimumCardNumber and <= MaximumCardNumber;
+        return number is >= MatchBoardLimits.OpeningModule and <= MatchBoardLimits.MaximumModule;
     }
 
     private static bool IsValidPlayer(MatchBoardPlayer? player)
@@ -131,21 +137,43 @@ public static class MatchUpdateRules
             && !string.IsNullOrWhiteSpace(player.Username) && player.FinalPosition is null or > 0;
     }
 
-    private static bool IsValidPile(MatchBoardPile? pile)
+    private static bool HasValidBoard(MatchSyncUpdate update)
     {
-        return pile is { Position: > 0, CardCount: >= 0 }
+        bool validDeck = update.RemainingDeckModules is null
+            || (update.Piles is not null && update.RemainingDeckModules is >= 0 and <= MatchBoardLimits.MaximumModule);
+        bool validLimit = update.PileLimit is null
+            || (update.Piles is not null && update.PileLimit
+                is MatchBoardLimits.LegacyMaximumPiles or MatchBoardLimits.MaximumPiles);
+        return validDeck && validLimit && (update.Piles is null
+            || IsValidBoard(update.Piles, update.PileLimit ?? MatchBoardLimits.MaximumPiles));
+    }
+
+    private static bool IsValidBoard(List<MatchBoardPile> piles, int limit)
+    {
+        return piles.Count <= limit && piles.All(pile => IsValidPile(pile, limit))
+            && piles.Select(pile => pile.Position).Distinct().Count() == piles.Count;
+    }
+
+    private static bool IsValidPile(MatchBoardPile? pile, int limit)
+    {
+        return pile is { Position: >= 1, CardCount: >= 0 } && pile.Position <= limit
             && (pile.TopCardNumber is int top ? pile.CardCount > 0 && IsValidCard(top) : pile.CardCount == 0);
     }
 
     private static bool IsValidMove(MatchBoardMove? move, long revision)
     {
         return move is { Revision: > 0, CardNumbers: not null } && move.Revision <= revision
-            && move.PlayerId != Guid.Empty && Enum.IsDefined(move.ActionKind) && move.CardNumbers.All(IsValidCard);
+            && move.PlayerId != Guid.Empty && Enum.IsDefined(move.ActionKind) && move.CardNumbers.All(IsValidCard)
+            && (move.ActionKind != MatchBoardActionKind.Recycled
+                || (move.CardNumbers.Count == 0 && move.PreviousTop is null && move.PilePosition == 0));
     }
 
-    private static bool IsValidRound(MatchRoundSummary? round)
+    private static bool IsValidRound(MatchRoundSummary? round, long latestRevision)
     {
         return round is { RoundNumber: > 0, Players: not null }
+            && (round.GlobalClosureRevision is null || (round.ClosedWithoutMoves
+                && round.ClosedByPlayerId is null && round.GlobalClosureRevision.Value >= 1
+                && round.GlobalClosureRevision.Value <= latestRevision))
             && round.Players.All(player => player is { FloorsBuilt: >= 0, BonusFloors: >= 0, TotalFloors: >= 0 }
                 && player.PlayerId != Guid.Empty);
     }

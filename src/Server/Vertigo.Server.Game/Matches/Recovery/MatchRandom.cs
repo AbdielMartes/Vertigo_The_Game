@@ -33,15 +33,8 @@ internal sealed class MatchRandom
         return (int)(value % bound);
     }
 
-    public MatchDeck CreateDeck()
+    public MatchDeck CreateDeck(bool useLegacyRules = false)
     {
-        int[] cards = Enumerable.Range(1, MatchDeck.ModuleCount).ToArray();
-        for (int index = cards.Length - 1; index > 0; index--)
-        {
-            int selected = Next(index + 1);
-            (cards[index], cards[selected]) = (cards[selected], cards[index]);
-        }
-
-        return new MatchDeck(cards);
+        return new MatchDeck(MatchDeck.Shuffle(Next, useLegacyRules));
     }
 }

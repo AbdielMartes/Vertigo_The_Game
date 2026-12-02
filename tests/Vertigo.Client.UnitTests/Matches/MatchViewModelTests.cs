@@ -1,8 +1,6 @@
-using Vertigo.Testing;
 using System.Globalization;
 using System.Runtime.Serialization;
 using System.ServiceModel;
-using System.Xml.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking;
@@ -16,12 +14,61 @@ using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Presentation;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
-using Xunit;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.UnitTests.Matches;
 
 public sealed class MatchViewModelTests
 {
+    [Theory]
+    [InlineData("es-MX", "Has perdido la conexión.", "Reintentar ahora")]
+    [InlineData("en-US", "You have lost your connection.", "Retry now")]
+    public void ObserveLocalConnectivity_RecoveryChanges_UsesLocalizedStatus(
+        string cultureName, string title, string retryText)
+    {
+        CultureInfo previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultureName);
+            MatchViewModel model = new(new TextLocalizer());
+            model.ApplyBoardFailure(
+                new EndpointNotFoundException("Laboratory server unavailable."),
+                1,
+                isBoardRead: true);
+
+            Assert.False(model.ObserveLocalConnectivity(true));
+            Assert.Equal(title, model.ConnectionTitle);
+            Assert.Equal(retryText, model.ReconnectText);
+            Assert.True(model.ObserveLocalConnectivity(false));
+            Assert.False(model.ObserveLocalConnectivity(false));
+            Assert.True(model.NeedsReconnect);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [Fact]
+    public void ObserveLocalConnectivity_AuthoritativeSuspension_PreservesInfrastructureNotice()
+    {
+        MatchViewModel model = CreateModel();
+        model.ApplyBoardFailure(new EndpointNotFoundException("Laboratory server unavailable."), 1, isBoardRead: true);
+        model.ObserveLocalConnectivity(true);
+
+        model.ObserveInfrastructureTransition(new MatchBoardChanged
+        {
+            LobbyCode = "ABC234",
+            PlayerUsername = string.Empty,
+            Revision = 2,
+            ActionKind = MatchBoardActionKind.InfrastructureSuspended
+        });
+
+        Assert.Equal("Match.Connection.Infrastructure.Title", model.ConnectionTitle);
+        Assert.False(model.ObserveLocalConnectivity(false));
+        Assert.True(model.NeedsReconnect);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -60,11 +107,21 @@ public sealed class MatchViewModelTests
         }
     }
 
+    [Fact]
+    public void ApplyBoardFailure_ActionTimeout_StartsReadRecovery()
+    {
+        MatchViewModel model = CreateModel();
+
+        model.ApplyBoardFailure(new TimeoutException(), 1, isBoardRead: false);
+
+        Assert.True(model.NeedsReconnect);
+    }
+
     [Theory]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
-    public void IsRetryableBoardFailure_TimeoutRequiresAReadWithNewerNotification(
+    public void IsRetryableBoardFailure_Timeout_RequiresReadWithNewerNotification(
         bool isBoardRead, bool newerNotification, bool retryable)
     {
         Assert.Equal(retryable,
@@ -75,7 +132,7 @@ public sealed class MatchViewModelTests
     [InlineData(ServiceErrorCodes.Unexpected, true, true)]
     [InlineData(ServiceErrorCodes.Unexpected, false, false)]
     [InlineData(ServiceErrorCodes.Unauthorized, true, false)]
-    public void IsRetryableBoardFailure_OnlyRetriesUnexpectedServiceFaultOnRead(
+    public void IsRetryableBoardFailure_ServiceFault_RetriesOnlyUnexpectedReadFault(
         string errorCode, bool isBoardRead, bool retryable)
     {
         FaultException<ServiceFault> fault = new(new ServiceFault { ErrorCode = errorCode });
@@ -85,7 +142,7 @@ public sealed class MatchViewModelTests
     [Theory]
     [InlineData("es-MX", "Plano Maestro")]
     [InlineData("en-US", "Master Plan")]
-    public void MasterPlanTitle_UsesLocalizedResources(string cultureName, string expected)
+    public void MasterPlanTitle_ConfiguredCulture_UsesLocalizedResources(string cultureName, string expected)
     {
         CultureInfo previousCulture = CultureInfo.CurrentUICulture;
         try
@@ -102,7 +159,7 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void RefreshLocalization_NotifiesMatchPanelLabels()
+    public void RefreshLocalization_MatchPanel_NotifiesItsLabels()
     {
         MatchViewModel model = CreateModel();
         List<string?> changes = [];
@@ -143,7 +200,7 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void ApplyChatMessage_IgnoresLobbyChatAndMessagesFromOtherMatches()
+    public void ApplyChatMessage_OutsideCurrentMatch_IgnoresMessages()
     {
         MatchViewModel model = CreateModel();
         Guid matchId = Guid.NewGuid();
@@ -223,7 +280,8 @@ public sealed class MatchViewModelTests
 
         for (int index = 0; index <= 100; index++)
         {
-            model.ApplyChatMessage(new LobbyChatMessage { LobbyCode = "ABC234", MatchId = matchId, Text = $"#{index}" });
+            model.ApplyChatMessage(new LobbyChatMessage { LobbyCode = "ABC234", MatchId = matchId,
+                Text = $"#{index}" });
         }
 
         Assert.Equal(100, model.ChatMessages.Count);
@@ -423,7 +481,7 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_OnlyNewMovesNotifyHistoryObservers()
+    public void ApplyBoard_RecentMoves_NotifiesObserversOnlyForNewMoves()
     {
         MatchViewModel model = CreateModel();
         Guid matchId = Guid.NewGuid();

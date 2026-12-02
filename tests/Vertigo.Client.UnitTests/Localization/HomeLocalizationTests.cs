@@ -1,6 +1,5 @@
 using System.Globalization;
 using Vertigo.Client.UI.Utilities.Localization.Services;
-using Xunit;
 
 namespace Vertigo.Client.UnitTests.Localization;
 

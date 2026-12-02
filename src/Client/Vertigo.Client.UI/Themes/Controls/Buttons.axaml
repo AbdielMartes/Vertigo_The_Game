@@ -4,7 +4,7 @@
         <Setter Property="Padding" Value="{DynamicResource PaddingControl}"/>
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusControl}"/>
         <Setter Property="FontFamily" Value="{DynamicResource FontBody}"/>
-        <Setter Property="FontSize" Value="{DynamicResource FontSizeBody}"/>
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeButton}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
     </Style>
@@ -54,5 +54,31 @@
     <Style Selector="Button.vertigo-button:focus-visible">
         <Setter Property="BorderBrush" Value="{DynamicResource ColorFocus}"/>
         <Setter Property="BorderThickness" Value="{DynamicResource BorderStrong}"/>
+    </Style>
+    <Style Selector="Button.vertigo-button.alternative, Button.vertigo-button.navigation">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource ColorAccentPressed}"/>
+    </Style>
+    <Style Selector="Button.vertigo-button.navigation">
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="Button.vertigo-button.icon-button">
+        <Setter Property="MinWidth" Value="{DynamicResource ControlHeight}"/>
+        <Setter Property="Padding" Value="{DynamicResource PaddingStatus}"/>
+    </Style>
+    <Style Selector="Button.vertigo-button.alternative:pointerover /template/ ContentPresenter,
+                     Button.vertigo-button.navigation:pointerover /template/ ContentPresenter,
+                     Button.vertigo-button.neutral:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ColorInfoBackground}"/>
+    </Style>
+    <Style Selector="Button.vertigo-button.alternative:pressed /template/ ContentPresenter,
+                     Button.vertigo-button.navigation:pressed /template/ ContentPresenter,
+                     Button.vertigo-button.neutral:pressed /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ColorAccessSelection}"/>
+    </Style>
+    <Style Selector="Button.vertigo-button:disabled /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource ColorDisabledBackground}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ColorDisabledForeground}"/>
     </Style>
 </Styles>

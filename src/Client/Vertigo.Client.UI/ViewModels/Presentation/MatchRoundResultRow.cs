@@ -4,4 +4,7 @@ using Vertigo.Contracts.Models;
 namespace Vertigo.Client.UI.ViewModels.Presentation;
 
 public sealed record MatchRoundResultRow(
-    int RoundNumber, string Title, IReadOnlyList<MatchRoundPlayerScore> Scores);
+    int RoundNumber, string Title, IReadOnlyList<MatchRoundPlayerScore> Scores)
+{
+    public bool ClosedWithoutMoves { get; init; }
+}

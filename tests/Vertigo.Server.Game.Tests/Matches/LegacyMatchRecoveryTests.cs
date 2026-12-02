@@ -1,8 +1,8 @@
-using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.Game.Matches.Implementations;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -13,12 +13,12 @@ public sealed class LegacyMatchRecoveryTests
     [Fact]
     public void Recover_LegacyJournalPrefix_ReplaysTheSameBoardAndBothPrivateHands()
     {
-        const string format = "matches-v1";
-        string source = Path.Combine(AppContext.BaseDirectory, "Fixtures", format, DirectoryName);
+        const string Format = "matches-v1";
+        string source = Path.Combine(AppContext.BaseDirectory, "Fixtures", Format, DirectoryName);
         DirectoryInfo root = Directory.CreateTempSubdirectory("vertigo-replay-");
         try
         {
-            string target = Path.Combine(root.FullName, format, DirectoryName);
+            string target = Path.Combine(root.FullName, Format, DirectoryName);
             Directory.CreateDirectory(target);
             foreach (string file in Directory.EnumerateFiles(source))
             {

@@ -127,19 +127,19 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         await using LobbyHarness host = await LobbyHarness.StartAsync(clock: new FrozenClock());
         UserSession invited = RegisterSession(host);
         ILobbyDirectory directory = host.Services.GetRequiredService<ILobbyDirectory>();
-        const int publicCount = 760;
+        const int PublicCount = 760;
         List<string> rooms = new();
-        for (int index = 0; index <= publicCount; index++)
+        for (int index = 0; index <= PublicCount; index++)
         {
             var guest = host.Guests.Create();
-            string code = host.Channel.CreateLobby(index < publicCount, 2, guest.Token);
+            string code = host.Channel.CreateLobby(index < PublicCount, 2, guest.Token);
             Assert.True(directory.RegisterInvitation(code, invited.PlayerId, guest.PlayerId));
             rooms.Add(code);
         }
 
         List<LobbySummary> summaries = ReadAll<LobbySummary, PublicLobbiesCursor>("Public lobbies",
-            cursor => host.Channel.GetPublicLobbiesPage(Request(cursor), invited.Token), publicCount);
-        Assert.Equal(rooms.Take(publicCount).Order(StringComparer.Ordinal), summaries.Select(room => room.LobbyCode));
+            cursor => host.Channel.GetPublicLobbiesPage(Request(cursor), invited.Token), PublicCount);
+        Assert.Equal(rooms.Take(PublicCount).Order(StringComparer.Ordinal), summaries.Select(room => room.LobbyCode));
         AssertPagingFault(() => host.Channel.GetPublicLobbies(), ServiceErrorCodes.DirectoryPagingRequired);
 
         using ChannelFactory<ILobbyInvitationService> factory =
@@ -164,8 +164,8 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         PagingCommandRecorder sql = new();
         await using LobbyHarness host = await LobbyHarness.StartDirectoryAsync(sql);
         UserSession owner = RegisterSession(host);
-        const int excluded = 34;
-        List<Player> friends = SeedPlayers(host, owner.PlayerId, (LargeCount + excluded, 0), addBlocks: false);
+        const int Excluded = 34;
+        List<Player> friends = SeedPlayers(host, owner.PlayerId, (LargeCount + Excluded, 0), addBlocks: false);
         string room = host.Channel.CreateLobby(false, 6, owner.Token);
         IFriendshipNotifier notifier = host.Services.GetRequiredService<IFriendshipNotifier>();
         for (int index = 32; index < friends.Count; index++)
@@ -183,7 +183,7 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         List<FriendEntry> received = ReadAll<FriendEntry, PlayerDirectoryCursor>("Invitable friends",
             cursor => service.GetInvitableFriendsPage(Request(cursor), room, owner.Token), LargeCount);
 
-        IEnumerable<Guid> expected = friends.Skip(excluded).Select(player => player.PlayerId);
+        IEnumerable<Guid> expected = friends.Skip(Excluded).Select(player => player.PlayerId);
         Assert.Equal(expected, received.Select(friend => friend.PlayerId));
         AssertPagingFault(() => service.GetInvitableFriends(room, owner.Token),
             ServiceErrorCodes.DirectoryPagingRequired);

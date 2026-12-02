@@ -1,6 +1,6 @@
 using System.Reflection;
-using System.ServiceModel;
 using System.Runtime.Serialization;
+using System.ServiceModel;
 using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Contracts.Callbacks;
 using Vertigo.Contracts.Models;

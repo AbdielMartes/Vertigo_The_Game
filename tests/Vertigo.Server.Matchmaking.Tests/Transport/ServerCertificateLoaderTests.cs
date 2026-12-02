@@ -91,18 +91,18 @@ public sealed class ServerCertificateLoaderTests
     {
         using TestCertificates material = new();
         string pfx = material.SavePfx(TestPassword);
-        const string wrongPassword = "wrong-test-password";
+        const string WrongPassword = "wrong-test-password";
         if (corruptFile)
         {
             File.WriteAllText(pfx, "test corrupt PFX");
         }
 
-        IConfiguration configuration = Configure(pfx, wrongPassword);
+        IConfiguration configuration = Configure(pfx, WrongPassword);
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => ServerCertificateLoader.Load(configuration));
 
         Assert.Contains(CertificatePasswordKey, failure.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(wrongPassword, failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(WrongPassword, failure.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(pfx, failure.Message, StringComparison.Ordinal);
     }
 

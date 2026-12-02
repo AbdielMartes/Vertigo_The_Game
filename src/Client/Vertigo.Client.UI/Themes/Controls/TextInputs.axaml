@@ -19,4 +19,17 @@
         <Setter Property="BorderBrush" Value="{DynamicResource ColorError}"/>
         <Setter Property="BorderThickness" Value="{DynamicResource BorderStrong}"/>
     </Style>
+    <Style Selector="TextBox.vertigo-input.field">
+        <Setter Property="SelectionBrush" Value="{DynamicResource ColorAccessSelection}"/>
+    </Style>
+    <Style Selector="TextBox.vertigo-input.field:focus /template/ Border#PART_BorderElement">
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorFocus}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource BorderStrong}"/>
+    </Style>
+    <Style Selector="TextBox.vertigo-input.field.invalid /template/ Border#PART_BorderElement">
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorError}"/>
+    </Style>
+    <Style Selector="TextBox.vertigo-input.field.invalid:focus /template/ Border#PART_BorderElement">
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorFocus}"/>
+    </Style>
 </Styles>

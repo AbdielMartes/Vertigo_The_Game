@@ -1,6 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
-using System.Linq;
+using System.ServiceModel;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -8,12 +8,13 @@ using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
+using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
-using Vertigo.Client.UI.Utilities.Validation;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
 using Vertigo.Client.UI.ViewModels.Utilities;
+using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels;
@@ -289,10 +290,16 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
                 ExistingLobbyCode = current?.LobbyCode ?? string.Empty;
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // A failed optional lookup must not prevent a normal join or creation.
-            // The server remains authoritative for the one-lobby rule.
+            if (IsCurrent(session, generation))
+            {
+                ExistingLobbyCode = string.Empty;
+                if (IsUnexpectedMembershipFailure(ex))
+                {
+                    ErrorMessage = _errors.FromException(ex, "Error.Unknown");
+                }
+            }
         }
         finally
         {
@@ -301,6 +308,21 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
                 _isCheckingMembership = false;
             }
         }
+    }
+
+    private static bool IsUnexpectedMembershipFailure(Exception exception)
+    {
+        bool unexpected;
+        if (exception is FaultException<ServiceFault> fault)
+        {
+            unexpected = fault.Detail?.ErrorCode == ServiceErrorCodes.Unexpected;
+        }
+        else
+        {
+            unexpected = CommunicationFailureClassifier.Classify(exception) == FailureKind.Unexpected;
+        }
+
+        return unexpected;
     }
 
     private async Task ResumeLobbyAsync()

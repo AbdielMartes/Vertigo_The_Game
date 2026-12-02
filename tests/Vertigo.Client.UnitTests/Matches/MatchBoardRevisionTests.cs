@@ -1,5 +1,4 @@
 using Vertigo.Client.UI.ViewModels.Lifecycle;
-using Xunit;
 
 namespace Vertigo.Client.UnitTests.Matches;
 

@@ -29,9 +29,9 @@ static int Run(string[] arguments)
         ClientResult<UserSession>? login = SignIn(authentication, mode);
         result = RunSession(services, login, authentication);
     }
-    catch (Exception exception)
+    catch (Exception ex)
     {
-        Console.Error.WriteLine(SmokeDiagnostic.Describe("Networking setup or authentication", exception));
+        Console.Error.WriteLine(SmokeDiagnostic.Describe("Networking setup or authentication", ex));
         result = 1;
     }
 
@@ -86,9 +86,9 @@ static int RunSession(ServiceProvider services, ClientResult<UserSession>? login
         {
             result = ExerciseLobby(services, session.GetToken(generation));
         }
-        catch (Exception exception)
+        catch (Exception ex)
         {
-            Console.Error.WriteLine(SmokeDiagnostic.Describe("Networking lobby and chat", exception));
+            Console.Error.WriteLine(SmokeDiagnostic.Describe("Networking lobby and chat", ex));
         }
         finally
         {

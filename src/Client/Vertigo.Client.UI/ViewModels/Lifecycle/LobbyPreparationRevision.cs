@@ -3,7 +3,6 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels.Lifecycle;
 
-/// <summary>Keeps the latest accepted preparation revision for the active lobby.</summary>
 public sealed class LobbyPreparationRevision
 {
     private long _revision = -1;

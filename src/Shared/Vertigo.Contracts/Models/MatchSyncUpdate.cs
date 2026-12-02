@@ -24,6 +24,12 @@ public sealed class MatchSyncUpdate
     public List<MatchBoardPile>? Piles { get; set; }
 
     [DataMember(EmitDefaultValue = false)]
+    public int? RemainingDeckModules { get; set; }
+
+    [DataMember(EmitDefaultValue = false)]
+    public int? PileLimit { get; set; }
+
+    [DataMember(EmitDefaultValue = false)]
     public List<MatchBoardPlayer>? Players { get; set; }
 
     [DataMember(EmitDefaultValue = false)]

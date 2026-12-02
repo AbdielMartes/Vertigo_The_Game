@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Tracing;
-using System.ServiceModel;
 using System.ServiceModel.Channels;
 using Vertigo.Client.Networking.Transport;
 

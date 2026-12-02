@@ -82,6 +82,8 @@ public sealed class LobbyCallbackHandler(long? sessionGeneration = null) : ILobb
             && change.MatchId != Guid.Empty
             && change.Revision > 0
             && change.PlayerUsername is not null
-            && Enum.IsDefined(change.ActionKind);
+            && Enum.IsDefined(change.ActionKind)
+            && (change.ActionKind != MatchBoardActionKind.Recycled
+                || (change.CardNumber == 0 && change.PilePosition == 0));
     }
 }

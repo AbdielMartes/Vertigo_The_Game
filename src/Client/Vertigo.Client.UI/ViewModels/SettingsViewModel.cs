@@ -1,11 +1,9 @@
-using System;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Settings.Interfaces;
-using Vertigo.Client.UI.Utilities.Settings.Models;
 using Vertigo.Client.UI.Utilities.Settings.Services;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
 

@@ -1,0 +1,296 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.Input;
+using Vertigo.Client.UI.Utilities.Validation;
+using Vertigo.Client.UI.ViewModels.Presentation;
+using Vertigo.Contracts.Models;
+
+namespace Vertigo.Client.UI.ViewModels;
+
+public sealed partial class MatchViewModel
+{
+    private const int VisibleMoveLimit = 4;
+
+    private enum SpecialAction
+    {
+        None,
+        Recycle,
+        Inversion
+    }
+
+    private SpecialAction _specialAction;
+    private long _specialActionRevision;
+
+    public IRelayCommand SelectRecycleCommand { get; }
+    public IRelayCommand SelectInversionCommand { get; }
+    public IRelayCommand CancelMatchInteractionCommand { get; }
+    public IRelayCommand ClearModuleSelectionCommand { get; }
+    public IAsyncRelayCommand ConfirmSpecialActionCommand { get; }
+
+    public bool IsRecycling => _specialAction == SpecialAction.Recycle;
+    public bool IsInverting => _specialAction == SpecialAction.Inversion;
+    public bool IsSpecialActionSelected => _specialAction != SpecialAction.None;
+    public bool ShowSpecialResources => RecyclesRemaining.HasValue;
+    public string RecycleText => _text.Get("Match.Action.Recycle");
+    public string InversionText => _text.Get("Match.Action.Inversion");
+    public string ClearSelectionText => _text.Get("Match.Action.Clear");
+    public string ConfirmSpecialActionText
+    {
+        get
+        {
+            string key = IsInverting ? "Match.Action.ConfirmInversion" : "Match.Action.ConfirmRecycle";
+            return _text.Get(key);
+        }
+    }
+    public string RecycleResourceText => string.Format(_text.Get("Match.Recycle.Remaining"), RecyclesRemaining ?? 0);
+    public string InversionResourceText
+    {
+        get
+        {
+            string key = "Match.Action.InversionNotEarned";
+            if (InversionAvailable)
+            {
+                key = "Match.Action.InversionReady";
+            }
+            else if (Results.LocalInversionAwarded)
+            {
+                key = "Match.Action.InversionSpent";
+            }
+
+            return _text.Get(key);
+        }
+    }
+    public string DeckResourceText => _remainingDeckModules switch
+    {
+        0 => _text.Get("Match.DeckEmpty"),
+        int count => string.Format(_text.Get("Match.Action.DeckCount"), count),
+        _ => string.Empty
+    };
+    public bool ShowDeckResource => _remainingDeckModules.HasValue;
+    public string ActionStatusText => ReadActionStatusKey() is { Length: > 0 } key ? _text.Get(key) : string.Empty;
+
+    private bool CanInspectRecycle()
+    {
+        return CanInspectSpecialAction() && !IsRecycling;
+    }
+
+    private bool CanInspectInversion()
+    {
+        return CanInspectSpecialAction() && InversionAvailable && !IsInverting;
+    }
+
+    private bool CanInspectSpecialAction()
+    {
+        return ShowSpecialResources && CanSubmitTurn() && !HasMasterPlanDraft
+            && SelectedCard is { CardNumber: not null } card && Hand.Contains(card);
+    }
+
+    private void SelectSpecialAction(SpecialAction action)
+    {
+        if (action == SpecialAction.Inversion ? CanInspectInversion() : CanInspectRecycle())
+        {
+            _specialAction = action;
+            _specialActionRevision = _currentBoardRevision;
+            SelectedPile = null;
+            RefreshTurnCommands();
+        }
+    }
+
+    private bool CanConfirmSpecialAction()
+    {
+        return _specialActionRevision == _currentBoardRevision && (_specialAction switch
+        {
+            SpecialAction.Recycle => CanRecycleSelectedModule(),
+            SpecialAction.Inversion => CanInvertSelectedTower(),
+            _ => false
+        });
+    }
+
+    private async Task ConfirmSpecialActionAsync()
+    {
+        if (CanConfirmSpecialAction())
+        {
+            Task submission = IsRecycling ? RecycleModuleAsync() : UseInversionAsync();
+            ResetSpecialSelection();
+            RefreshTurnCommands();
+            await submission;
+        }
+    }
+
+    private bool CanClearModuleSelection()
+    {
+        return !_isSubmittingTurn && !IsExitConfirmationOpen
+            && (SelectedCard is not null || IsSpecialActionSelected);
+    }
+
+    private void CancelMatchInteraction()
+    {
+        if (IsExitConfirmationOpen)
+        {
+            if (CancelExitCommand.CanExecute(null))
+            {
+                CancelExitCommand.Execute(null);
+            }
+        }
+        else
+        {
+            ClearModuleSelection();
+        }
+    }
+
+    private void ClearModuleSelection()
+    {
+        if (CanClearModuleSelection())
+        {
+            ResetSpecialSelection();
+            SelectedCard = null;
+            SelectedPile = null;
+            RefreshTurnCommands();
+        }
+    }
+
+    private void ResetSpecialSelection()
+    {
+        _specialAction = SpecialAction.None;
+        _specialActionRevision = 0;
+    }
+
+    private void RefreshSpecialActionPresentation()
+    {
+        OnPropertyChanged(nameof(IsRecycling));
+        OnPropertyChanged(nameof(IsInverting));
+        OnPropertyChanged(nameof(IsSpecialActionSelected));
+        OnPropertyChanged(nameof(ConfirmSpecialActionText));
+        OnPropertyChanged(nameof(ShowSpecialResources));
+        OnPropertyChanged(nameof(RecycleResourceText));
+        OnPropertyChanged(nameof(InversionResourceText));
+        OnPropertyChanged(nameof(DeckResourceText));
+        OnPropertyChanged(nameof(ShowDeckResource));
+        OnPropertyChanged(nameof(BoardHintText));
+        OnPropertyChanged(nameof(ActionStatusText));
+        RefreshPileCompatibility();
+        SelectRecycleCommand.NotifyCanExecuteChanged();
+        SelectInversionCommand.NotifyCanExecuteChanged();
+        ClearModuleSelectionCommand.NotifyCanExecuteChanged();
+        ConfirmSpecialActionCommand.NotifyCanExecuteChanged();
+    }
+
+    private void RefreshPileCompatibility()
+    {
+        bool assess = CanAssessPileCompatibility();
+        foreach (MatchPileRow pile in Piles)
+        {
+            bool compatible = assess && IsSelectedModuleCompatible(pile);
+            pile.IsCompatible = compatible;
+            string compatibility = compatible ? "Match.Action.Compatible" : "Match.Action.Incompatible";
+            pile.CompatibilityText = assess ? _text.Get(compatibility) : string.Empty;
+        }
+    }
+
+    private bool CanAssessPileCompatibility()
+    {
+        return !NeedsReconnect && !_infrastructureSuspended && !MatchUnavailable && _isMyTurn
+            && !IsRecycling && !HasMasterPlanDraft && SelectedCard?.CardNumber is not null;
+    }
+
+    private bool IsSelectedModuleCompatible(MatchPileRow pile)
+    {
+        return IsInverting && SelectedCard?.CardNumber is int module
+            ? MatchModuleRules.IsValidInversion(pile.TopCardNumber, module)
+            : MatchTurnRules.CanPlace(pile.TopCardNumber, SelectedCard?.CardNumber);
+    }
+
+    private string ReadActionStatusKey()
+    {
+        string key = string.Empty;
+        if (!NeedsReconnect && !_infrastructureSuspended && !MatchUnavailable && !Results.HasFinalResult)
+        {
+            if (WasLastLocalMoveBlocked())
+            {
+                key = "Match.Action.Skipped";
+            }
+            else if (_isMyTurn && _hasCurrentHand)
+            {
+                key = ReadLocalTurnStatusKey();
+            }
+        }
+
+        return key;
+    }
+
+    private bool WasLastLocalMoveBlocked()
+    {
+        return _session?.PlayerId is { } player && !_isMyTurn
+            && _recentMoves.LastOrDefault(move =>
+                move.PlayerId == player)?.ActionKind == MatchBoardActionKind.TurnSkippedNoMoves;
+    }
+
+    private string ReadLocalTurnStatusKey()
+    {
+        string key = string.Empty;
+        if (IsRecycling)
+        {
+            key = ReadRecycleStatusKey();
+        }
+        else if (IsInverting)
+        {
+            bool hasTarget = Piles.Any(IsSelectedModuleCompatible);
+            key = hasTarget ? "Match.Action.InversionHint" : "Match.Action.InversionNoTower";
+        }
+        else if (AvailableActions == MatchAvailableActions.None)
+        {
+            key = "Match.Action.NoMoves";
+        }
+        else if (ShowModulePlacementHint)
+        {
+            key = ReadBlockedModuleHint();
+        }
+        else if (IsCentralDeckEmpty)
+        {
+            key = "Match.Action.EmptyDeckNoRecycle";
+        }
+
+        return key;
+    }
+
+    private string ReadBlockedModuleHint()
+    {
+        return AvailableActions?.HasFlag(MatchAvailableActions.Recycle) == true
+            || AvailableActions?.HasFlag(MatchAvailableActions.Inversion) == true
+            || AvailableActions?.HasFlag(MatchAvailableActions.Dismantle) == true
+            ? "Match.Action.BlockedOptions" : "Match.Action.BlockedModule";
+    }
+
+    private string ReadRecycleStatusKey()
+    {
+        string key = "Match.Action.RecycleHint";
+        if (IsCentralDeckEmpty)
+        {
+            key = "Match.Error.RecycleDeckEmpty";
+        }
+        else if (RecyclesRemaining == 0)
+        {
+            key = "Match.Error.RecycleLimitReached";
+        }
+        else if (!ShowModulePlacementHint)
+        {
+            key = "Match.Error.RecycleModuleNotBlocked";
+        }
+
+        return key;
+    }
+
+    private void AddGlobalClosures(List<MatchMoveRow> rows)
+    {
+        long oldest = rows.Count == 0 ? 1 : rows.Min(move => move.Revision);
+        foreach (MatchRoundSummary round in RoundSummaries)
+        {
+            if (round.ClosedWithoutMoves && round.GlobalClosureRevision is long revision && revision >= oldest)
+            {
+                rows.Add(new MatchMoveRow(string.Format(_text.Get("Match.Move.GlobalClosure"), round.RoundNumber),
+                    revision));
+            }
+        }
+    }
+}

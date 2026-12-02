@@ -1,9 +1,9 @@
 using System.ServiceModel;
 using Microsoft.Extensions.DependencyInjection;
+using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
-using Vertigo.Client.Networking;
 using Vertigo.Client.PrivateInvitations.Smoke;
 using Vertigo.Client.UI.Utilities.Localization.Services;
 using Vertigo.Contracts.Faults;
@@ -25,7 +25,8 @@ int exitCode = 2;
 if (string.IsNullOrWhiteSpace(hostUsername) || string.IsNullOrWhiteSpace(hostPassword)
     || string.IsNullOrWhiteSpace(inviteeUsername) || string.IsNullOrWhiteSpace(inviteePassword))
 {
-    Console.Error.WriteLine("CONFIGURATION REQUIRED: set the four VERTIGO_TEST_* environment variables in Rider or your shell.");
+    await Console.Error.WriteLineAsync(
+        "CONFIGURATION REQUIRED: set the four VERTIGO_TEST_* environment variables in Rider or your shell.");
 }
 else
 {
@@ -39,7 +40,8 @@ else
     string? liveLobbyCode = null;
     string? closedLobbyCode = null;
     string? disconnectedLobbyCode = null;
-    TaskCompletionSource<LobbyInvitationEntry> invitationReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    TaskCompletionSource<LobbyInvitationEntry> invitationReceived =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskCompletionSource<string> invitationWithdrawn = new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskCompletionSource<string> disconnectedWithdrawal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     inviteeNotifications.LobbyInvitationReceived += ObserveInvitation;
@@ -102,14 +104,14 @@ else
         {
             inviteeLobby.JoinLobby(closedLobbyCode, inviteeToken);
         }
-        catch (FaultException<ServiceFault> fault)
+        catch (FaultException<ServiceFault> ex)
         {
-            Require(fault.Detail.ErrorCode == ServiceErrorCodes.LobbyNotFound,
-                $"Expected LobbyNotFound; received '{SmokeDiagnostic.KnownCode(fault.Detail.ErrorCode)}'.");
+            Require(ex.Detail.ErrorCode == ServiceErrorCodes.LobbyNotFound,
+                $"Expected LobbyNotFound; received '{SmokeDiagnostic.KnownCode(ex.Detail.ErrorCode)}'.");
             string playerMessage = new ClientErrorText(new TextLocalizer())
-                .FromException(fault, "Social.InvitationUnavailable");
+                .FromException(ex, "Social.InvitationUnavailable");
             Require(!string.IsNullOrWhiteSpace(playerMessage)
-                && !string.Equals(playerMessage, fault.Detail.MessageKey, StringComparison.Ordinal),
+                && !string.Equals(playerMessage, ex.Detail.MessageKey, StringComparison.Ordinal),
                 "The server error was not converted into localized player text.");
             rejected = true;
         }
@@ -117,7 +119,9 @@ else
         Console.WriteLine("PASS: closed private room rejected admission with localized error");
         disconnectedLobbyCode = hostLobby.CreateLobby(false, 2, hostToken);
         SendInvitation(owner, disconnectedLobbyCode, inviteeSession.PlayerId);
-        Require(HasInvitation(invitee, disconnectedLobbyCode, inviteeToken), "Disconnect test invitation was not pending.");
+        Require(
+            HasInvitation(invitee, disconnectedLobbyCode, inviteeToken),
+            "Disconnect test invitation was not pending.");
         hostLobby.Disconnect();
 
         string removedLobby = await disconnectedWithdrawal.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -143,10 +147,10 @@ else
         Console.WriteLine("PASS: player search preserves relationships and blocking direction");
         Console.WriteLine("PASS: Private invitations smoke");
     }
-    catch (Exception exception)
+    catch (Exception ex)
     {
         // Never print session tokens or passwords.
-        Console.Error.WriteLine(SmokeDiagnostic.Describe("Private invitation and friendship", exception));
+        await Console.Error.WriteLineAsync(SmokeDiagnostic.Describe("Private invitation and friendship", ex));
         exitCode = 1;
     }
     finally
@@ -205,7 +209,9 @@ static void EnsureFriendship(RegisteredClient owner, RegisteredClient other)
     bool areFriends = friends.Value!.Any(friend => friend.PlayerId == other.Session.PlayerId);
     if (!areFriends)
     {
-        ClientResult<PlayerRelation> request = ownerFriends.SendFriendRequest(other.Session.PlayerId, owner.Session.Token);
+        ClientResult<PlayerRelation> request = ownerFriends.SendFriendRequest(
+            other.Session.PlayerId,
+            owner.Session.Token);
         Require(request.IsSuccess,
             $"Could not send test friend request ({SmokeDiagnostic.KnownCode(request.ErrorCode)}).");
         if (request.Value != PlayerRelation.Friends)
@@ -213,12 +219,17 @@ static void EnsureFriendship(RegisteredClient owner, RegisteredClient other)
             Require(FindRelation(ownerFriends, owner.Session, other.Session) == PlayerRelation.RequestSent,
                 "Player search did not show the outgoing pending friendship request.");
             IFriendshipClient inviteeFriends = other.Provider.GetRequiredService<IFriendshipClient>();
-            ClientResult<PlayerRelation> duplicate = ownerFriends.SendFriendRequest(other.Session.PlayerId, owner.Session.Token);
+            ClientResult<PlayerRelation> duplicate = ownerFriends.SendFriendRequest(
+                other.Session.PlayerId,
+                owner.Session.Token);
             Require(duplicate.ErrorCode == ServiceErrorCodes.FriendRequestAlreadySent,
                 "A duplicate friendship request did not return the expected fault.");
             Require(CountPendingRequestsFrom(inviteeFriends, other.Session, owner.Session) == 1,
                 "The recipient did not see exactly one pending request.");
-            ClientResult<bool> response = inviteeFriends.RespondToFriendship(owner.Session.PlayerId, true, other.Session.Token);
+            ClientResult<bool> response = inviteeFriends.RespondToFriendship(
+                owner.Session.PlayerId,
+                true,
+                other.Session.Token);
             Require(response.IsSuccess && response.Value,
                 $"Could not accept test friend request ({SmokeDiagnostic.KnownCode(response.ErrorCode)}).");
             Require(CountPendingRequestsFrom(inviteeFriends, other.Session, owner.Session) == 0,
@@ -252,7 +263,10 @@ static PlayerRelation? FindRelation(IFriendshipClient client, UserSession viewer
 static void SendInvitation(RegisteredClient owner, string code, Guid inviteeId)
 {
     ILobbyInvitationClient invitations = owner.Provider.GetRequiredService<ILobbyInvitationClient>();
-    ClientResult<List<Guid>> result = invitations.SendLobbyInvitations(code, new List<Guid> { inviteeId }, owner.Session.Token);
+    ClientResult<List<Guid>> result = invitations.SendLobbyInvitations(
+        code,
+        new List<Guid> { inviteeId },
+        owner.Session.Token);
     Require(result.IsSuccess && result.Value?.Contains(inviteeId) == true,
         $"Invitation was not sent. Failure={result.Failure}; ErrorCode={SmokeDiagnostic.KnownCode(result.ErrorCode)}."
         + " Check invitee subscription.");

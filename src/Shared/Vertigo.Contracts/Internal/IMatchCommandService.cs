@@ -8,4 +8,6 @@ public interface IMatchCommandService :
     IMatchDepartureService,
     IMatchPresenceCommands
 {
+    MatchPlacementResult TryRecycle(Guid matchId, Guid playerId, MatchRecycle move);
+    MatchPlacementResult TryInvert(Guid matchId, Guid playerId, MatchInversion move);
 }

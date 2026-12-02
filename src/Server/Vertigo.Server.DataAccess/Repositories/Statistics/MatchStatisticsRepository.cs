@@ -9,7 +9,10 @@ namespace Vertigo.Server.DataAccess.Repositories.Statistics;
 
 public sealed class MatchStatisticsRepository(VertigoDatabaseContext database)
 {
-    public async Task RecordAsync(MatchHistory match, IReadOnlyList<PlayerStats> contributions, CancellationToken cancellationToken)
+    public async Task RecordAsync(
+        MatchHistory match,
+        IReadOnlyList<PlayerStats> contributions,
+        CancellationToken cancellationToken)
     {
         await using var transaction = await database.Database.BeginTransactionAsync(
             IsolationLevel.Serializable, cancellationToken);

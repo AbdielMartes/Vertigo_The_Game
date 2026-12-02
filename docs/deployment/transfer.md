@@ -24,12 +24,9 @@
 ## Restauración y verificación
 
 1. Restaura en el motor del equipo de destino mediante SSMS, usando el dispositivo de respaldo y las rutas de
-   datos de destino. Comprueba `DBCC CHECKDB` antes del servicio. Si procede actualizar el esquema, ejecuta el
-   modo `DatabaseSchema__UpgradeOnly=true` con una cuenta de mantenimiento y retírala al finalizar.
-2. Crea o vincula el login al usuario restaurado con SSMS. Da a la cuenta de la aplicación solo acceso a esa BD y
-   las operaciones de datos requeridas sobre `Players`, `PlayerStats`, `SessionTokens`, `Friendships`,
-   `BlockedPlayers` y `MatchHistory`. Verifica que no tenga permisos de administración ni de DDL. Si utilizas
-   autenticación integrada, concede permisos a la identidad efectiva del servicio.
+   datos de destino. Comprueba `DBCC CHECKDB` antes del servicio.
+2. Ejecuta el comando de la [guía de SQL Server](../../src/Server/Vertigo.Server.DataAccess/Sql/README.md) con la identidad de mantenimiento.
+   Valida el mapeo del login restringido en la base restaurada.
 3. Restaura el diario de recuperación y configura las rutas escribibles de recuperación y logs. Da a la cuenta del
    host solo lectura del PFX en su ubicación privada. Configura la conexión SQL local, la contraseña del PFX y
    SMTP con los secretos inyectados en el proceso. Comprueba el envío SMTP si el despliegue lo utiliza.

@@ -2,16 +2,14 @@ using System.ServiceModel;
 
 namespace Vertigo.Client.Networking.Transport;
 
-internal sealed class AvailabilityTransport(IClientNetTcpTransport candidate) : IClientNetTcpTransport
+internal sealed class AvailabilityTransport(IClientNetTcpTransport candidate, TimeSpan timeout) : IClientNetTcpTransport
 {
-    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(4);
-
     public NetTcpBinding CreateBinding()
     {
         NetTcpBinding binding = candidate.CreateBinding();
-        binding.OpenTimeout = ProbeTimeout;
-        binding.SendTimeout = ProbeTimeout;
-        binding.CloseTimeout = ProbeTimeout;
+        binding.OpenTimeout = timeout;
+        binding.SendTimeout = timeout;
+        binding.CloseTimeout = timeout;
         return binding;
     }
 

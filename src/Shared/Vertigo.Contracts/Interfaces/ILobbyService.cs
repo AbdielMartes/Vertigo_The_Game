@@ -61,6 +61,14 @@ public interface ILobbyService
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
+    MatchActionReceipt UseMatchInversion(MatchInversionRequest request);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
+    MatchActionReceipt RecycleMatchModule(MatchRecycleRequest request);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
     MatchActionReceipt VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request);
 
     [OperationContract]

@@ -1,4 +1,3 @@
-using Vertigo.Testing;
 using System.ServiceModel;
 using System.ServiceModel.Channels;
 using Microsoft.Data.Sqlite;
@@ -11,6 +10,7 @@ using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Security.Implementations;
 using Vertigo.Server.DataAccess.Contexts;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 
@@ -87,7 +87,8 @@ public sealed class LobbyNetTcpTests
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         string token = server.Guests.Create().Token;
-        using DuplexChannelFactory<IInvalidCapacityLobby> factory = server.CreateDuplexFactory<IInvalidCapacityLobby>(new LobbyCallbacks());
+        using DuplexChannelFactory<IInvalidCapacityLobby> factory =
+            server.CreateDuplexFactory<IInvalidCapacityLobby>(new LobbyCallbacks());
         IInvalidCapacityLobby channel = factory.CreateChannel();
 
         FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
@@ -153,7 +154,8 @@ public sealed class LobbyNetTcpTests
         database.Database.ExecuteSqlRaw("ALTER TABLE SessionTokens RENAME TO UnavailableSessions");
 
         MatchObservation played = PlayTurn(lobby, (code, guest), before);
-        FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(() => lobby.GetMatchUpdate(read));
+        FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(() =>
+            lobby.GetMatchUpdate(read));
 
         Assert.True(played.Revision > before.Revision);
         Assert.Equal(ServiceErrorCodes.Unexpected, fault.Detail.ErrorCode);

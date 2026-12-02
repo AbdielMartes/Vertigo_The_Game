@@ -4,7 +4,6 @@ using System.ServiceModel.Channels;
 using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Interfaces;
-using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Endpoints;
 using Vertigo.Contracts.Interfaces;
@@ -17,9 +16,7 @@ public sealed class LobbyClient : ILobbyClient
 {
     private readonly IClientTransportSource _transport;
 
-    private LobbyCallbackHandler? _callbackHandler;
-    private DuplexChannelFactory<ILobbyService>? _channelFactory;
-    private readonly object _syncRoot = new();
+    private readonly PersistentDuplexChannel<ILobbyService, LobbyCallbackHandler> _channels;
     private readonly object _eventLock = new();
     private readonly Queue<PendingLobbyEvent> _pendingEvents = new();
     private readonly Queue<PendingLobbyEvent> _readyEvents = new();
@@ -29,8 +26,6 @@ public sealed class LobbyClient : ILobbyClient
     private EventHandler<LobbyChatMessage>? _messageReceived;
     private EventHandler<LobbyPreparation>? _preparationChanged;
     private EventHandler<MatchBoardChanged>? _matchBoardUpdated;
-    private ILobbyService? _channel;
-    private bool _isDisposed;
 
     public DirectoryPage<LobbySummary, PublicLobbiesCursor> GetPublicLobbiesPage(
         DirectoryPageRequest<PublicLobbiesCursor> request, string sessionToken)
@@ -42,6 +37,7 @@ public sealed class LobbyClient : ILobbyClient
     public LobbyClient(IClientTransportSource transport)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
+        _channels = new(_transport, (ServiceEndpoints.LobbyServicePath, CreateCallback, OnConnectionLost));
     }
 
     public event EventHandler<LobbyMember>? PlayerJoined
@@ -79,7 +75,7 @@ public sealed class LobbyClient : ILobbyClient
             }
         }
     }
-    
+
     public event EventHandler<LobbyChatMessage>? MessageReceived
     {
         add
@@ -236,6 +232,20 @@ public sealed class LobbyClient : ILobbyClient
     {
         ArgumentNullException.ThrowIfNull(request);
         return ValidateReceipt(CallOnIndependentChannel(channel => channel.DismantleMatchTower(request),
+            request.SessionToken ?? string.Empty));
+    }
+
+    public MatchActionReceipt RecycleMatchModule(MatchRecycleRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ValidateReceipt(CallOnIndependentChannel(channel => channel.RecycleMatchModule(request),
+            request.SessionToken ?? string.Empty));
+    }
+
+    public MatchActionReceipt UseMatchInversion(MatchInversionRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ValidateReceipt(CallOnIndependentChannel(channel => channel.UseMatchInversion(request),
             request.SessionToken ?? string.Empty));
     }
 
@@ -434,156 +444,31 @@ public sealed class LobbyClient : ILobbyClient
 
     private void DisconnectGeneration(long? generation)
     {
-        ILobbyService? oldChannel;
-        DuplexChannelFactory<ILobbyService>? oldFactory;
-        lock (_syncRoot)
-        {
-            // A reconnect from an older session cannot detach a newer channel.
-            if (generation.HasValue && _callbackHandler?.SessionGeneration != generation)
-            {
-                return;
-            }
-
-            oldChannel = _channel;
-            oldFactory = _channelFactory;
-            _channel = null;
-            _channelFactory = null;
-            _callbackHandler = null;
-        }
-        ClearPendingEvents(generation);
-        CommunicationCleanup.CloseChannelAndFactory(oldChannel as ICommunicationObject, oldFactory);
+        _channels.Disconnect(generation, () => ClearPendingEvents(generation));
     }
 
     public void Dispose()
     {
-        bool shouldDisconnect;
-        lock (_syncRoot)
-        {
-            shouldDisconnect = !_isDisposed;
-            _isDisposed = true;
-        }
-
-        if (shouldDisconnect)
-        {
-            Disconnect();
-        }
+        _channels.Shutdown(() => ClearPendingEvents());
     }
 
     private TResult CallOnPersistentChannel<TResult>(Func<ILobbyService, TResult> call, string? sessionToken,
         [CallerMemberName] string operation = "")
     {
         using TransportOperation lease = _transport.Acquire(sessionToken);
-        ILobbyService? channel = null;
-        TResult result;
-        try
-        {
-            channel = GetOrCreateChannel(lease);
-            result = call(channel);
-        }
-        catch (Exception ex) when (ex is not FaultException)
-        {
-            FailureKind failure = ClientDiagnostics.Log.RecordFailure(operation, ex);
-            if (channel is not null && failure != FailureKind.Unexpected)
-            {
-                AbortChannel(channel);
-            }
-
-            throw;
-        }
-
-        return result;
+        return _channels.Invoke(lease, call, operation);
     }
 
-    private ILobbyService GetOrCreateChannel(TransportOperation lease)
+    private LobbyCallbackHandler CreateCallback(long? generation)
     {
-        ICommunicationObject? previousChannel = null;
-        DuplexChannelFactory<ILobbyService>? previousFactory = null;
-        ILobbyService channel;
-        try
-        {
-            lock (_syncRoot)
-            {
-                ObjectDisposedException.ThrowIf(_isDisposed, this);
-                EnsureCurrentSession(lease);
-                if (_channel is { } current && !IsUnusable((ICommunicationObject)current)
-                    && _callbackHandler?.SessionGeneration == lease.SessionGeneration)
-                {
-                    channel = current;
-                }
-                else
-                {
-                    previousChannel = _channel as ICommunicationObject;
-                    previousFactory = _channelFactory;
-                    _channel = null;
-                    _channelFactory = null;
-                    _callbackHandler = null;
-                    channel = _channel = OpenChannel(lease);
-                }
-            }
-        }
-        finally
-        {
-            CommunicationCleanup.Abort(previousChannel);
-            CommunicationCleanup.Abort(previousFactory);
-        }
-
-        return channel;
-    }
-
-    private void EnsureCurrentSession(TransportOperation lease)
-    {
-        if (lease.SessionGeneration is long generation && _transport is ActiveServerConnection active
-            && !active.IsCurrent(generation))
-        {
-            throw new ClientTransportConfigurationException("The session changed before opening the channel.");
-        }
-    }
-
-    private ILobbyService OpenChannel(TransportOperation lease)
-    {
-        IClientNetTcpTransport transport = lease.Transport;
-        LobbyCallbackHandler handler = new(lease.SessionGeneration);
+        LobbyCallbackHandler handler = new(generation);
         handler.PlayerJoined += OnPlayerJoined;
         handler.PlayerLeft += OnPlayerLeft;
         handler.PreparationChanged += OnPreparationChanged;
         handler.MessageReceived += OnChatReceived;
         handler.MatchBoardUpdated += OnMatchBoardUpdated;
         handler.StateInvalidated += HandleCallbackStateInvalidated;
-        NetTcpBinding binding = transport.CreateBinding();
-        EndpointAddress endpoint = transport.CreateEndpoint(ServiceEndpoints.LobbyServicePath);
-        InstanceContext context = new(handler);
-        DuplexChannelFactory<ILobbyService> factory = new(context, binding, endpoint);
-        ILobbyService? channel = null;
-        try
-        {
-            transport.ConfigureFactory(factory);
-            channel = factory.CreateChannel();
-        }
-        finally
-        {
-            if (channel is null)
-            {
-                CommunicationCleanup.Abort(factory);
-            }
-        }
-
-        _callbackHandler = handler;
-        _channelFactory = factory;
-        ICommunicationObject communication = (ICommunicationObject)channel;
-        _channel = channel;
-        int ended = 0;
-        communication.Faulted += HandleChannelEnded;
-        communication.Closed += HandleChannelEnded;
-
-        void HandleChannelEnded(object? sender, EventArgs eventArgs)
-        {
-            if (Interlocked.Exchange(ref ended, 1) == 0)
-            {
-                OnConnectionLost(channel, handler);
-            }
-        }
-
-        return channel;
+        return handler;
     }
 
     private void HandleCallbackStateInvalidated(object? sender, EventArgs eventArgs)
@@ -594,53 +479,14 @@ public sealed class LobbyClient : ILobbyClient
         }
     }
 
-    private void OnConnectionLost(ILobbyService channel, LobbyCallbackHandler origin)
+    private void OnConnectionLost(LobbyCallbackHandler origin)
     {
-        if (ReferenceEquals(Volatile.Read(ref _channel), channel) && IsCurrentOrigin(origin))
-        {
-            ClientDiagnostics.Log.ChannelChanged(nameof(ILobbyService), "ConnectionLost");
-            ConnectionLost?.Invoke(origin, EventArgs.Empty);
-        }
+        ConnectionLost?.Invoke(origin, EventArgs.Empty);
     }
 
     private bool IsCurrentOrigin(LobbyCallbackHandler origin)
     {
-        return ReferenceEquals(Volatile.Read(ref _callbackHandler), origin)
-            && (origin.SessionGeneration is null || _transport is ActiveServerConnection active
-                && active.IsCurrent(origin.SessionGeneration));
-    }
-
-    private void AbortChannel(ILobbyService channel)
-    {
-        DuplexChannelFactory<ILobbyService>? oldFactory = null;
-        try
-        {
-            CommunicationCleanup.Abort((ICommunicationObject)channel);
-        }
-        finally
-        {
-            lock (_syncRoot)
-            {
-                if (ReferenceEquals(_channel, channel))
-                {
-                    oldFactory = _channelFactory;
-                    _channel = null;
-                    _channelFactory = null;
-                    _callbackHandler = null;
-                }
-            }
-
-            CommunicationCleanup.Abort(oldFactory);
-        }
-    }
-
-    private static bool IsUnusable(ICommunicationObject communicationObject)
-    {
-        bool isUnusable = communicationObject.State is CommunicationState.Faulted
-            or CommunicationState.Closing
-            or CommunicationState.Closed;
-
-        return isUnusable;
+        return _channels.IsCurrentOrigin(origin);
     }
 
     private void ClearPendingEventsForToken(string? token)

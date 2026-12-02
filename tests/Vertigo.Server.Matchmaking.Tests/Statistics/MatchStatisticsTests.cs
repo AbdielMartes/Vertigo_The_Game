@@ -17,7 +17,7 @@ namespace Vertigo.Server.Matchmaking.Tests.Statistics;
 public sealed class MatchStatisticsTests
 {
     [Fact]
-    public async Task GetMyRecord_ReturnsProfileWithOrWithoutStatisticsAndRejectsGuest()
+    public async Task GetMyRecord_RegisteredOrGuest_ReturnsRegisteredProfileOnly()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         DateTime expiration = DateTime.UtcNow.AddMinutes(5);
@@ -25,7 +25,8 @@ public sealed class MatchStatisticsTests
         string withoutStatistics = server.SeedRegisteredSession(expiration, false);
         string guest = server.Guests.Create().Token;
         await SetProfileDataAsync(server, withStatistics, withoutStatistics);
-        using ChannelFactory<IStatisticsService> factory = server.CreateFactory<IStatisticsService>("/StatisticsService");
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService channel = factory.CreateChannel();
 
         try
@@ -51,7 +52,7 @@ public sealed class MatchStatisticsTests
     }
 
     [Fact]
-    public async Task Record_SharedVictoryCountsForBothAndRankingBreaksTiesByUsername()
+    public async Task Record_SharedVictory_CreditsBothAndBreaksRankingTieByUsername()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using IServiceScope scope = server.Services.CreateScope();

@@ -42,6 +42,10 @@ public interface ILobbyClient : IDisposable
 
     MatchActionReceipt DismantleMatchTower(MatchDismantleRequest request);
 
+    MatchActionReceipt RecycleMatchModule(MatchRecycleRequest request);
+
+    MatchActionReceipt UseMatchInversion(MatchInversionRequest request);
+
     MatchActionReceipt UseMatchMasterPlan(MatchMasterPlanRequest request);
 
     MatchActionReceipt VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request);

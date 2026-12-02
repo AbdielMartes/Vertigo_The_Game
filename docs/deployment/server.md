@@ -1,6 +1,6 @@
 # Ejecutar el host de Vértigo
 
-Instala el motor SQL Server en el mismo equipo. Provisiona la base y la cuenta de aplicación restringida.
+Instala el motor SQL Server en el mismo equipo. Sigue la [guía de SQL Server](../../src/Server/Vertigo.Server.DataAccess/Sql/README.md) para preparar la base y el login restringido.
 Custodia el PFX fuera de la instalación y consulta `CERTIFICATES.md` para verificar su identidad.
 La plantilla `appsettings.example.json` documenta opciones sin secretos. Copia las opciones no sensibles
 que necesites a `appsettings.json` junto al ejecutable. Inyecta en el proceso las variables
@@ -16,6 +16,5 @@ autorizados. Mantén SQL Server accesible solo localmente.
 Las rutas relativas se resuelven en sus datos locales en `Vertigo/Server`. Las rutas relativas del
 PFX se resuelven junto al ejecutable. Usa rutas absolutas en despliegues administrados.
 
-Para actualizar un esquema existente, usa la cuenta administrativa exclusivamente para una ejecución
-con `DatabaseSchema__UpgradeOnly=true`. Después retira esa variable y restaura la cuenta restringida.
-Consulta `TRANSFER.md` para respaldar, trasladar y verificar una instalación.
+Para actualizar el esquema, sigue la [guía de SQL Server](../../src/Server/Vertigo.Server.DataAccess/Sql/README.md) con una identidad de mantenimiento.
+Consulta la [guía de respaldo y traslado](transfer.md) para preservar la base y el diario.

@@ -1,9 +1,8 @@
-using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Game.Matches.Models;
-using Xunit;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -190,7 +189,7 @@ public sealed class MatchExpulsionVoteTests
     }
 
     [Fact]
-    public void TryVoteToExpel_RejectionPreventsMajorityAndOldResponseCannotVoteInNewBallot()
+    public void TryVoteToExpel_RejectedBallot_PreventsMajorityAndRejectsStaleVotes()
     {
         InMemoryMatchSessionStarter game = new(new ManualClock());
         MatchObservation board = StartMatch(game, 3);
@@ -223,7 +222,9 @@ public sealed class MatchExpulsionVoteTests
 
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(board.MatchId, voters[0], reopen));
-        Assert.Equal(MatchExpulsionVoteResult.StaleVotingRevision, game.TryVoteToExpel(board.MatchId, voters[1], reject));
+        Assert.Equal(
+            MatchExpulsionVoteResult.StaleVotingRevision,
+            game.TryVoteToExpel(board.MatchId, voters[1], reject));
         Assert.Equal(MatchExpulsionVoteResult.StaleVotingRevision,
             game.TryVoteToExpel(board.MatchId, voters[1], legacyVote));
         MatchExpulsionVoteSummary reopened = Assert.Single(game.ReadBoard(board.MatchId)!.ExpulsionVotes);
@@ -244,7 +245,10 @@ public sealed class MatchExpulsionVoteTests
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
         Assert.Equal(3, board.ExpulsionVotesRequired);
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(
-            board.MatchId, voters[0], new MatchExpulsionVote(target, board.VotingRevision, MatchExpulsionDecision.Request)));
+            board.MatchId, voters[0], new MatchExpulsionVote(
+                target,
+                board.VotingRevision,
+                MatchExpulsionDecision.Request)));
         MatchExpulsionVoteSummary open = Assert.Single(game.ReadBoard(board.MatchId)!.ExpulsionVotes);
         MatchExpulsionVote reject = new(target, board.VotingRevision, MatchExpulsionDecision.Reject, open.BallotId);
 
@@ -256,6 +260,29 @@ public sealed class MatchExpulsionVoteTests
         MatchExpulsionVote accept = reject with { Decision = MatchExpulsionDecision.Accept };
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(board.MatchId, voters[2], accept));
         Assert.Equal(MatchExpulsionVoteResult.Expelled, game.TryVoteToExpel(board.MatchId, voters[3], accept));
+    }
+
+    [Fact]
+    public void TryVoteToExpel_DuplicateThenMajority_OnlyPublishesConfirmedRevisionAndEvent()
+    {
+        InMemoryMatchSessionStarter game = new(new ManualClock());
+        MatchObservation board = StartMatch(game, 3);
+        Guid target = board.CurrentTurnPlayerId;
+        Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
+        MatchExpulsionVote request = new(target, board.VotingRevision);
+        Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(board.MatchId, voters[0], request));
+        MatchObservation recorded = Assert.IsType<MatchObservation>(game.ReadBoard(board.MatchId));
+
+        Assert.Equal(MatchExpulsionVoteResult.AlreadyVoted, game.TryVoteToExpel(board.MatchId, voters[0], request));
+        MatchObservation duplicate = Assert.IsType<MatchObservation>(game.ReadBoard(board.MatchId));
+        Assert.Equal(MatchExpulsionVoteResult.Expelled, game.TryVoteToExpel(board.MatchId, voters[1], request));
+        MatchObservation confirmed = Assert.IsType<MatchObservation>(game.ReadBoard(board.MatchId));
+
+        Assert.Equal(recorded.Revision, duplicate.Revision);
+        Assert.Equal(recorded.VotingRevision, duplicate.VotingRevision);
+        Assert.Empty(duplicate.RecentMoves);
+        Assert.Equal(recorded.Revision + 1, confirmed.Revision);
+        Assert.Equal(MatchBoardActionKind.ExpelledByVote, Assert.Single(confirmed.RecentMoves).ActionKind);
     }
 
     private static MatchObservation StartMatch(InMemoryMatchSessionStarter game, int playerCount)

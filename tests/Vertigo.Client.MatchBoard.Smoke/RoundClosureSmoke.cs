@@ -1,8 +1,8 @@
-using Vertigo.Testing;
 using System.ServiceModel;
 using System.Threading.Channels;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.MatchBoard.Smoke;
 
@@ -271,7 +271,8 @@ internal static class RoundClosureSmoke
         Check(after.EndReason == MatchEndReason.Abandonment && after.CurrentTurnPlayerId == Guid.Empty
             && after.TurnDeadlineUtc is null && after.Revision == before.Revision + 2
             && after.WinnerIds.SequenceEqual(hadCompletedRound ? new[] { remaining } : Array.Empty<Guid>())
-            && after.Players.Single(player => player.PlayerId == remaining).FinalPosition == (hadCompletedRound ? 1 : null)
+            && after.Players.Single(player =>
+                player.PlayerId == remaining).FinalPosition == (hadCompletedRound ? 1 : null)
             && after.ExpelledPlayerIds.SequenceEqual(new[] { expelled }),
             "The timed-out match did not end with the expected outcome and expelled player.");
     }

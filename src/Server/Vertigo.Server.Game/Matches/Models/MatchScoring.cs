@@ -18,10 +18,19 @@ internal sealed class MatchScoring
         return new CompletedMatchPlayer(playerId, isWinner, floors.Sum(), floors.Max());
     }
 
-    public void AddRound(IReadOnlyDictionary<Guid, int> floors, Guid? closedBy)
+    public void AddRound(IReadOnlyDictionary<Guid, int> floors, Guid? closedBy, long? globalClosureRevision = null)
     {
         int highest = floors.Values.Max();
-        _rounds.Add(new RoundScore(new Dictionary<Guid, int>(floors), closedBy, highest));
+        _rounds.Add(new RoundScore(new Dictionary<Guid, int>(floors), closedBy, highest)
+        {
+            GlobalClosureRevision = globalClosureRevision
+        });
+    }
+
+    public IEnumerable<Guid> GetLatestRoundLeaders()
+    {
+        RoundScore round = _rounds[^1];
+        return round.Floors.Where(player => player.Value == round.Highest).Select(player => player.Key);
     }
 
     public int GetGlobalFloors(Guid playerId)
@@ -39,7 +48,9 @@ internal sealed class MatchScoring
             MatchRoundSummary summary = new()
             {
                 RoundNumber = summaries.Count + 1,
-                ClosedByPlayerId = round.ClosedBy
+                ClosedByPlayerId = round.ClosedBy,
+                ClosedWithoutMoves = round.GlobalClosureRevision.HasValue,
+                GlobalClosureRevision = round.GlobalClosureRevision
             };
             foreach ((Guid playerId, int floors) in round.Floors)
             {
@@ -102,5 +113,8 @@ internal sealed class MatchScoring
         return bonus;
     }
 
-    private sealed record RoundScore(IReadOnlyDictionary<Guid, int> Floors, Guid? ClosedBy, int Highest);
+    private sealed record RoundScore(IReadOnlyDictionary<Guid, int> Floors, Guid? ClosedBy, int Highest)
+    {
+        public long? GlobalClosureRevision { get; init; }
+    }
 }

@@ -5,7 +5,7 @@ namespace Vertigo.Client.UnitTests.Matches;
 public sealed class MatchBoardRetryTests
 {
     [Fact]
-    public void Schedule_IncreasesDelayUntilLimitThenResetsAfterSuccess()
+    public void Schedule_RepeatedFailureThenSuccess_CapsAndResetsDelay()
     {
         TestClock clock = new();
         MatchBoardRetry retry = new(clock);

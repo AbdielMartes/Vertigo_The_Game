@@ -11,5 +11,11 @@ public enum MatchPlacementResult
     StaleRevision,
     MasterPlanRequired,
     InvalidMasterPlanChain,
-    TurnExpired
+    TurnExpired,
+    SpecialActionUnavailable,
+    RecycleLimitReached,
+    RecycleDeckEmpty,
+    RecycleModuleNotBlocked,
+    InversionUnavailable,
+    InvalidInversion
 }

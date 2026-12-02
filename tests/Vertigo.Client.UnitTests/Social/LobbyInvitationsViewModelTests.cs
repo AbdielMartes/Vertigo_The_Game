@@ -40,7 +40,8 @@ public sealed class LobbyInvitationsViewModelTests
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Social);
         test.LobbyClient.JoinFailure = new FaultException<ServiceFault>(
-            new ServiceFault { ErrorCode = ServiceErrorCodes.LobbyNotFound, MessageKey = ServiceMessageKeys.LobbyNotFound },
+            new ServiceFault { ErrorCode = ServiceErrorCodes.LobbyNotFound,
+                MessageKey = ServiceMessageKeys.LobbyNotFound },
             new FaultReason("Not found"));
         test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
         test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
@@ -95,6 +96,53 @@ public sealed class LobbyInvitationsViewModelTests
         Assert.Equal(NavigationPage.Social, test.Navigator.CurrentPage);
     }
 
+    [Fact]
+    public async Task DeclineInvitation_NewSessionDuringMutation_DiscardsReplyAndSkipsRefresh()
+    {
+        TimeSpan deadline = TimeSpan.FromSeconds(5);
+        TestContext test = Create();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        int calls = 0;
+        test.InvitationClient.OnDecline = () =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            if (!release.Wait(deadline))
+            {
+                throw new TimeoutException();
+            }
+
+            return ClientResult<bool>.Success(true);
+        };
+
+        test.Invitations.DeclinedCode = "AAAAAA";
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        Task pending = test.Invitations.DeclineCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(deadline);
+        try
+        {
+            Assert.False(test.Invitations.DeclineCommand.CanExecute(null));
+            test.PlayerSession.SetSession(new UserSession
+            {
+                PlayerId = Guid.NewGuid(), Username = "replacement", Token = "replacement-token",
+                ExpiresAt = DateTime.UtcNow.AddHours(1)
+            });
+            test.Invitations.Reset();
+            test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await pending.WaitAsync(deadline);
+        Assert.False(test.Invitations.IsBusy);
+        Assert.Equal(1, calls);
+        Assert.Equal(0, test.InvitationClient.Refreshes);
+        Assert.Equal("BBBBBB", Assert.Single(test.Invitations.PendingInvitations).LobbyCode);
+    }
+
     private static TestContext Create()
     {
         PlayerSession sessions = new(TimeProvider.System);
@@ -116,12 +164,17 @@ public sealed class LobbyInvitationsViewModelTests
         LobbyContext lobbyContext = new(sessions, ui, new MatchViewModel(text));
         LobbyViewModel lobby = new(lobbyClient, new FakeChatClient(), lobbyContext);
         SocialOperation operation = new(sessions, guard, errors);
-        LobbyInvitationsViewModel invitations = new(new FakeInvitationClient(), operation, new LobbyInvitationContext(lobby, text));
+        FakeInvitationClient invitationClient = new();
+        LobbyInvitationsViewModel invitations = new(
+            invitationClient,
+            operation,
+            new LobbyInvitationContext(lobby, text));
         return new TestContext
         {
             PlayerSession = sessions,
             Navigator = navigator,
             LobbyClient = lobbyClient,
+            InvitationClient = invitationClient,
             Invitations = invitations
         };
     }
@@ -131,6 +184,7 @@ public sealed class LobbyInvitationsViewModelTests
         public required PlayerSession PlayerSession { get; init; }
         public required Navigator Navigator { get; init; }
         public required FakeLobbyClient LobbyClient { get; init; }
+        public required FakeInvitationClient InvitationClient { get; init; }
         public required LobbyInvitationsViewModel Invitations { get; init; }
     }
 
@@ -149,7 +203,9 @@ public sealed class LobbyInvitationsViewModelTests
 
     private sealed class FakeTransportCleaner : ISessionTransportCleaner
     {
-        public void DisconnectAll() { }
+        public void DisconnectAll()
+        {
+        }
     }
 
     private sealed class FakeChatClient : IChatClient
@@ -167,17 +223,69 @@ public sealed class LobbyInvitationsViewModelTests
     {
         public Exception? JoinFailure { get; set; }
         public Func<string, LobbyAdmission>? OnJoin { get; set; }
-        public event EventHandler<LobbyMember>? PlayerJoined { add { } remove { } }
-        public event EventHandler<Guid>? PlayerLeft { add { } remove { } }
-        public event EventHandler<LobbyChatMessage>? MessageReceived { add { } remove { } }
-        public event EventHandler<LobbyPreparation>? PreparationChanged { add { } remove { } }
-        public event EventHandler<MatchBoardChanged>? MatchBoardUpdated { add { } remove { } }
-        public event EventHandler? ConnectionLost { add { } remove { } }
+        public event EventHandler<LobbyMember>? PlayerJoined
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+        public event EventHandler<Guid>? PlayerLeft
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+        public event EventHandler<LobbyChatMessage>? MessageReceived
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+        public event EventHandler<LobbyPreparation>? PreparationChanged
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+        public event EventHandler<MatchBoardChanged>? MatchBoardUpdated
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+        public event EventHandler? ConnectionLost
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
 
         public event EventHandler? StateInvalidated
         {
-            add { }
-            remove { }
+            add
+            {
+            }
+            remove
+            {
+            }
         }
 
         public DirectoryPage<LobbySummary, PublicLobbiesCursor> GetPublicLobbiesPage(
@@ -202,7 +310,8 @@ public sealed class LobbyInvitationsViewModelTests
             {
                 throw JoinFailure;
             }
-            return OnJoin?.Invoke(lobbyCode) ?? new LobbyAdmission { LobbyCode = lobbyCode, HostPlayerId = Guid.NewGuid() };
+            return OnJoin?.Invoke(lobbyCode) ?? new LobbyAdmission { LobbyCode = lobbyCode,
+                HostPlayerId = Guid.NewGuid() };
         }
 
         public LobbyPreparation? GetCurrentLobby(string sessionToken)
@@ -219,6 +328,10 @@ public sealed class LobbyInvitationsViewModelTests
         {
             throw new NotSupportedException();
         }
+
+        public MatchActionReceipt RecycleMatchModule(MatchRecycleRequest request) => throw new NotSupportedException();
+
+        public MatchActionReceipt UseMatchInversion(MatchInversionRequest request) => throw new NotSupportedException();
 
         public MatchActionReceipt UseMatchMasterPlan(MatchMasterPlanRequest request)
         {
@@ -267,13 +380,22 @@ public sealed class LobbyInvitationsViewModelTests
             return new();
         }
 
-        public void ReplayPendingEvents() { }
-        public void Disconnect() { }
-        public void Dispose() { }
+        public void ReplayPendingEvents()
+        {
+        }
+        public void Disconnect()
+        {
+        }
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class FakeInvitationClient : ILobbyInvitationClient
     {
+        public Func<ClientResult<bool>>? OnDecline { get; set; }
+        public int Refreshes { get; private set; }
+
         public ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>> GetInvitableFriendsPage(
             DirectoryPageRequest<PlayerDirectoryCursor> request, string lobbyCode, string sessionToken)
         {
@@ -283,6 +405,7 @@ public sealed class LobbyInvitationsViewModelTests
         public ClientResult<DirectoryPage<LobbyInvitationEntry, LobbyInvitationCursor>> GetPendingLobbyInvitationsPage(
             DirectoryPageRequest<LobbyInvitationCursor> request, string sessionToken)
         {
+            Refreshes++;
             return ClientResult<DirectoryPage<LobbyInvitationEntry, LobbyInvitationCursor>>.Success(new());
         }
 
@@ -291,7 +414,10 @@ public sealed class LobbyInvitationsViewModelTests
             return ClientResult<List<FriendEntry>>.Success(new());
         }
 
-        public ClientResult<List<Guid>> SendLobbyInvitations(string lobbyCode, List<Guid> targetIds, string sessionToken)
+        public ClientResult<List<Guid>> SendLobbyInvitations(
+            string lobbyCode,
+            List<Guid> targetIds,
+            string sessionToken)
         {
             return ClientResult<List<Guid>>.Success(new());
         }
@@ -303,7 +429,7 @@ public sealed class LobbyInvitationsViewModelTests
 
         public ClientResult<bool> DeclineLobbyInvitation(string lobbyCode, string sessionToken)
         {
-            return ClientResult<bool>.Success(true);
+            return OnDecline?.Invoke() ?? ClientResult<bool>.Success(true);
         }
     }
 }

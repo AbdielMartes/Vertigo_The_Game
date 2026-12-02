@@ -2,7 +2,6 @@ using System.Reflection;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
-using Xunit;
 
 namespace Vertigo.Client.UnitTests.Matches;
 

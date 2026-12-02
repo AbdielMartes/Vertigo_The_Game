@@ -34,7 +34,7 @@ public sealed class MatchMasterPlanDraftTests
     }
 
     [Fact]
-    public void RemoveLast_ChangesChainTopSoAnotherModuleCanBeAdded()
+    public void RemoveLast_QueuedModule_AllowsAnotherModuleAfterUpdatingTop()
     {
         MatchMasterPlanDraft draft = new();
         Assert.True(draft.TryAppend(12, 15));

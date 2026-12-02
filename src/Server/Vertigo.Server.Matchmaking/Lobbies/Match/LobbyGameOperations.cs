@@ -1,10 +1,8 @@
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
-using Vertigo.Server.Matchmaking.Lobbies;
 
 namespace Vertigo.Server.Matchmaking.Lobbies.Match;
 
-// One dependency for Matchmaking's internal Game interactions.
 // All methods are invoked while the owning LobbyService holds its lobby lock.
 public sealed class LobbyGameOperations
 {
@@ -98,6 +96,16 @@ public sealed class LobbyGameOperations
     public MatchPlacementResult TryPlace(Guid matchId, Guid playerId, MatchPlacement move)
     {
         return _commands.TryPlace(matchId, playerId, move);
+    }
+
+    public MatchPlacementResult TryRecycle(Guid matchId, Guid playerId, MatchRecycle move)
+    {
+        return _commands.TryRecycle(matchId, playerId, move);
+    }
+
+    public MatchPlacementResult TryInvert(Guid matchId, Guid playerId, MatchInversion move)
+    {
+        return _commands.TryInvert(matchId, playerId, move);
     }
 
     public MatchPlacementResult TryUseMasterPlan(Guid matchId, Guid playerId, MatchMasterPlan move)

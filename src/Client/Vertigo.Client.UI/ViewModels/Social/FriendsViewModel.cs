@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
-using Vertigo.Client.Core.Sessions;
-using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
@@ -157,82 +156,41 @@ public sealed class FriendsViewModel : SocialViewModelBase
         }
     }
 
-    private async Task RespondAsync(bool accept)
+    private Task RespondAsync(bool accept)
     {
+        Task mutation;
         if (!IsBusy && PendingRequests.Any(item => item.SenderId == PendingSenderId)
             && Operation.GetRegisteredGeneration() is { } session)
         {
             Guid playerId = PendingSenderId;
-            IsBusy = true;
-            try
-            {
-                ClientResult<bool> result = await Operation.RunAsync(session,
-                    token => _client.RespondToFriendship(playerId, accept, token));
-                bool isCurrent = Operation.Check(result, session);
-                if (isCurrent && (!result.IsSuccess || !result.Value))
-                {
-                    ErrorMessage = Operation.Error(result, "Social.RequestFailed");
-                }
-                if (!isCurrent || !result.IsSuccess || !result.Value)
-                {
-                    return;
-                }
-            }
-            catch (Exception)
-            {
-                if (Operation.IsCurrent(session))
-                {
-                    ErrorMessage = Text.Get("Social.RequestFailed");
-                }
-            }
-            finally
-            {
-                CompleteOperation(session);
-            }
-            if (Operation.IsCurrent(session))
-            {
-                await RefreshAsync();
-            }
+            mutation = RunMutationAndRefreshAsync(session,
+                token => _client.RespondToFriendship(playerId, accept, token),
+                ("Social.RequestFailed", RefreshAsync));
         }
+        else
+        {
+            mutation = Task.CompletedTask;
+        }
+
+        return mutation;
     }
 
-    private async Task RemoveAsync()
+    private Task RemoveAsync()
     {
+        Task mutation;
         if (!IsBusy && Friends.Any(item => item.PlayerId == SelectedPlayerId)
             && Operation.GetRegisteredGeneration() is { } session)
         {
             Guid playerId = SelectedPlayerId;
-            IsBusy = true;
-            try
-            {
-                ClientResult<bool> result = await Operation.RunAsync(session,
-                    token => _client.RemoveFriendship(playerId, token));
-                bool isCurrent = Operation.Check(result, session);
-                if (isCurrent && (!result.IsSuccess || !result.Value))
-                {
-                    ErrorMessage = Operation.Error(result, "Social.RequestFailed");
-                }
-                if (!isCurrent || !result.IsSuccess || !result.Value)
-                {
-                    return;
-                }
-            }
-            catch (Exception)
-            {
-                if (Operation.IsCurrent(session))
-                {
-                    ErrorMessage = Text.Get("Social.RequestFailed");
-                }
-            }
-            finally
-            {
-                CompleteOperation(session);
-            }
-            if (Operation.IsCurrent(session))
-            {
-                await RefreshAsync();
-            }
+            mutation = RunMutationAndRefreshAsync(session, token => _client.RemoveFriendship(playerId, token),
+                ("Social.RequestFailed", RefreshAsync));
         }
+        else
+        {
+            mutation = Task.CompletedTask;
+        }
+
+        return mutation;
     }
 
     public void Reset()

@@ -1,5 +1,4 @@
 using System;
-using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Contracts.Models;
 

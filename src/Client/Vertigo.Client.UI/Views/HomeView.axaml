@@ -90,7 +90,7 @@
                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="14">
                     <TextBlock Text="VÉRTIGO" FontSize="62" FontWeight="ExtraBold"
                                Foreground="{DynamicResource ColorCoal}"
-                               FontFamily="{DynamicResource FontTitleDisplay}"/>
+                               FontFamily="{DynamicResource FontBody}"/>
                     <TextBlock Text="{Binding BrandSubtitle}" FontSize="18"
                                Margin="0,-10,0,24"
                                Foreground="{DynamicResource ColorTextSecondary}"/>

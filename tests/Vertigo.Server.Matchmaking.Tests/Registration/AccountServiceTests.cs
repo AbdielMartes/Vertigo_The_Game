@@ -4,6 +4,7 @@ using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Security.Implementations;
 using Vertigo.Server.DataAccess.Entities.Identity;
+using Vertigo.Server.DataAccess.Repositories;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
@@ -256,7 +257,7 @@ public sealed class AccountServiceTests
         }
 
         public Vertigo.Server.DataAccess.Repositories.PlayerProfileUpdateResult UpdateProfile(
-            Guid playerId, string username, string? countryCode, int? avatarId) => throw new NotSupportedException();
+            Guid playerId, PlayerProfileChanges changes) => throw new NotSupportedException();
 
         public bool UpdateLastLogin(Guid playerId, DateTime lastLoginAt) => throw new NotSupportedException();
     }

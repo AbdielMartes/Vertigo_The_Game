@@ -45,7 +45,7 @@ public sealed class PlayerSessionTests
     }
 
     [Fact]
-    public void UpdateProfile_MatchesGenerationAndPreservesCredentials()
+    public void UpdateProfile_ActiveGeneration_UpdatesProfileAndPreservesCredentials()
     {
         PlayerSession state = new(TimeProvider.System);
         state.SetSession(CreateSession("token-a"));
@@ -65,7 +65,7 @@ public sealed class PlayerSessionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SetSession_SamePlayerStartsAnotherGeneration(bool replaceCredential)
+    public void SetSession_SamePlayer_StartsAnotherGeneration(bool replaceCredential)
     {
         PlayerSession state = new(TimeProvider.System);
         UserSession response = CreateSession("token-a");

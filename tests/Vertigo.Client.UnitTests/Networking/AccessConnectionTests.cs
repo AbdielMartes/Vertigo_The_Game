@@ -137,7 +137,7 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public async Task ChooseLanguage_LocalizesMenuAndKeepsDestination()
+    public async Task ChooseLanguage_NewCulture_LocalizesMenuAndKeepsDestination()
     {
         using Fixture fixture = new(saved: new UserSettings { ServerHost = "server.example" });
         CultureInfo previous = CultureInfo.CurrentUICulture;
@@ -196,6 +196,96 @@ public sealed class AccessConnectionTests
         {
             UiLanguage.Apply(previous.TwoLetterISOLanguageName);
         }
+    }
+
+    [Fact]
+    public async Task Initialize_SavedServerDoesNotRespond_AllowsTestingEditedDestination()
+    {
+        using Fixture fixture = new(saved: new UserSettings { ServerHost = "old.example", ServerPort = 8801 });
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Probe.Run = candidate => candidate is ClientNetTcpTransport { Destination.Host: "old.example" }
+            ? FinishAfterRelease(started, release) : ClientResult<bool>.Success(true);
+
+        Task initial = fixture.View.InitializeAsync();
+        Task edited;
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            CancellationToken obsolete = fixture.Probe.LastCancellation;
+            fixture.View.Host = "127.0.0.1";
+            fixture.View.Port = "8081";
+            Assert.True(fixture.View.ConnectCommand.CanExecute(null));
+            edited = fixture.View.ConnectCommand.ExecuteAsync(null);
+            Assert.True(obsolete.IsCancellationRequested);
+            Assert.Equal(1, fixture.Probe.Calls);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await Task.WhenAll(initial, edited);
+        Assert.True(fixture.View.IsCandidateVerified);
+        Assert.Null(fixture.Active.Destination);
+        Assert.Equal("old.example", fixture.Settings.Value.ServerHost);
+        await fixture.View.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("127.0.0.1:8081", fixture.Active.Destination?.ToString());
+        Assert.Equal("127.0.0.1", fixture.Settings.Value.ServerHost);
+        Assert.Equal(8081, fixture.Settings.Value.ServerPort);
+        Assert.Equal(1, fixture.Settings.Writes);
+    }
+
+    [Fact]
+    public async Task Initialize_CancelDuringProbe_LeavesSavedSettingsAndIgnoresLateSuccess()
+    {
+        using Fixture fixture = new(saved: new UserSettings { ServerHost = "old.example" });
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Probe.Run = _ => FinishAfterRelease(started, release);
+        Task initial = fixture.View.InitializeAsync();
+
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.View.CancelCheckCommand.Execute(null);
+            Assert.False(fixture.View.IsChecking);
+            Assert.True(fixture.Probe.LastCancellation.IsCancellationRequested);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await initial;
+        Assert.Null(fixture.Active.Destination);
+        Assert.Equal("old.example", fixture.Settings.Value.ServerHost);
+        Assert.Equal(0, fixture.Settings.Writes);
+    }
+
+    [Fact]
+    public async Task Dispose_PendingSavedDestination_RequestsCancellationAndDoesNotActivate()
+    {
+        using Fixture fixture = new(saved: new UserSettings { ServerHost = "old.example" });
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Probe.Run = _ => FinishAfterRelease(started, release);
+        Task initial = fixture.View.InitializeAsync();
+
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.View.Dispose();
+            Assert.True(fixture.Probe.LastCancellation.IsCancellationRequested);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await initial;
+        Assert.Null(fixture.Active.Destination);
+        Assert.Equal(0, fixture.Settings.Writes);
     }
 
     [Fact]
@@ -323,7 +413,86 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public void AccessViewModel_HasNoManualSessionRecoveryMembers()
+    public async Task PrepareToCloseAsync_SavedDestinationPending_CancelsAndWaitsForProbe()
+    {
+        using Fixture fixture = new(saved: new UserSettings { ServerHost = "saved.example" });
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Probe.Run = _ => FinishAfterRelease(started, release);
+        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui),
+            fixture.Session), new AccountStub(), fixture.View);
+        access.OnNavigatedTo();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(access.Connection.IsChecking);
+        Assert.False(access.Connection.IsConnectedStatus);
+        Assert.False(access.Connection.IsOfflineStatus);
+
+        Task closing = access.PrepareToCloseAsync();
+        try
+        {
+            Assert.True(access.IsClosing);
+            Assert.True(fixture.Probe.LastCancellation.IsCancellationRequested);
+            Assert.False(closing.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await closing.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(access.Connection.IsOfflineStatus);
+        Assert.Null(fixture.Active.Destination);
+    }
+
+    [Fact]
+    public async Task PrepareToCloseAsync_GuestCompletesDuringShutdown_LogsOutWithoutNavigating()
+    {
+        using Fixture fixture = new(saved: new UserSettings { ServerHost = "saved.example" });
+        await fixture.View.InitializeAsync();
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        AccessStub coordinator = new();
+        coordinator.Guest = () =>
+        {
+            FinishAfterRelease(started, release);
+            UserSession session = new()
+            {
+                PlayerId = Guid.NewGuid(),
+                Username = "Guest",
+                Token = "test-session",
+                IsGuest = true,
+                ExpiresAt = DateTime.UtcNow.AddMinutes(5)
+            };
+            Assert.True(fixture.Session.TrySetSession(session, fixture.Session.Version));
+            return ClientResult<UserSession>.Success(session);
+        };
+        Navigator navigator = new();
+        AccessViewModel access = new(new AccessContext(coordinator, new(navigator, fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View);
+        Task guest = access.GuestCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Task closing = access.PrepareToCloseAsync();
+        try
+        {
+            Assert.False(closing.IsCompleted);
+            Assert.False(access.CanAuthenticate);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await guest.WaitAsync(TimeSpan.FromSeconds(5));
+        await closing.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(fixture.Session.Generation, coordinator.LoggedOutGeneration);
+        Assert.NotNull(coordinator.LoggedOutGeneration);
+        Assert.Equal(NavigationPage.Access, navigator.CurrentPage);
+    }
+
+
+    [Fact]
+    public void AccessViewModel_SessionRecovery_ExposesNoManualControls()
     {
         Assert.DoesNotContain(typeof(AccessViewModel).GetMembers(), member =>
             member.Name.StartsWith("Resume", StringComparison.Ordinal)
@@ -408,12 +577,14 @@ public sealed class AccessConnectionTests
     private sealed class ProbeStub : IServerAvailabilityProbe
     {
         public int Calls { get; private set; }
+        public CancellationToken LastCancellation { get; private set; }
 
         public Func<IClientNetTcpTransport, ClientResult<bool>> Run { get; set; }
             = _ => ClientResult<bool>.Success(true);
 
-        public ClientResult<bool> Check(IClientNetTcpTransport candidate)
+        public ClientResult<bool> Check(IClientNetTcpTransport candidate, CancellationToken cancellation = default)
         {
+            LastCancellation = cancellation;
             Calls++;
             return Run(candidate);
         }
@@ -444,13 +615,19 @@ public sealed class AccessConnectionTests
     private sealed class AccessStub : ISessionCoordinator
     {
         public int GuestCalls { get; private set; }
+        public Func<ClientResult<UserSession>>? Guest { get; set; }
+        public long? LoggedOutGeneration { get; private set; }
         public ClientResult<UserSession> Login(string username, string password) => throw new NotSupportedException();
         public ClientResult<UserSession> ResumeSession(string token) => throw new NotSupportedException();
-        public ClientResult<bool> Logout(long? generation = null) => throw new NotSupportedException();
+        public ClientResult<bool> Logout(long? generation = null)
+        {
+            LoggedOutGeneration = generation;
+            return ClientResult<bool>.Success(true);
+        }
         public ClientResult<UserSession> CreateGuestSession()
         {
             GuestCalls++;
-            return ClientResult<UserSession>.TechnicalFailure(FailureKind.Unexpected);
+            return Guest?.Invoke() ?? ClientResult<UserSession>.TechnicalFailure(FailureKind.Unexpected);
         }
     }
 

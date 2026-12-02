@@ -55,13 +55,15 @@ public sealed class ChatLanguageFilter
 
     private bool MatchesBlockedTerm(string spelling)
     {
-        string normalizedMessage = WithWordBoundaries(SeparatorPattern.Replace(spelling, " ").Trim());
+        string separated = SeparatorPattern.Replace(spelling, " ");
+        string normalizedMessage = WithWordBoundaries(separated.Trim());
         return _blockedTerms.Any(term => normalizedMessage.Contains(term, StringComparison.Ordinal));
     }
 
     private static string NormalizeTerm(string text)
     {
-        return SeparatorPattern.Replace(NormalizeSpelling(text), " ").Trim();
+        string separated = SeparatorPattern.Replace(NormalizeSpelling(text), " ");
+        return separated.Trim();
     }
 
     private static string NormalizeSpelling(string text)

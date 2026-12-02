@@ -8,10 +8,18 @@ namespace Vertigo.Server.Game.Matches.Recovery;
 
 internal sealed class MatchJournal
 {
-    internal sealed record Header(MatchCreation Session, RecoverableLobby? Lobby, Guid Seed);
+    internal sealed record Header(MatchCreation Session, RecoverableLobby? Lobby, Guid Seed)
+    {
+        public bool CurrentRules { get; init; }
+        public bool SpecialActions { get; init; }
+    }
     internal sealed record Action(string Kind, Guid PlayerId, JsonElement? Payload = null);
     internal sealed record Entry(DateTimeOffset Time, Action Action);
-    internal sealed record Commit(Entry Entry, long BoardRevision, long LifecycleRevision);
+    internal sealed record Commit(Entry Entry, long BoardRevision, long LifecycleRevision)
+    {
+        public bool UpgradeNextRound { get; init; }
+        public bool UpgradeSpecialActions { get; init; }
+    }
 
     private const string StartFile = "start.json";
     private const string StatisticsFile = "statistics-recorded.json";
@@ -78,8 +86,13 @@ internal sealed class MatchJournal
     public static MatchRecord CreateRecord(Header header)
     {
         MatchRandom random = new(header.Seed);
-        return new MatchRecord(header.Session, header.Session.CreatedAtUtc,
-            (random.CreateDeck, random.Next));
+        MatchRules rules = (header.CurrentRules, header.SpecialActions) switch
+        {
+            (true, true) => MatchRules.SpecialActions,
+            (true, false) => MatchRules.ExpandedBoard,
+            _ => MatchRules.Legacy
+        };
+        return new MatchRecord(header.Session, header.Session.CreatedAtUtc, (random.CreateDeck, random.Next, rules));
     }
 
     private string MatchPath(Guid matchId)
@@ -104,9 +117,17 @@ internal sealed class MatchJournal
         switch (action.Kind)
         {
             case nameof(record.TryPlace): record.TryPlace(player, Read<MatchPlacement>(action), now); break;
-            case nameof(record.TryUseMasterPlan): record.TryUseMasterPlan(player, Read<MatchMasterPlan>(action), now); break;
+            case nameof(record.TryUseMasterPlan): record.TryUseMasterPlan(
+                player,
+                Read<MatchMasterPlan>(action),
+                now); break;
             case nameof(record.TryDismantle): record.TryDismantle(player, Read<MatchDismantle>(action), now); break;
-            case nameof(record.TryVoteToExpel): record.TryVoteToExpel(player, Read<MatchExpulsionVote>(action), now); break;
+            case nameof(record.TryVoteToExpel): record.TryVoteToExpel(
+                player,
+                Read<MatchExpulsionVote>(action),
+                now); break;
+            case nameof(record.TryRecycle): record.TryRecycle(player, Read<MatchRecycle>(action), now); break;
+            case nameof(record.TryInvert): record.TryInvert(player, Read<MatchInversion>(action), now); break;
             case nameof(record.TryConfirmPresence): record.TryConfirmPresence(player, now); break;
             default: applied = false; break;
         }

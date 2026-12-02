@@ -1,11 +1,11 @@
 using CoreWCF;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
+using Vertigo.Registration;
 using Vertigo.Server.DataAccess.Entities.Enums;
 using Vertigo.Server.DataAccess.Entities.Identity;
-using Vertigo.Server.DataAccess.Repositories.Interfaces;
-using Vertigo.Registration;
 using Vertigo.Server.DataAccess.Repositories;
+using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.PlayerManagement.Pagination;
 
 namespace Vertigo.Server.PlayerManagement.Friendships.Services;
@@ -193,7 +193,8 @@ public sealed class FriendshipQueries
         bool isValid = request is not null
                        && request.RequesterId != Guid.Empty
                        && request.SearchTerm is not null
-                       && request.SearchTerm.Trim().Length is >= MinimumSearchLength and <= RegistrationRules.UsernameMaximumLength;
+                       && request.SearchTerm.Trim(
+                           ).Length is >= MinimumSearchLength and <= RegistrationRules.UsernameMaximumLength;
 
         if (!isValid)
         {

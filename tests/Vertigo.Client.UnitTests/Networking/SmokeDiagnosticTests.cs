@@ -2,7 +2,6 @@ using System.ServiceModel;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 using Vertigo.Testing;
-using Xunit;
 
 namespace Vertigo.Client.UnitTests.Networking;
 

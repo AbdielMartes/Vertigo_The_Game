@@ -13,7 +13,7 @@ public sealed class ChatServiceTests
     [Theory]
     [InlineData(30, true)]
     [InlineData(31, false)]
-    public void SendMatchMessage_ValidatesLengthBeforePublishing(int length, bool accepted)
+    public void SendMatchMessage_ExcessiveLength_RejectsBeforePublishing(int length, bool accepted)
     {
         RecordingLobbyDirectory directory = new();
         StubSessionResolver sessions = new();
@@ -40,7 +40,7 @@ public sealed class ChatServiceTests
     }
 
     [Fact]
-    public void SendMessage_WaitingRoomEnforcesThirtyCharacterLimitAndDoesNotSetMatchId()
+    public void SendMessage_WaitingRoom_EnforcesThirtyCharactersAndOmitsMatchId()
     {
         RecordingLobbyDirectory directory = new();
         ChatService service = CreateService(directory, new StubSessionResolver());
@@ -60,7 +60,7 @@ public sealed class ChatServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void BlockedLanguage_IsRejectedWithoutPublishing(bool inMatch)
+    public void SendMessage_BlockedLanguage_RejectsWithoutPublishing(bool inMatch)
     {
         RecordingLobbyDirectory directory = new();
         ChatService service = CreateService(directory, new StubSessionResolver());
@@ -98,7 +98,9 @@ public sealed class ChatServiceTests
 
         public SessionIdentity Require(string? token, string operation = "") => Identity;
 
-        public SessionIdentity RequireRegistered(string? token, string operation = "") => throw new NotSupportedException();
+        public SessionIdentity RequireRegistered(
+            string? token,
+            string operation = "") => throw new NotSupportedException();
     }
 
     private sealed class RecordingLobbyDirectory : ILobbyDirectory

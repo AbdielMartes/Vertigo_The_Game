@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -11,10 +9,10 @@ using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
+using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
 using Vertigo.Client.UI.ViewModels.Social;
 using Vertigo.Client.UI.ViewModels.Utilities;
-using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels;
@@ -254,17 +252,17 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
                     }
                 }
             }
-            catch (Exception exception)
+            catch (Exception ex)
             {
                 if (IsActive(session, generation))
                 {
-                    if (_errors.IsUnauthorized(exception))
+                    if (_errors.IsUnauthorized(ex))
                     {
                         _guard.Invalidate(session);
                     }
                     else
                     {
-                        ErrorMessage = _errors.FromException(exception, "Social.NotificationsFailed");
+                        ErrorMessage = _errors.FromException(ex, "Social.NotificationsFailed");
                     }
                 }
             }

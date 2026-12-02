@@ -93,14 +93,14 @@ public sealed class NetTcpLimitsTests
     {
         await using LobbyHarness standard = await LobbyHarness.StartAsync();
         await using LobbyHarness control = await LobbyHarness.StartWithBindingAsync(IncreaseReceiveLimit);
-        const int nearLimit = 16;
-        const int overLimit = 17;
+        const int NearLimit = 16;
+        const int OverLimit = 17;
 
-        Assert.Equal(ServiceErrorCodes.InvalidCredentials, CallLogin(standard, nearLimit).ErrorCode);
-        Assert.Equal(ServiceErrorCodes.InvalidCredentials, CallLogin(control, overLimit).ErrorCode);
+        Assert.Equal(ServiceErrorCodes.InvalidCredentials, CallLogin(standard, NearLimit).ErrorCode);
+        Assert.Equal(ServiceErrorCodes.InvalidCredentials, CallLogin(control, OverLimit).ErrorCode);
 
         CommunicationException failure = Assert.ThrowsAny<CommunicationException>(
-            () => CallLogin(standard, overLimit));
+            () => CallLogin(standard, OverLimit));
         Assert.IsNotType<FaultException<ServiceFault>>(failure);
         Assert.Empty(standard.Log.Messages(2101));
         _output.WriteLine($"Client: {failure.GetType().Name}; after removing the oversized padding:");

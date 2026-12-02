@@ -1,4 +1,3 @@
-using Vertigo.Testing;
 using System.ServiceModel;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,6 +8,7 @@ using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.Matchmaking.Lobbies.Services;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 

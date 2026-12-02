@@ -95,7 +95,6 @@ public sealed record ServerDestination
         }
         catch (ArgumentException)
         {
-            // An invalid DNS name is a normal validation failure.
         }
 
         return host;

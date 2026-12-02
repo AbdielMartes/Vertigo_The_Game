@@ -7,13 +7,13 @@ using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.Resources;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
 using Vertigo.Client.UI.ViewModels.Presentation;
 using Vertigo.Client.UI.ViewModels.Utilities;
 using Vertigo.Contracts.Models;
-using Vertigo.Client.Networking.Results;
 
 namespace Vertigo.Client.UI.ViewModels;
 

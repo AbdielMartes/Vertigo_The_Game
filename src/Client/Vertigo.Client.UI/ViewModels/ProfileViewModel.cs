@@ -242,7 +242,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         return [unspecified, .. countries];
     }
 
-    private string GetCountryName(string code)
+    private static string GetCountryName(string code)
     {
         string? name = TextLocalizer.FindTranslation("Country." + code);
         if (name is null)

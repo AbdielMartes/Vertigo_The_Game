@@ -1,6 +1,5 @@
 using System;
 using Avalonia.Threading;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.UI.ViewModels.Dependencies;

@@ -1,10 +1,10 @@
-using System.Net.Sockets;
 using System.Net;
-using Microsoft.Extensions.Logging.Abstractions;
+using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Serilog;
 using Serilog.Events;
 using Serilog.Extensions.Logging;
-using Serilog;
 using Vertigo.Server.CrossCutting.Email.Exceptions;
 using Vertigo.Server.CrossCutting.Email.Models;
 using Vertigo.Server.Host.Email.Configuration;

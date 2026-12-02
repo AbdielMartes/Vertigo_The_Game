@@ -1,8 +1,8 @@
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
-using Vertigo.Contracts.Models;
 using Vertigo.Contracts.Endpoints;
 using Vertigo.Contracts.Interfaces;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.Networking.Proxies;
 

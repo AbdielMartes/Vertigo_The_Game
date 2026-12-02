@@ -1,15 +1,27 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Style Selector=":is(Window)">
+        <Setter Property="FontFamily" Value="{DynamicResource FontBody}"/>
+    </Style>
+    <Style Selector="TextBlock.vertigo-display">
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeDisplay}"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+    </Style>
+    <Style Selector="TextBlock.vertigo-label">
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeLabel}"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
     <Style Selector="Border.vertigo-screen">
         <Setter Property="Background" Value="{DynamicResource ColorCanvas}"/>
     </Style>
     <Style Selector="TextBlock.vertigo-title">
-        <Setter Property="FontFamily" Value="{DynamicResource FontTitleDisplay}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource FontBody}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSizeTitle}"/>
         <Setter Property="FontWeight" Value="Bold"/>
         <Setter Property="Foreground" Value="{DynamicResource ColorTextPrimary}"/>
     </Style>
     <Style Selector="TextBlock.vertigo-section">
-        <Setter Property="FontFamily" Value="{DynamicResource FontSection}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource FontBody}"/>
         <Setter Property="FontSize" Value="{DynamicResource FontSizeSection}"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Foreground" Value="{DynamicResource ColorTextPrimary}"/>

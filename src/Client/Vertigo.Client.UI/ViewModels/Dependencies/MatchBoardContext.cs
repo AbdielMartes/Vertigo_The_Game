@@ -1,5 +1,6 @@
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
 
@@ -10,6 +11,8 @@ public sealed record MatchBoardContext(
     PlayerSession Session,
     UiNavigationContext Ui)
 {
+    public ActiveServerConnection? ServerConnection { get; init; }
+
     public ITextLocalizer Text => Ui.Services.Text;
     public ISessionGuard Guard => Ui.Services.SessionGuard;
     public IClientErrorText Errors => Ui.Services.Errors;

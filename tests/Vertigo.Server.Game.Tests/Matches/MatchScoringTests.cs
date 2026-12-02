@@ -1,6 +1,5 @@
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Models;
-using Xunit;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 

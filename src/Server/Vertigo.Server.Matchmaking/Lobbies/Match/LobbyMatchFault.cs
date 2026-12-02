@@ -9,7 +9,13 @@ internal static class LobbyMatchFault
 {
     public static FaultException<ServiceFault> Create(MatchPlacementResult result)
     {
-        (string errorCode, string messageKey) = result switch
+        (string errorCode, string messageKey) = GetPlacementFault(result) ?? GetSpecialActionFault(result);
+        return Create(errorCode, messageKey);
+    }
+
+    private static (string Code, string Key)? GetPlacementFault(MatchPlacementResult result)
+    {
+        return result switch
         {
             MatchPlacementResult.NotYourTurn =>
                 (ServiceErrorCodes.MatchNotYourTurn, ServiceMessageKeys.MatchNotYourTurn),
@@ -27,9 +33,28 @@ internal static class LobbyMatchFault
                 (ServiceErrorCodes.MatchTurnExpired, ServiceMessageKeys.MatchTurnExpired),
             MatchPlacementResult.StaleRevision =>
                 (ServiceErrorCodes.MatchStaleRevision, ServiceMessageKeys.MatchStaleRevision),
+            _ => null
+        };
+    }
+
+    private static (string Code, string Key) GetSpecialActionFault(MatchPlacementResult result)
+    {
+        return result switch
+        {
+            MatchPlacementResult.SpecialActionUnavailable =>
+                (ServiceErrorCodes.MatchSpecialActionUnavailable, ServiceMessageKeys.MatchSpecialActionUnavailable),
+            MatchPlacementResult.RecycleLimitReached =>
+                (ServiceErrorCodes.MatchRecycleLimitReached, ServiceMessageKeys.MatchRecycleLimitReached),
+            MatchPlacementResult.RecycleDeckEmpty =>
+                (ServiceErrorCodes.MatchRecycleDeckEmpty, ServiceMessageKeys.MatchRecycleDeckEmpty),
+            MatchPlacementResult.RecycleModuleNotBlocked =>
+                (ServiceErrorCodes.MatchRecycleModuleNotBlocked, ServiceMessageKeys.MatchRecycleModuleNotBlocked),
+            MatchPlacementResult.InversionUnavailable =>
+                (ServiceErrorCodes.MatchInversionUnavailable, ServiceMessageKeys.MatchInversionUnavailable),
+            MatchPlacementResult.InvalidInversion =>
+                (ServiceErrorCodes.MatchInvalidInversion, ServiceMessageKeys.MatchInvalidInversion),
             _ => (ServiceErrorCodes.MatchUnavailable, ServiceMessageKeys.MatchUnavailable)
         };
-        return Create(errorCode, messageKey);
     }
 
     public static FaultException<ServiceFault> Create(MatchDismantleResult result)

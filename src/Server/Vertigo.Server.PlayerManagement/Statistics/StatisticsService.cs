@@ -5,8 +5,8 @@ using Vertigo.Contracts.Models;
 using Vertigo.Registration;
 using Vertigo.Server.DataAccess.Repositories;
 using Vertigo.Server.DataAccess.Repositories.Statistics;
-using Vertigo.Server.PlayerManagement.Pagination;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
+using Vertigo.Server.PlayerManagement.Pagination;
 
 namespace Vertigo.Server.PlayerManagement.Statistics;
 

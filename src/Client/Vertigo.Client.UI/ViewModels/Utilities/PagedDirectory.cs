@@ -6,7 +6,6 @@ using System.ServiceModel;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Models;
@@ -118,20 +117,14 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
             {
                 ClientResult<DirectoryPage<TItem, TCursor>> result = await Task.Run(
                     () => ReadPage(session, scope, cursor));
-                if (generation == _generation && _operation.Check(result, session))
-                {
-                    ApplyResult(result, scope, cursor is not null);
-                }
+                ApplyReply(result, (session, generation), (scope, cursor is not null));
             }
             catch (FaultException<ServiceFault> ex) when (ex.Detail is { } fault
                 && !string.IsNullOrWhiteSpace(fault.ErrorCode) && !string.IsNullOrWhiteSpace(fault.MessageKey))
             {
                 var result = ClientResult<DirectoryPage<TItem, TCursor>>.BusinessFailure(
                     fault.ErrorCode, fault.MessageKey);
-                if (generation == _generation && _operation.Check(result, session))
-                {
-                    ApplyFailure(result);
-                }
+                ApplyReply(result, (session, generation), (scope, cursor is not null));
             }
             catch (Exception ex)
             {
@@ -149,6 +142,15 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
                 }
                 SetLoading(false);
             }
+        }
+    }
+
+    private void ApplyReply(ClientResult<DirectoryPage<TItem, TCursor>> result, (long Session, long Generation) read,
+        (string Scope, bool Append) page)
+    {
+        if (read.Generation == _generation && _operation.Check(result, read.Session))
+        {
+            ApplyResult(result, page.Scope, page.Append);
         }
     }
 

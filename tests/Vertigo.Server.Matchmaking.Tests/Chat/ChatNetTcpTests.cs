@@ -17,13 +17,15 @@ public sealed class ChatNetTcpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SendChat_ValidatesBothPathsAndOnlyDeliversAcceptedMessages(bool inMatch)
+    public async Task SendChat_LobbyAndMatch_DeliversOnlyAcceptedMessages(bool inMatch)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ChatCallbacks hostCallbacks = new();
         ChatCallbacks guestCallbacks = new();
-        using DuplexChannelFactory<ILobbyService> hostFactory = server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
-        using DuplexChannelFactory<ILobbyService> guestFactory = server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
+        using DuplexChannelFactory<ILobbyService> hostFactory =
+            server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
+        using DuplexChannelFactory<ILobbyService> guestFactory =
+            server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
         using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
         ILobbyService host = hostFactory.CreateChannel();
         ILobbyService guest = guestFactory.CreateChannel();
@@ -246,7 +248,11 @@ public sealed class ChatNetTcpTests
         await start;
         for (int number = 0; number < MessagesPerPlayer; number++)
         {
-            bool accepted = Send(sender.Player.Chat, room, sender.Player.Session.Token, $"Mensaje {sender.Index}-{number}");
+            bool accepted = Send(
+                sender.Player.Chat,
+                room,
+                sender.Player.Session.Token,
+                $"Mensaje {sender.Index}-{number}");
             Assert.True(accepted);
         }
     }
@@ -275,7 +281,9 @@ public sealed class ChatNetTcpTests
         }
 
         string?[] invalid = [null, "", "  \t\r\n", "hola\nmundo", "hola\rmundo", "hola\u0085mundo",
-            "hola\u2028mundo", "hola\u2029mundo", new string('a', 31), string.Concat(Enumerable.Repeat("😀", 15)) + "a"];
+            "hola\u2028mundo", "hola\u2029mundo", new string('a', 31), string.Concat(Enumerable.Repeat(
+                "😀",
+                15)) + "a"];
         foreach (string? text in invalid)
         {
             FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
@@ -289,7 +297,8 @@ public sealed class ChatNetTcpTests
         Assert.Equal(ServiceMessageKeys.ChatLanguageBlocked, blocked.Detail.MessageKey);
     }
 
-    private static async Task VerifyDeliveryAsync((IChatService Chat, string Token, Guid PlayerId) sender, ChatRoom room,
+    private static async Task VerifyDeliveryAsync((IChatService Chat, string Token, Guid PlayerId) sender,
+        ChatRoom room,
         (ChatCallbacks Host, ChatCallbacks Guest) recipients)
     {
         string[] valid = ["a", new string('a', 30), "¡Sí, mañana! 🏙️", "<b>hola</b>", "O'Connor -- ;",

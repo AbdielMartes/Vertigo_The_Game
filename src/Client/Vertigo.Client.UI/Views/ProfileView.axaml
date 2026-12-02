@@ -66,7 +66,11 @@
                               RowSpacing="{DynamicResource Space4}">
                             <TextBlock Classes="profile-stat" Text="{Binding MatchesPlayed}"/>
                             <TextBlock Grid.Column="1" Classes="profile-stat" Text="{Binding MatchesWon}"/>
-                            <TextBlock Grid.Column="2" Classes="profile-stat" TextWrapping="Wrap" Text="{Binding WinRate}"/>
+                            <TextBlock
+                                Grid.Column="2"
+                                Classes="profile-stat"
+                                TextWrapping="Wrap"
+                                Text="{Binding WinRate}"/>
                             <TextBlock Grid.Row="1" Classes="vertigo-secondary" Text="{Binding MatchesPlayedText}"/>
                             <TextBlock Grid.Row="1" Grid.Column="1"
                                        Classes="vertigo-secondary" Text="{Binding MatchesWonText}"/>

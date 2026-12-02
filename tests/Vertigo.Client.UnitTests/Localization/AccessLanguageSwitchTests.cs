@@ -5,6 +5,29 @@ namespace Vertigo.Client.UnitTests.Localization;
 
 public sealed class AccessLanguageSwitchTests
 {
+    [Fact]
+    public void Get_AfterApplicationLanguageChanges_UsesSelectedCultureInsteadOfAmbientCulture()
+    {
+        CultureInfo previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en");
+            CultureInfo selected = CultureInfo.GetCultureInfo("en");
+            TextLocalizer localizer = new(() => selected);
+
+            selected = CultureInfo.GetCultureInfo("es");
+            string signInTitle = localizer.Get("Access.SignInTitle");
+            string checkConnection = localizer.Get("Connection.Check");
+
+            Assert.Equal("Accede al juego", signInTitle);
+            Assert.Equal("Comprobar conexión", checkConnection);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
     [Theory]
     [InlineData("es", "Bienvenidos", "Registrarse")]
     [InlineData("en", "Welcome", "Register")]

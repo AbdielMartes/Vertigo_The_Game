@@ -31,7 +31,8 @@ public sealed class RankingProfileTests
         Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
         Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
         SeedRanking(database, viewerId, friendId, strangerId, blockerId);
-        using ChannelFactory<IStatisticsService> factory = server.CreateFactory<IStatisticsService>("/StatisticsService");
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService statistics = factory.CreateChannel();
 
         try

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Results;
@@ -10,6 +11,9 @@ namespace Vertigo.Client.UI.Utilities.Settings.Services;
 public sealed class PreLoginConnection(
     ActiveServerConnection active, IServerAvailabilityProbe probe, ISessionTransportCleaner cleaner)
 {
+    private readonly object _probeGate = new();
+    private Task _probeTail = Task.CompletedTask;
+
     public ServerDestination? Destination => active.Destination;
 
     public TransportOperation? TryReserveAccess(string? token = null)
@@ -22,26 +26,72 @@ public sealed class PreLoginConnection(
         active.InvalidateVerification(reservation);
     }
 
-    internal Task<ClientResult<bool>> CheckAsync(ClientNetTcpTransport candidate)
+    internal Task<ClientResult<bool>> CheckAsync(ClientNetTcpTransport candidate, CancellationToken cancellation)
     {
-        return Task.Run(() => probe.Check(candidate));
+        return SerializeAsync(() => ProbeAsync(candidate, cancellation), cancellation);
     }
 
-    internal async Task<ConnectionAttempt> ConnectAsync(ClientNetTcpTransport candidate, Func<bool> isCurrent,
-        Func<bool> save)
+    internal Task<ConnectionAttempt> ConnectAsync(ClientNetTcpTransport candidate,
+        (Func<bool> IsCurrent, Func<bool> Save) actions, CancellationToken cancellation)
+    {
+        return SerializeAsync(() => ConnectCoreAsync(candidate, actions, cancellation), cancellation);
+    }
+
+    private Task<TResult> SerializeAsync<TResult>(Func<Task<TResult>> operation, CancellationToken cancellation)
+    {
+        Task previous;
+        TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_probeGate)
+        {
+            previous = _probeTail;
+            _probeTail = released.Task;
+        }
+
+        return RunAfterAsync((previous, released), operation, cancellation);
+    }
+
+    private static async Task<TResult> RunAfterAsync<TResult>(
+        (Task Previous, TaskCompletionSource Released) queue, Func<Task<TResult>> operation,
+        CancellationToken cancellation)
+    {
+        try
+        {
+            await queue.Previous;
+            cancellation.ThrowIfCancellationRequested();
+            return await operation();
+        }
+        finally
+        {
+            queue.Released.SetResult();
+        }
+    }
+
+    private Task<ClientResult<bool>> ProbeAsync(ClientNetTcpTransport candidate, CancellationToken cancellation)
+    {
+        return Task.Run(() => probe.Check(candidate, cancellation), cancellation);
+    }
+
+    private async Task<ConnectionAttempt> ConnectCoreAsync(ClientNetTcpTransport candidate,
+        (Func<bool> IsCurrent, Func<bool> Save) actions, CancellationToken cancellation)
     {
         using ServerConnectionChange? change = active.TryBeginChange();
         ConnectionAttempt attempt = new(ConnectionOutcome.Busy);
         if (change is not null)
         {
-            ClientResult<bool> checkedServer = await CheckAsync(candidate);
+            ClientResult<bool> checkedServer = await ProbeAsync(candidate, cancellation);
+            cancellation.ThrowIfCancellationRequested();
             attempt = new ConnectionAttempt(ConnectionOutcome.Discarded);
-            if (isCurrent())
+            if (actions.IsCurrent())
             {
-                attempt = checkedServer.IsSuccess && checkedServer.Value
-                    ? await CommitAsync(candidate, change, save)
-                    : new ConnectionAttempt(ConnectionOutcome.ProbeFailed, checkedServer.IsSuccess
-                        ? FailureKind.ProtocolFailure : checkedServer.Failure);
+                if (checkedServer.IsSuccess && checkedServer.Value)
+                {
+                    attempt = await CommitAsync(candidate, change, actions.Save);
+                }
+                else
+                {
+                    FailureKind failure = checkedServer.IsSuccess ? FailureKind.ProtocolFailure : checkedServer.Failure;
+                    attempt = new ConnectionAttempt(ConnectionOutcome.ProbeFailed, failure);
+                }
             }
         }
 

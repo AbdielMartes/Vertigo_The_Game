@@ -94,7 +94,10 @@ public sealed class SessionIdentityResolver : ISessionIdentityResolver
         SessionIdentity identity = Require(token, operation);
         if (identity.IsGuest)
         {
-            LogSecurityEvent(UnauthorizedAccessEvent, operation, (DeniedResult, "RegisteredPlayerRequired", identity.PlayerId));
+            LogSecurityEvent(
+                UnauthorizedAccessEvent,
+                operation,
+                (DeniedResult, "RegisteredPlayerRequired", identity.PlayerId));
             throw CreateUnauthorizedFault();
         }
 
@@ -111,7 +114,8 @@ public sealed class SessionIdentityResolver : ISessionIdentityResolver
 
         using (IDisposable? scope = _logger.BeginScope(properties))
         {
-            _logger.LogWarning(eventId, "Session access {Result} for {Operation}. Reason: {Reason}. PlayerId: {PlayerId}",
+            _logger.LogWarning(eventId,
+                "Session access {Result} for {Operation}. Reason: {Reason}. PlayerId: {PlayerId}",
                 rejection.Result, operation, rejection.Reason, rejection.PlayerId);
         }
     }

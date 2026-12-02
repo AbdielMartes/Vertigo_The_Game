@@ -1,6 +1,6 @@
-using Vertigo.Testing;
 using Vertigo.Client.UI.ViewModels.Presentation;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.UnitTests.Matches;
 

@@ -2,10 +2,10 @@ using CoreWCF;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
-using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
-using Vertigo.Server.PlayerManagement.Authentication.Models;
 using Vertigo.Server.DataAccess.Repositories;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
+using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
+using Vertigo.Server.PlayerManagement.Authentication.Models;
 using Vertigo.Server.PlayerManagement.Pagination;
 
 namespace Vertigo.Server.PlayerManagement.Blocking.Services;

@@ -129,6 +129,45 @@ public sealed class ServerSelectionNetTcpTests
     }
 
     [Fact]
+    public async Task Check_CanceledDuringNetTcpHandshake_ClosesTheSocket()
+    {
+        using TestCertificates material = new();
+        using TcpListener endpoint = new(IPAddress.Loopback, 0);
+        endpoint.Start();
+        int port = ((IPEndPoint)endpoint.LocalEndpoint).Port;
+        ClientNetTcpTransport candidate = new("127.0.0.1", port, material.RootPath);
+        using CancellationTokenSource cancellation = new();
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(8));
+        Task<ClientResult<bool>> pending = Task.Run(() => new ServerAvailabilityProbe().Check(
+            candidate, cancellation.Token));
+        using TcpClient reachability = await endpoint.AcceptTcpClientAsync(deadline.Token);
+        using NetworkStream reachabilityStream = reachability.GetStream();
+        Assert.Equal(0, await reachabilityStream.ReadAsync(new byte[1], deadline.Token));
+        using TcpClient connection = await endpoint.AcceptTcpClientAsync(deadline.Token);
+
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(deadline.Token));
+
+        Assert.True(pending.IsCompleted);
+        using NetworkStream stream = connection.GetStream();
+        byte[] buffer = new byte[512];
+        int received;
+        try
+        {
+            do
+            {
+                received = await stream.ReadAsync(buffer, deadline.Token);
+            }
+            while (received > 0);
+        }
+        catch (IOException ex) when (ex.InnerException is SocketException
+            { SocketErrorCode: SocketError.ConnectionReset })
+        {
+            // Abort may reset the connection instead of sending an orderly EOF.
+        }
+    }
+
+    [Fact]
     public async Task Check_TrustedEndpointWithoutAvailabilityOperation_RejectsConnection()
     {
         await using LobbyHarness host = await LobbyHarness.StartAsync();

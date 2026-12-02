@@ -1,9 +1,7 @@
-using System;
 using System.ServiceModel;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Localization.Services;
 using Vertigo.Contracts.Models;
-using Xunit;
 
 namespace Vertigo.Client.UnitTests.Matches;
 
@@ -22,7 +20,9 @@ public sealed class MatchBoardErrorHandlingTests
     [Fact]
     public void FromException_NetworkFailure_ReturnsConnectionMessage()
     {
-        string actual = _errors.FromException(new EndpointNotFoundException("Test endpoint unavailable."), "Error.Unknown");
+        string actual = _errors.FromException(
+            new EndpointNotFoundException("Test endpoint unavailable."),
+            "Error.Unknown");
 
         Assert.Equal("Error.Connection", actual);
     }

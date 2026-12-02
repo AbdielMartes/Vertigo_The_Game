@@ -1,6 +1,8 @@
+using System.Net;
+using System.Net.NetworkInformation;
 using System.Security.Cryptography;
-using System.Text;
 using System.ServiceModel;
+using System.Text;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
@@ -25,6 +27,35 @@ public sealed class ActiveServerConnection(PlayerSession sessions) : IClientTran
                 return _current?.Destination;
             }
         }
+    }
+
+    public bool IsLocalNetworkUnavailable()
+    {
+        return IsLocalNetworkUnavailable(Destination, NetworkInterface.GetIsNetworkAvailable);
+    }
+
+    internal static bool IsLocalNetworkUnavailable(ServerDestination? destination, Func<bool> isAvailable)
+    {
+        bool unavailable = false;
+        if (destination is not null && !IsLoopback(destination.Host))
+        {
+            try
+            {
+                unavailable = !isAvailable();
+            }
+            catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
+            {
+                // Without an observation, the transport failure keeps its generic presentation.
+            }
+        }
+
+        return unavailable;
+    }
+
+    private static bool IsLoopback(string host)
+    {
+        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || (IPAddress.TryParse(host, out IPAddress? address) && IPAddress.IsLoopback(address));
     }
 
     public ServerConnectionChange? TryBeginChange()

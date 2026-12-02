@@ -1,7 +1,7 @@
-using Microsoft.Extensions.DependencyInjection;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.ServiceModel;
+using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Endpoints;
@@ -62,7 +62,7 @@ public sealed class ClientNetTcpTransportTests
     [InlineData(ServiceEndpoints.ChatServicePath, "/ChatService")]
     [InlineData(ServiceEndpoints.LobbyServicePath, "/LobbyService")]
     [InlineData(ServiceEndpoints.StatisticsServicePath, "/StatisticsService")]
-    public void CreateEndpoint_UsesConfiguredPortAndServicePath(string path, string expectedPath)
+    public void CreateEndpoint_ValidService_UsesConfiguredPortAndPath(string path, string expectedPath)
     {
         ClientNetTcpTransport transport = new("127.0.0.1", 18081);
         Uri uri = transport.CreateEndpoint(path).Uri;
@@ -75,7 +75,7 @@ public sealed class ClientNetTcpTransportTests
     [Theory]
     [InlineData(0)]
     [InlineData(65536)]
-    public void Constructor_RejectsInvalidPort(int port)
+    public void Constructor_InvalidPort_Throws(int port)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new ClientNetTcpTransport("127.0.0.1", port));
     }
@@ -88,7 +88,7 @@ public sealed class ClientNetTcpTransportTests
     [InlineData("::1%2")]
     [InlineData("127.0.0.1@example.test")]
     [InlineData("127.0.0.1:8081")]
-    public void Constructor_RejectsInvalidDestination(string host)
+    public void Constructor_InvalidDestination_Throws(string host)
     {
         Assert.Throws<ArgumentException>(() => new ClientNetTcpTransport(host, 8081));
     }
@@ -96,7 +96,7 @@ public sealed class ClientNetTcpTransportTests
     [Theory]
     [InlineData("/Unknown")]
     [InlineData("net.tcp://127.0.0.1:8081/Lobby")]
-    public void CreateEndpoint_RejectsUnknownPath(string path)
+    public void CreateEndpoint_UnknownServicePath_Throws(string path)
     {
         ClientNetTcpTransport transport = new("127.0.0.1", 8081);
         Assert.Throws<ArgumentException>(() => transport.CreateEndpoint(path));
@@ -115,7 +115,7 @@ public sealed class ClientNetTcpTransportTests
     }
 
     [Fact]
-    public void CreateBinding_PreservesTimeoutAndReturnsIndependentBindings()
+    public void CreateBinding_RepeatCall_PreservesTimeoutAndReturnsIndependentBindings()
     {
         ClientNetTcpTransport transport = new("127.0.0.1", 8081);
         NetTcpBinding first = transport.CreateBinding();

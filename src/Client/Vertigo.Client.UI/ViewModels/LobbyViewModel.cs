@@ -1,11 +1,8 @@
 using System;
-using System.Linq;
-using System.Threading.Tasks;
 using System.Collections.ObjectModel;
-using Vertigo.Client.UI.Resources;
-using Vertigo.Client.UI.ViewModels.Presentation;
-using Vertigo.Client.UI.ViewModels.Social;
+using System.Linq;
 using System.ServiceModel;
+using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -13,13 +10,17 @@ using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
-using Vertigo.Contracts.Faults;
-using Vertigo.Contracts.Models;
-using Vertigo.Client.UI.ViewModels.Dependencies;
-using Vertigo.Client.UI.ViewModels.Lifecycle;
+using Vertigo.Client.UI.Resources;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
+using Vertigo.Client.UI.ViewModels.Dependencies;
+using Vertigo.Client.UI.ViewModels.Lifecycle;
+using Vertigo.Client.UI.ViewModels.Presentation;
+using Vertigo.Client.UI.ViewModels.Social;
+using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels;
 
@@ -428,8 +429,7 @@ public sealed class LobbyViewModel : ObservableObject, IDisposable, INavigationA
 
     private async Task RefreshInvalidatedPreparationAsync(long? session, long generation)
     {
-        if (!_disposed && !_isRefreshingInvalidPreparation && session is not null && IsCurrentSession(session)
-            && generation == _lobbyGeneration && !string.IsNullOrEmpty(LobbyCode))
+        if (session is long active && CanRefreshInvalidatedPreparation(active, generation))
         {
             _isRefreshingInvalidPreparation = true;
             try
@@ -441,9 +441,9 @@ public sealed class LobbyViewModel : ObservableObject, IDisposable, INavigationA
                     ApplyPreparation(preparation);
                 }
             }
-            catch (Exception ex) when (ex is FaultException || CommunicationFailureClassifier.IsTransportFailure(ex))
+            catch (Exception ex)
             {
-                HandleServiceFailure(ex, session.Value, "Error.Unknown");
+                HandleServiceFailure(ex, active, "Error.Unknown");
             }
             finally
             {
@@ -453,6 +453,12 @@ public sealed class LobbyViewModel : ObservableObject, IDisposable, INavigationA
                 }
             }
         }
+    }
+
+    private bool CanRefreshInvalidatedPreparation(long session, long generation)
+    {
+        return !_disposed && !_isRefreshingInvalidPreparation && IsCurrentSession(session)
+            && generation == _lobbyGeneration && !string.IsNullOrEmpty(LobbyCode);
     }
 
     private void ApplyPreparation(LobbyPreparation preparation)
@@ -510,31 +516,7 @@ public sealed class LobbyViewModel : ObservableObject, IDisposable, INavigationA
             {
                 var result = await Task.Run(() => _playerSession.RunWithToken(session,
                     token => _chatClient.SendMessage(lobbyCode, text, token)));
-                if (_errors.IsUnauthorized(result))
-                {
-                    _coordinator.Invalidate(session);
-                }
-                else if (IsCurrentSession(session) && generation == _lobbyGeneration)
-                {
-                    bool blocked = result.ErrorCode == ServiceErrorCodes.ChatLanguageBlocked;
-                    if (blocked)
-                    {
-                        AddChatRow(MatchChatRow.Blocked(
-                            _playerSession.GetUsername(session), _text.Get("Chat.ExplicitContent")));
-                    }
-
-                    if (blocked || (result.IsSuccess && result.Value))
-                    {
-                        if (MessageText == text)
-                        {
-                            MessageText = string.Empty;
-                        }
-                    }
-                    else
-                    {
-                        ErrorMessage = _errors.FromResult(result, "Lobby.MessageFailed");
-                    }
-                }
+                ApplyChatResult(result, session.Value, (generation, text));
             }
             catch (Exception ex)
             {
@@ -549,6 +531,36 @@ public sealed class LobbyViewModel : ObservableObject, IDisposable, INavigationA
             }
         }
     }
+
+    private void ApplyChatResult(ClientResult<bool> result, long session, (long Generation, string Text) sent)
+    {
+        if (_errors.IsUnauthorized(result))
+        {
+            _coordinator.Invalidate(session);
+        }
+        else if (IsCurrentSession(session) && sent.Generation == _lobbyGeneration)
+        {
+            bool blocked = result.ErrorCode == ServiceErrorCodes.ChatLanguageBlocked;
+            if (blocked)
+            {
+                AddChatRow(MatchChatRow.Blocked(
+                    _playerSession.GetUsername(session), _text.Get("Chat.ExplicitContent")));
+            }
+
+            if (blocked || (result.IsSuccess && result.Value))
+            {
+                if (MessageText == sent.Text)
+                {
+                    MessageText = string.Empty;
+                }
+            }
+            else
+            {
+                ErrorMessage = _errors.FromResult(result, "Lobby.MessageFailed");
+            }
+        }
+    }
+
 
     private async Task LeaveAsync()
     {

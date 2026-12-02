@@ -1,6 +1,5 @@
 using Vertigo.Client.UI.Utilities.Validation;
 using Vertigo.Contracts.Models;
-using Xunit;
 
 namespace Vertigo.Client.UnitTests.Matches;
 
@@ -94,6 +93,7 @@ public sealed class MatchBoardNotificationRulesTests
 
     private MatchBoardChanged Change(long revision)
     {
-        return new MatchBoardChanged { LobbyCode = "ABC234", MatchId = _matchId, Revision = revision, PlayerUsername = "Jugador", CardNumber = 41, PilePosition = 1 };
+        return new MatchBoardChanged { LobbyCode = "ABC234", MatchId = _matchId, Revision = revision,
+            PlayerUsername = "Jugador", CardNumber = 41, PilePosition = 1 };
     }
 }

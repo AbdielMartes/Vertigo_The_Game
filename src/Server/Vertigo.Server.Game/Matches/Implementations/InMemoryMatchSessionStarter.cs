@@ -1,9 +1,9 @@
 using System.Text.Json;
-using Vertigo.Server.CrossCutting.Recovery;
-using Vertigo.Server.Game.Matches.Recovery;
 using Vertigo.Contracts.Internal;
-using Vertigo.Server.Game.Matches.Models;
 using Vertigo.Contracts.Models;
+using Vertigo.Server.CrossCutting.Recovery;
+using Vertigo.Server.Game.Matches.Models;
+using Vertigo.Server.Game.Matches.Recovery;
 
 namespace Vertigo.Server.Game.Matches.Implementations;
 
@@ -23,7 +23,8 @@ public sealed class InMemoryMatchSessionStarter :
     private readonly TimeProvider _timeProvider;
 
     private readonly MatchJournal? _journal;
-    private readonly Dictionary<Guid, (MatchJournal.Header Header, int Sequence, DateTimeOffset LastEvent)> _journalPositions = new();
+    private readonly Dictionary<Guid, (MatchJournal.Header Header, int Sequence,
+        DateTimeOffset LastEvent)> _journalPositions = new();
     private readonly List<(MatchCreation Creation, RecoverableLobby Lobby, IReadOnlyList<Guid> ActivePlayers)>
         _recoveredMatches = new();
 
@@ -81,6 +82,16 @@ public sealed class InMemoryMatchSessionStarter :
         DateTimeOffset lastEvent = header.Session.CreatedAtUtc;
         foreach (MatchJournal.Commit commit in _journal!.ReadEvents(header.Session.MatchId))
         {
+            if (commit.UpgradeNextRound)
+            {
+                record.ScheduleCurrentRules();
+            }
+
+            if (commit.UpgradeSpecialActions)
+            {
+                record.ScheduleSpecialActions();
+            }
+
             MatchJournal.Apply(record, commit.Entry);
             if (record.BoardRevision != commit.BoardRevision || record.LifecycleRevision != commit.LifecycleRevision)
             {
@@ -103,12 +114,18 @@ public sealed class InMemoryMatchSessionStarter :
         T result;
         try
         {
+            bool upgradeNextRound = record.ScheduleCurrentRules();
+            bool upgradeSpecial = record.ScheduleSpecialActions();
             result = operation(entry.Time);
             if (_journal is not null && previous != (record.BoardRevision, record.LifecycleRevision))
             {
                 (MatchJournal.Header header, int sequence, _) = _journalPositions[id];
                 _journal.Append(id, sequence + 1,
-                    new MatchJournal.Commit(entry, record.BoardRevision, record.LifecycleRevision));
+                    new MatchJournal.Commit(entry, record.BoardRevision, record.LifecycleRevision)
+                    {
+                        UpgradeNextRound = upgradeNextRound,
+                        UpgradeSpecialActions = upgradeSpecial
+                    });
                 _journalPositions[id] = (header, sequence + 1, entry.Time);
             }
         }
@@ -287,6 +304,33 @@ public sealed class InMemoryMatchSessionStarter :
             {
                 result = Apply(record, Entry(nameof(MatchRecord.TryUseMasterPlan), playerId, move),
                     now => record.TryUseMasterPlan(playerId, move, now));
+            }
+        }
+
+        return result;
+    }
+
+    public MatchPlacementResult TryRecycle(Guid matchId, Guid playerId, MatchRecycle move)
+    {
+        return ApplySpecialAction(matchId, (nameof(MatchRecord.TryRecycle), playerId, move),
+            (record, now) => record.TryRecycle(playerId, move, now));
+    }
+
+    public MatchPlacementResult TryInvert(Guid matchId, Guid playerId, MatchInversion move)
+    {
+        return ApplySpecialAction(matchId, (nameof(MatchRecord.TryInvert), playerId, move),
+            (record, now) => record.TryInvert(playerId, move, now));
+    }
+
+    private MatchPlacementResult ApplySpecialAction(Guid matchId, (string Kind, Guid PlayerId, object Move) action,
+        Func<MatchRecord, DateTimeOffset, MatchPlacementResult> apply)
+    {
+        MatchPlacementResult result = MatchPlacementResult.MatchUnavailable;
+        lock (_syncRoot)
+        {
+            if (_matchesById.TryGetValue(matchId, out MatchRecord? record))
+            {
+                result = Apply(record, Entry(action.Kind, action.PlayerId, action.Move), now => apply(record, now));
             }
         }
 
@@ -537,7 +581,10 @@ public sealed class InMemoryMatchSessionStarter :
         }
         else
         {
-            MatchJournal.Header header = new(session, request.Lobby, Guid.NewGuid());
+            MatchJournal.Header header = new(
+                session,
+                request.Lobby,
+                Guid.NewGuid()) { CurrentRules = true, SpecialActions = true };
             record = MatchJournal.CreateRecord(header);
             _journal.Start(header);
             _journalPositions.Add(session.MatchId, (header, 0, now));

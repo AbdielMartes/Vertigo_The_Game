@@ -1,8 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
+using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
-using Vertigo.Client.Networking;
 using Vertigo.Contracts.Models;
 using Vertigo.Testing;
 using static Vertigo.Testing.SmokeDiagnostic;
@@ -86,9 +86,9 @@ try
     Require(hostLobby.LeaveLobby(code, hostToken), "Host could not leave");
     Console.WriteLine("PASS: Multiplayer smoke");
 }
-catch (Exception exception)
+catch (Exception ex)
 {
-    Console.Error.WriteLine(SmokeDiagnostic.Describe("Multiplayer lobby and chat", exception));
+    await Console.Error.WriteLineAsync(SmokeDiagnostic.Describe("Multiplayer lobby and chat", ex));
     exitCode = 1;
 }
 finally

@@ -36,5 +36,14 @@ public enum MatchBoardActionKind
     InfrastructureSuspended,
 
     [EnumMember]
-    InfrastructureRestored
+    InfrastructureRestored,
+
+    [EnumMember]
+    Recycled,
+
+    [EnumMember]
+    StructuralInversion,
+
+    [EnumMember]
+    TurnSkippedNoMoves
 }

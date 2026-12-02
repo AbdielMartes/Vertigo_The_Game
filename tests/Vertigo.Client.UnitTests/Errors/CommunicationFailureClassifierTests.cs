@@ -27,7 +27,9 @@ public sealed class CommunicationFailureClassifierTests
         FailureKind result = CommunicationFailureClassifier.Classify(fault);
 
         Assert.Equal(expected, result);
-        Assert.Equal(expected == FailureKind.DependencyUnavailable, CommunicationFailureClassifier.CanReconnect(result));
+        Assert.Equal(
+            expected == FailureKind.DependencyUnavailable,
+            CommunicationFailureClassifier.CanReconnect(result));
         Assert.False(CommunicationFailureClassifier.IsTransportFailure(fault));
     }
 

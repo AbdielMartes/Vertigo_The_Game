@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Serilog;
 using Vertigo.Server.Host.Logging;
 using Xunit.Abstractions;
 
@@ -12,8 +11,8 @@ public sealed class ServerLoggingSafetyTests(ITestOutputHelper output)
     [Fact]
     public void CreateLogger_ProviderDiagnosticsContainSecrets_WritesOnlySafeMetadata()
     {
-        const string sampleSqlSecret = "FAKE_CONNECTION_PASSWORD_413";
-        const string sampleSmtpSecret = "FAKE_SMTP_PASSWORD_278";
+        const string SampleSqlSecret = "FAKE_CONNECTION_PASSWORD_413";
+        const string SampleSmtpSecret = "FAKE_SMTP_PASSWORD_278";
         DirectoryInfo root = Directory.CreateTempSubdirectory();
         try
         {
@@ -24,9 +23,9 @@ public sealed class ServerLoggingSafetyTests(ITestOutputHelper output)
                 host.Services.GetRequiredService<IHostEnvironment>()))
             {
                 logger.ForContext("SourceContext", "Microsoft.EntityFrameworkCore.Database.Command")
-                    .Error(new InvalidOperationException(sampleSqlSecret), "Command {commandText}", sampleSqlSecret);
+                    .Error(new InvalidOperationException(SampleSqlSecret), "Command {commandText}", SampleSqlSecret);
                 logger.ForContext("SourceContext", "CoreWCF.TestTransport")
-                    .Warning(new IOException(sampleSmtpSecret), "Transport {Secret}", sampleSmtpSecret);
+                    .Warning(new IOException(SampleSmtpSecret), "Transport {Secret}", SampleSmtpSecret);
             }
 
             string file = Assert.Single(Directory.GetFiles(Path.Combine(root.FullName, "Technical")));
@@ -35,8 +34,8 @@ public sealed class ServerLoggingSafetyTests(ITestOutputHelper output)
             string logs = string.Join(Environment.NewLine, events);
             Assert.Contains(nameof(InvalidOperationException), logs, StringComparison.Ordinal);
             Assert.Contains(nameof(IOException), logs, StringComparison.Ordinal);
-            Assert.DoesNotContain(sampleSqlSecret, logs, StringComparison.Ordinal);
-            Assert.DoesNotContain(sampleSmtpSecret, logs, StringComparison.Ordinal);
+            Assert.DoesNotContain(SampleSqlSecret, logs, StringComparison.Ordinal);
+            Assert.DoesNotContain(SampleSmtpSecret, logs, StringComparison.Ordinal);
             output.WriteLine(logs);
         }
         finally

@@ -13,4 +13,10 @@ public sealed class MatchRoundSummary
 
     [DataMember]
     public List<MatchRoundPlayerScore> Players { get; set; } = new();
+
+    [DataMember(EmitDefaultValue = false)]
+    public bool ClosedWithoutMoves { get; set; }
+
+    [DataMember(EmitDefaultValue = false)]
+    public long? GlobalClosureRevision { get; set; }
 }

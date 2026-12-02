@@ -14,7 +14,9 @@ public sealed class SessionCoordinatorTests
         PlayerSession state = new(TimeProvider.System);
         UserSession previous = PlayerSessionTests.CreateSession("old");
         state.SetSession(previous);
-        FakeAuthClient client = new() { LoginResult = ClientResult<UserSession>.BusinessFailure("INVALID_CREDENTIALS", "ErrorInvalidCredentials") };
+        FakeAuthClient client = new() { LoginResult = ClientResult<UserSession>.BusinessFailure(
+            "INVALID_CREDENTIALS",
+            "ErrorInvalidCredentials") };
         SessionCoordinator coordinator = new(client, state);
 
         ClientResult<UserSession> result = coordinator.Login("wrong", "wrong");
@@ -29,7 +31,8 @@ public sealed class SessionCoordinatorTests
         PlayerSession state = new(TimeProvider.System);
         UserSession active = PlayerSessionTests.CreateSession("current");
         state.SetSession(active);
-        FakeAuthClient client = new() { LogoutResult = ClientResult<bool>.TechnicalFailure(FailureKind.ServerUnreachable) };
+        FakeAuthClient client = new() { LogoutResult =
+            ClientResult<bool>.TechnicalFailure(FailureKind.ServerUnreachable) };
         SessionCoordinator coordinator = new(client, state);
 
         ClientResult<bool> result = coordinator.Logout();
@@ -156,7 +159,8 @@ public sealed class SessionCoordinatorTests
 
     private sealed class FakeAuthClient : IAuthClient
     {
-        public ClientResult<UserSession> LoginResult { get; set; } = ClientResult<UserSession>.TechnicalFailure(FailureKind.Unexpected);
+        public ClientResult<UserSession> LoginResult { get; set; } =
+            ClientResult<UserSession>.TechnicalFailure(FailureKind.Unexpected);
         public ClientResult<bool> LogoutResult { get; set; } = ClientResult<bool>.Success(true);
         public Func<LoginCredentials, ClientResult<UserSession>>? OnLogin { get; set; }
         public Func<string, ClientResult<bool>>? OnLogout { get; set; }

@@ -1,0 +1,57 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DrawingImage x:Key="IllustrationAccessSkyline">
+        <DrawingGroup>
+            <GeometryDrawing Brush="Transparent" Geometry="M 0,0 H 560 V 352 H 0 Z"/>
+            <GeometryDrawing Geometry="
+            M 16,12 V 338 M 40,12 V 338 M 64,12 V 338 M 88,12 V 338 M 112,12 V 338 M 136,12 V 338 M 160,12 V 338 M
+            184,12 V 338 M 208,12 V 338 M 232,12 V 338 M 256,12 V 338 M 280,12 V 338 M 304,12 V 338 M 328,12 V 338
+            M 352,12 V 338 M 376,12 V 338 M 400,12 V 338 M 424,12 V 338 M 448,12 V 338 M 472,12 V 338 M 496,12 V
+            338 M 520,12 V 338 M 544,12 V 338 M 12,20 H 548 M 12,44 H 548 M 12,68 H 548 M 12,92 H 548 M 12,116 H
+            548 M 12,140 H 548 M 12,164 H 548 M 12,188 H 548 M 12,212 H 548 M 12,236 H 548 M 12,260 H 548 M 12,284
+            H 548 M 12,308 H 548 M 12,332 H 548">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="1" Brush="{StaticResource ColorBlueprintGrid}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+            <GeometryDrawing Brush="{StaticResource ColorBlueprintFar}"
+                             Geometry="M 17,315 V 258 H 43 V 213 H 79 V 315 Z
+                                       M 139,316 V 158 H 176 V 130 H 205 V 316 Z
+                                       M 410,317 V 211 H 459 V 174 H 510 V 249 H 542 V 317 Z"/>
+            <GeometryDrawing Brush="{StaticResource ColorBlueprintNear}"
+                             Geometry="M 85,314 V 227 L 123,215 166,225 V 314 Z
+                                       M 185,314 V 82 L 256,58 322,74 V 314 Z
+                                       M 321,314 V 148 L 377,132 444,145 V 314 Z">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="2" Brush="{StaticResource ColorBlueprintDetail}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+            <GeometryDrawing Brush="{StaticResource ColorBlueprintPanel}"
+                             Geometry="M 246,95 L 322,74 V 314 H 246 Z
+                                       M 390,160 L 444,145 V 314 H 390 Z
+                                       M 122,238 L 166,225 V 314 H 122 Z"/>
+            <GeometryDrawing Geometry="
+            M 185,100 L 246,113 322,93 M 185,122 L 246,135 322,115 M 185,144 L 246,157 322,137 M 185,166 L 246,179
+            322,159 M 185,188 L 246,201 322,181 M 185,210 L 246,223 322,203 M 185,232 L 246,245 322,225 M 185,254
+            L 246,267 322,247 M 185,276 L 246,289 322,269 M 321,168 L 390,181 444,166 M 321,190 L 390,203 444,188
+            M 321,212 L 390,225 444,210 M 321,234 L 390,247 444,232 M 321,256 L 390,269 444,254 M 321,278 L
+            390,291 444,276 M 85,243 L 122,253 166,239 M 85,263 L 122,273 166,259 M 85,283 L 122,293 166,279
+            M 246,95 V 314 M 390,160 V 314 M 122,238 V 314 M 31,314 H 526 M 48,326 H 510
+            M 207,87 V 305 M 226,93 V 305 M 270,89 V 305 M 295,83 V 305
+            M 345,152 V 305 M 368,157 V 305 M 416,154 V 305">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="1" Brush="{StaticResource ColorBlueprintDetail}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+            <GeometryDrawing Geometry="M 185,82 L 246,95 322,74 M 321,148 L 390,160 444,145
+                                       M 85,227 L 122,238 166,225 M 256,57 V 27 H 385 L 419,48 H 271
+                                       M 385,27 V 48 M 271,27 L 296,48 321,27 346,48 371,27
+                                       M 402,48 V 103 M 397,103 Q 402,111 407,103
+                                       M 207,144 L 226,148 M 270,148 L 295,141 M 345,194 L 368,198
+                                       M 416,225 L 435,220 M 97,265 L 115,269">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="2" Brush="{StaticResource ColorBlueprintHighlight}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingGroup>
+    </DrawingImage>
+</ResourceDictionary>

@@ -1,4 +1,3 @@
-using Vertigo.Testing;
 using System.ServiceModel;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Contracts.Callbacks;
@@ -8,6 +7,7 @@ using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Models;
 using Vertigo.Server.Matchmaking.Lobbies.Services;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 
@@ -21,7 +21,8 @@ public sealed class MatchReconnectDeadlineNetTcpTests
     {
         MatchClock clock = new();
         await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
-        using DuplexChannelFactory<ILobbyService> channels = server.CreateDuplexFactory<ILobbyService>(new LobbyCallback());
+        using DuplexChannelFactory<ILobbyService> channels =
+            server.CreateDuplexFactory<ILobbyService>(new LobbyCallback());
         Player[] players = Enumerable.Range(0, 3)
             .Select(_ => new Player(server.Guests.Create(), channels.CreateChannel())).ToArray();
 
@@ -200,8 +201,11 @@ public sealed class MatchReconnectDeadlineNetTcpTests
         Assert.NotNull(update.Turn);
         Assert.Equal(access.Player.PlayerId, Assert.Single(received.Board.ExpulsionVotes).TargetPlayerId);
         Assert.Null(update.Rounds);
-        Assert.Null(update.Hand);
+        Assert.NotNull(update.Hand);
+        Assert.Equal(access.Player.PlayerId, update.Hand.PlayerId);
         Assert.Equal(previous.Hand!.Cards, received.Hand!.Cards);
+        Assert.Equal(previous.Hand.RecyclesRemaining, received.Hand.RecyclesRemaining);
+        Assert.Equal(previous.Hand.InversionAvailable, received.Hand.InversionAvailable);
     }
 
     private static void VerifyAccepted(ILobbyService channel, MatchPresenceRequest request, MatchPrivateHand original)

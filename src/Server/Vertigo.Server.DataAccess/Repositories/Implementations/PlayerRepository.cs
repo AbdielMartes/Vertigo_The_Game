@@ -66,18 +66,18 @@ public class PlayerRepository : IPlayerRepository
         return affectedRows >= ExpectedAffectedRows;
     }
 
-    public PlayerProfileUpdateResult UpdateProfile(Guid playerId, string username, string? countryCode, int? avatarId)
+    public PlayerProfileUpdateResult UpdateProfile(Guid playerId, PlayerProfileChanges changes)
     {
         PlayerProfileUpdateResult result = PlayerProfileUpdateResult.Updated;
         try
         {
             int affectedRows = _context.Players
                 .Where(player => player.PlayerId == playerId && !_context.Players.Any(other =>
-                    other.PlayerId != playerId && other.Username == username))
+                    other.PlayerId != playerId && other.Username == changes.Username))
                 .ExecuteUpdate(setters => setters
-                    .SetProperty(player => player.Username, username)
-                    .SetProperty(player => player.CountryCode, countryCode)
-                    .SetProperty(player => player.AvatarId, avatarId));
+                    .SetProperty(player => player.Username, changes.Username)
+                    .SetProperty(player => player.CountryCode, changes.CountryCode)
+                    .SetProperty(player => player.AvatarId, changes.AvatarId));
 
             if (affectedRows != ExpectedAffectedRows)
             {

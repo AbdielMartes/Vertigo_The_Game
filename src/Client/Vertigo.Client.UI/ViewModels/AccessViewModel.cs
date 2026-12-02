@@ -4,15 +4,15 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
-using Vertigo.Client.Networking.Results;
-using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Results;
+using Vertigo.Client.Networking.Sessions.Interfaces;
+using Vertigo.Client.Networking.Transport;
+using Vertigo.Client.UI.Utilities.Localization.Interfaces;
+using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
-using Vertigo.Client.UI.Utilities.Localization.Interfaces;
-using Vertigo.Client.Networking.Sessions.Interfaces;
 using Vertigo.Contracts.Models;
-using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
 using Vertigo.Registration;
 
 namespace Vertigo.Client.UI.ViewModels;
@@ -22,6 +22,7 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
     private readonly ISessionCoordinator _sessions;
     private readonly PlayerSession _playerSession;
     private int _accessRevision;
+    private Task _connectionInitialization = Task.CompletedTask;
     private readonly IAccountClient _accounts;
     private readonly INavigator _navigation;
     private readonly IClientErrorText _errors;
@@ -30,17 +31,19 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
     private string _username = string.Empty;
     private string _password = string.Empty;
     private string _errorMessage = string.Empty;
+    private string? _localErrorKey;
     private bool _isBusy;
+    private bool _isClosing;
     private bool _isRegistering;
     private string _registerUsername = string.Empty;
     private string _registerEmail = string.Empty;
     private string _registerPassword = string.Empty;
     private string _confirmPassword = string.Empty;
     private string _registrationMessage = string.Empty;
-    private string _registerUsernameError = string.Empty;
-    private string _registerEmailError = string.Empty;
-    private string _registerPasswordError = string.Empty;
-    private string _confirmPasswordError = string.Empty;
+    private FieldValidationError _registerUsernameError;
+    private FieldValidationError _registerEmailError;
+    private FieldValidationError _registerPasswordError;
+    private FieldValidationError _confirmPasswordError;
 
     public AccessViewModel(AccessContext context, IAccountClient accounts, AccessConnectionViewModel connection)
     {
@@ -64,7 +67,21 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
 
     public AccessConnectionViewModel Connection { get; }
 
-    public bool CanAuthenticate => Connection.CanAuthenticate && !IsBusy;
+    public bool CanAuthenticate => Connection.CanAuthenticate && !IsBusy && !IsClosing;
+
+    public bool IsClosing
+    {
+        get => _isClosing;
+        private set
+        {
+            if (SetProperty(ref _isClosing, value))
+            {
+                OnPropertyChanged(nameof(CanAuthenticate));
+                OnPropertyChanged(nameof(ShowProgress));
+                OnPropertyChanged(nameof(ProgressText));
+            }
+        }
+    }
 
     public string Username
     {
@@ -81,7 +98,11 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
     public string ErrorMessage
     {
         get => _errorMessage;
-        private set => SetProperty(ref _errorMessage, value);
+        private set
+        {
+            _localErrorKey = null;
+            SetProperty(ref _errorMessage, value);
+        }
     }
 
     public bool IsBusy
@@ -92,6 +113,7 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
             if (SetProperty(ref _isBusy, value))
             {
                 OnPropertyChanged(nameof(CanAuthenticate));
+                OnPropertyChanged(nameof(ShowProgress));
             }
         }
     }
@@ -135,30 +157,23 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
         private set => SetProperty(ref _registrationMessage, value);
     }
 
-    public string RegisterUsernameError
-    {
-        get => _registerUsernameError;
-        private set => SetProperty(ref _registerUsernameError, value);
-    }
+    public string RegisterUsernameError => GetValidationText("Username", _registerUsernameError);
+    public bool HasRegisterUsernameError => _registerUsernameError != FieldValidationError.None;
 
-    public string RegisterEmailError
-    {
-        get => _registerEmailError;
-        private set => SetProperty(ref _registerEmailError, value);
-    }
+    public string RegisterEmailError => GetValidationText("Email", _registerEmailError);
+    public bool HasRegisterEmailError => _registerEmailError != FieldValidationError.None;
 
-    public string RegisterPasswordError
-    {
-        get => _registerPasswordError;
-        private set => SetProperty(ref _registerPasswordError, value);
-    }
+    public string RegisterPasswordError => GetValidationText("Password", _registerPasswordError);
+    public bool HasRegisterPasswordError => _registerPasswordError != FieldValidationError.None;
 
-    public string ConfirmPasswordError
-    {
-        get => _confirmPasswordError;
-        private set => SetProperty(ref _confirmPasswordError, value);
-    }
+    public string ConfirmPasswordError => GetValidationText("ConfirmPassword", _confirmPasswordError);
+    public bool HasConfirmPasswordError => _confirmPasswordError != FieldValidationError.None;
 
+    public string BrandText => _text.Get("Access.Brand");
+    public string GameSubtitleText => _text.Get("Access.GameSubtitle");
+    public string SignInTitleText => _text.Get("Access.SignInTitle");
+    public string ExitText => _text.Get("Access.Exit");
+    public string TogglePasswordText => _text.Get("Access.TogglePassword");
     public string UsernameHint => _text.Get("Access.UsernameHint");
     public string PasswordHint => _text.Get("Access.PasswordHint");
 
@@ -168,7 +183,8 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
     public string PasswordLabel => _text.Get("Access.Password");
     public string LoginText => _text.Get("Access.Login");
     public string GuestText => _text.Get("Access.Guest");
-    public string ProgressText => _text.Get("Access.Progress");
+    public bool ShowProgress => IsBusy || IsClosing;
+    public string ProgressText => _text.Get(IsClosing ? "Access.Closing" : "Access.Progress");
     public string ErrorHeadingText => _text.Get("Access.ErrorHeading");
     public string HelpText => _text.Get("Access.Help");
     public string RegisterText => _text.Get("Access.Register");
@@ -184,6 +200,11 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
 
     private void NotifyLocalizationChanged()
     {
+        OnPropertyChanged(nameof(BrandText));
+        OnPropertyChanged(nameof(GameSubtitleText));
+        OnPropertyChanged(nameof(SignInTitleText));
+        OnPropertyChanged(nameof(ExitText));
+        OnPropertyChanged(nameof(TogglePasswordText));
         OnPropertyChanged(nameof(TitleText));
         OnPropertyChanged(nameof(DescriptionText));
         OnPropertyChanged(nameof(UsernameLabel));
@@ -201,6 +222,17 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
         OnPropertyChanged(nameof(BackText));
         OnPropertyChanged(nameof(UsernameHint));
         OnPropertyChanged(nameof(PasswordHint));
+        NotifyRegistrationErrors();
+        if (_localErrorKey is { } key)
+        {
+            SetLocalError(key);
+        }
+    }
+
+    private void SetLocalError(string key)
+    {
+        ErrorMessage = _text.Get(key);
+        _localErrorKey = key;
     }
 
     private void ShowRegistration()
@@ -265,16 +297,25 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
         FieldValidationError password = RegistrationRules.ValidatePassword(RegisterPassword);
         FieldValidationError confirmation = RegistrationRules.ValidateConfirmation(RegisterPassword, ConfirmPassword);
 
-        RegisterUsernameError = GetValidationText("Username", username);
-        RegisterEmailError = GetValidationText("Email", email);
-        RegisterPasswordError = GetValidationText("Password", password);
-        ConfirmPasswordError = GetValidationText("ConfirmPassword", confirmation);
+        _registerUsernameError = username;
+        _registerEmailError = email;
+        _registerPasswordError = password;
+        _confirmPasswordError = confirmation;
+        NotifyRegistrationErrors();
 
         bool isValid = username == FieldValidationError.None
             && email == FieldValidationError.None
             && password == FieldValidationError.None
             && confirmation == FieldValidationError.None;
-        ErrorMessage = isValid ? string.Empty : _text.Get("Access.RegistrationInvalid");
+        if (isValid)
+        {
+            ErrorMessage = string.Empty;
+        }
+        else
+        {
+            SetLocalError("Access.RegistrationInvalid");
+        }
+
         return isValid;
     }
 
@@ -290,10 +331,23 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
 
     private void ClearRegistrationErrors()
     {
-        RegisterUsernameError = string.Empty;
-        RegisterEmailError = string.Empty;
-        RegisterPasswordError = string.Empty;
-        ConfirmPasswordError = string.Empty;
+        _registerUsernameError = FieldValidationError.None;
+        _registerEmailError = FieldValidationError.None;
+        _registerPasswordError = FieldValidationError.None;
+        _confirmPasswordError = FieldValidationError.None;
+        NotifyRegistrationErrors();
+    }
+
+    private void NotifyRegistrationErrors()
+    {
+        OnPropertyChanged(nameof(RegisterUsernameError));
+        OnPropertyChanged(nameof(RegisterEmailError));
+        OnPropertyChanged(nameof(RegisterPasswordError));
+        OnPropertyChanged(nameof(ConfirmPasswordError));
+        OnPropertyChanged(nameof(HasRegisterUsernameError));
+        OnPropertyChanged(nameof(HasRegisterEmailError));
+        OnPropertyChanged(nameof(HasRegisterPasswordError));
+        OnPropertyChanged(nameof(HasConfirmPasswordError));
     }
 
     private void ClearRegistrationSecrets()
@@ -308,7 +362,7 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
         {
             if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password))
             {
-                ErrorMessage = _text.Get("Access.MissingCredentials");
+                SetLocalError("Access.MissingCredentials");
             }
             else
             {
@@ -339,7 +393,7 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
             using TransportOperation? reservation = Connection.TryReserveAccess();
             if (reservation is null)
             {
-                ErrorMessage = _text.Get("Connection.ChangeBusy");
+                SetLocalError("Connection.ChangeBusy");
             }
             else
             {
@@ -408,7 +462,26 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
         RegistrationMessage = string.Empty;
         IsRegistering = false;
         NotifyLocalizationChanged();
-        _ = Connection.InitializeAsync();
+        _connectionInitialization = Connection.InitializeAsync();
+    }
+
+    internal async Task PrepareToCloseAsync()
+    {
+        long sessionVersion = _playerSession.Version;
+        IsClosing = true;
+        _accessRevision++;
+        ClearAccessSecrets();
+        Connection.Dispose();
+        await Task.WhenAll(_connectionInitialization,
+            Connection.ConnectCommand.ExecutionTask ?? Task.CompletedTask,
+            Connection.SaveCommand.ExecutionTask ?? Task.CompletedTask,
+            LoginCommand.ExecutionTask ?? Task.CompletedTask,
+            GuestCommand.ExecutionTask ?? Task.CompletedTask,
+            RegisterCommand.ExecutionTask ?? Task.CompletedTask);
+        if (_playerSession.Generation is long generation && generation > sessionVersion)
+        {
+            await Task.Run(() => _sessions.Logout(generation));
+        }
     }
 
     public void OnNavigatedFrom()

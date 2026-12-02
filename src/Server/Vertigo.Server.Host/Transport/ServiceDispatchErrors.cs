@@ -46,7 +46,8 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         {
             foreach (OperationDescription operation in endpoint.Contract.Operations)
             {
-                FaultDescription? fault = operation.Faults.FirstOrDefault(item => item.DetailType == typeof(ServiceFault));
+                FaultDescription? fault = operation.Faults.FirstOrDefault(item =>
+                    item.DetailType == typeof(ServiceFault));
                 if (fault is not null && !operation.IsOneWay)
                 {
                     _operations.TryAdd(operation.Messages[0].Action, (operation.Name, fault.Action));

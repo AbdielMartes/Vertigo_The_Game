@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
-using MailKit;
 using Microsoft.Extensions.Logging;
 using MimeKit;
 using Vertigo.Server.CrossCutting.Email.Exceptions;

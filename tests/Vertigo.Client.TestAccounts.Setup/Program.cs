@@ -19,11 +19,11 @@ int exitCode = 2;
 if (string.IsNullOrWhiteSpace(hostName) || string.IsNullOrWhiteSpace(hostPassword)
     || string.IsNullOrWhiteSpace(inviteeName) || string.IsNullOrWhiteSpace(inviteePassword))
 {
-    Console.Error.WriteLine("CONFIGURATION REQUIRED: set the four VERTIGO_TEST_* variables.");
+    await Console.Error.WriteLineAsync("CONFIGURATION REQUIRED: set the four VERTIGO_TEST_* variables.");
 }
 else if (string.Equals(hostName, inviteeName, StringComparison.OrdinalIgnoreCase))
 {
-    Console.Error.WriteLine("FAIL: Test accounts must have different usernames.");
+    await Console.Error.WriteLineAsync("FAIL: Test accounts must have different usernames.");
 }
 else
 {
@@ -34,7 +34,9 @@ else
     IAuthClient authentication = provider.GetRequiredService<IAuthClient>();
 
     bool hostReady = PrepareAccount(new LoginCredentials { Username = hostName, Password = hostPassword }, "host");
-    bool inviteeReady = PrepareAccount(new LoginCredentials { Username = inviteeName, Password = inviteePassword }, "invitee");
+    bool inviteeReady = PrepareAccount(
+        new LoginCredentials { Username = inviteeName, Password = inviteePassword },
+        "invitee");
 
     bool accountsReady = hostReady && inviteeReady;
     if (accountsReady)
@@ -43,7 +45,7 @@ else
     }
     else
     {
-        Console.Error.WriteLine("FAIL: Registered test accounts are not ready.");
+        await Console.Error.WriteLineAsync("FAIL: Registered test accounts are not ready.");
     }
 
     exitCode = accountsReady ? 0 : 1;

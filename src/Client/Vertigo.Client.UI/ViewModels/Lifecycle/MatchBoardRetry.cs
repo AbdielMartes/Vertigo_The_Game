@@ -20,8 +20,7 @@ internal sealed class MatchBoardRetry(TimeProvider clock)
         if (scheduled)
         {
             _attempts = Math.Min(_attempts + 1, MaximumAttempts);
-            _delaySeconds = _delaySeconds == 0
-                ? InitialDelaySeconds : Math.Min(MaximumDelaySeconds, _delaySeconds * 2);
+            _delaySeconds = _delaySeconds == 0 ? InitialDelaySeconds : Math.Min(MaximumDelaySeconds, _delaySeconds * 2);
             _scheduledAt = clock.GetTimestamp();
         }
 

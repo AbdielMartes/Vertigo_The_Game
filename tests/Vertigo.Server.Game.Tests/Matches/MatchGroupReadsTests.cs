@@ -39,7 +39,7 @@ public sealed class MatchGroupReadsTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ReadUpdate_CancelledWithoutBallotsOrDeadlines_OnlyMaterializesTurn()
+    public void ReadUpdate_CancelledWithoutBallotsOrDeadlines_ClosesTurnAndDiscardsPrivateActions()
     {
         var (game, match) = StartMatch();
         Guid player = match.InitialHostPlayerId;
@@ -51,7 +51,11 @@ public sealed class MatchGroupReadsTests(ITestOutputHelper output)
         Assert.Equal(initial.Revision, update.BaseRevision);
         Assert.NotNull(update.Turn);
         Assert.Null(update.Turn.DeadlineUtc);
-        Assert.Null(update.Hand);
+        Assert.NotNull(update.Hand);
+        Assert.Equal(player, update.Hand.PlayerId);
+        Assert.Equal(0, update.Hand.RecyclesRemaining);
+        Assert.Equal(MatchAvailableActions.None, update.Hand.AvailableActions);
+        Assert.False(update.Hand.InversionAvailable);
         Assert.Null(update.Presence);
         Assert.Null(update.Voting);
         Assert.Null(update.Players);

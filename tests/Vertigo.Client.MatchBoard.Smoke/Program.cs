@@ -2,9 +2,9 @@ using System.ServiceModel;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.MatchBoard.Smoke;
+using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Sessions.Interfaces;
-using Vertigo.Client.Networking;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 using Vertigo.Testing;
@@ -25,24 +25,24 @@ try
     await RunExpulsionVoteAsync();
     await RunMatchExitAsync();
 }
-catch (FaultException<ServiceFault> exception)
+catch (FaultException<ServiceFault> ex)
 {
-    Console.Error.WriteLine($"FAIL BUSINESS: {exception.Detail.ErrorCode}; Key={exception.Detail.MessageKey}");
+    await Console.Error.WriteLineAsync($"FAIL BUSINESS: {ex.Detail.ErrorCode}; Key={ex.Detail.MessageKey}");
     exitCode = 1;
 }
 catch (TimeoutException)
 {
-    Console.Error.WriteLine("FAIL TIMEOUT: Match group smoke timed out.");
+    await Console.Error.WriteLineAsync("FAIL TIMEOUT: Match group smoke timed out.");
     exitCode = 1;
 }
-catch (CommunicationException exception)
+catch (CommunicationException ex)
 {
-    Console.Error.WriteLine($"FAIL TRANSPORT: {exception.GetType().Name}");
+    await Console.Error.WriteLineAsync($"FAIL TRANSPORT: {ex.GetType().Name}");
     exitCode = 1;
 }
-catch (Exception exception)
+catch (Exception ex)
 {
-    Console.Error.WriteLine($"FAIL UNEXPECTED: {exception.GetType().Name} (0x{exception.HResult:X8})");
+    await Console.Error.WriteLineAsync($"FAIL UNEXPECTED: {ex.GetType().Name} (0x{ex.HResult:X8})");
     exitCode = 1;
 }
 
@@ -101,7 +101,8 @@ static async Task<bool> RunMatchAsync()
                 lobbyCode);
             if (dismantled)
             {
-                Console.WriteLine("PASS: ROUND SUMMARY AFTER RECONNECTION, TURN EXPIRY AND ABANDONMENT FOR BOTH CLIENTS");
+                Console.WriteLine(
+            "PASS: ROUND SUMMARY AFTER RECONNECTION, TURN EXPIRY AND ABANDONMENT FOR BOTH CLIENTS");
             }
         }
     }
@@ -202,9 +203,9 @@ static void VerifyWrongTurn(
             ExpectedRevision = match.AttemptRevision
         });
     }
-    catch (FaultException<ServiceFault> exception)
+    catch (FaultException<ServiceFault> ex)
     {
-        wrongTurnDenied = exception.Detail.MessageKey == "Match.Error.NotYourTurn";
+        wrongTurnDenied = ex.Detail.MessageKey == "Match.Error.NotYourTurn";
     }
 
     Require(wrongTurnDenied, "Placement outside the player's turn was not rejected.");
@@ -229,10 +230,10 @@ static void VerifyUnearnedMasterPlan(
             ExpectedRevision = first.Revision
         });
     }
-    catch (FaultException<ServiceFault> exception)
+    catch (FaultException<ServiceFault> ex)
     {
-        planRequired = exception.Detail.ErrorCode == "MATCH_MASTER_PLAN_REQUIRED"
-            && exception.Detail.MessageKey == "Match.Error.MasterPlanRequired";
+        planRequired = ex.Detail.ErrorCode == "MATCH_MASTER_PLAN_REQUIRED"
+            && ex.Detail.MessageKey == "Match.Error.MasterPlanRequired";
     }
 
     Require(planRequired, "Using a master plan without earning one did not return the expected fault.");
@@ -249,9 +250,9 @@ static void VerifyOutsiderDenial(SmokeParticipant outsider, string lobbyCode, lo
     {
         outsider.Lobby.GetMatchPrivateHand(lobbyCode, outsider.Session.Token);
     }
-    catch (FaultException<ServiceFault> exception)
+    catch (FaultException<ServiceFault> ex)
     {
-        outsiderDenied = exception.Detail.ErrorCode == ServiceErrorCodes.LobbyNotMember;
+        outsiderDenied = ex.Detail.ErrorCode == ServiceErrorCodes.LobbyNotMember;
     }
 
     Require(outsiderDenied, "An outsider was able to read the private hand.");
@@ -266,9 +267,9 @@ static void VerifyOutsiderDenial(SmokeParticipant outsider, string lobbyCode, lo
             ExpectedRevision = revision
         });
     }
-    catch (FaultException<ServiceFault> exception)
+    catch (FaultException<ServiceFault> ex)
     {
-        outsiderDismantleDenied = exception.Detail.ErrorCode == ServiceErrorCodes.LobbyNotMember;
+        outsiderDismantleDenied = ex.Detail.ErrorCode == ServiceErrorCodes.LobbyNotMember;
     }
 
     Require(outsiderDismantleDenied, "An outsider was able to request a dismantle.");
@@ -535,9 +536,9 @@ static void VerifyRejectedVote(ILobbyClient client, MatchExpulsionVoteRequest re
     {
         client.VoteToExpelMatchPlayer(request);
     }
-    catch (FaultException<ServiceFault> exception)
+    catch (FaultException<ServiceFault> ex)
     {
-        rejected = exception.Detail.ErrorCode == expectedError;
+        rejected = ex.Detail.ErrorCode == expectedError;
     }
 
     Require(rejected, $"The server did not reject the vote with {expectedError}.");
@@ -581,9 +582,9 @@ static async Task RunMatchExitAsync()
             {
                 leaving.JoinLobby(code, firstSession.Token);
             }
-            catch (FaultException<ServiceFault> exception)
+            catch (FaultException<ServiceFault> ex)
             {
-                rejoinDenied = exception.Detail.ErrorCode == ServiceErrorCodes.LobbyAlreadyStarted;
+                rejoinDenied = ex.Detail.ErrorCode == ServiceErrorCodes.LobbyAlreadyStarted;
             }
 
             Require(rejoinDenied, "The departed player was able to rejoin the old match.");

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Endpoints;
 using Vertigo.Contracts.Interfaces;
+using Vertigo.Server.CrossCutting.Configuration;
 using Vertigo.Server.Matchmaking.Chat.Services;
 using Vertigo.Server.Matchmaking.Invitations.Services;
 using Vertigo.Server.Matchmaking.Lobbies.Services;
@@ -29,7 +30,7 @@ internal static class ServerNetTcpTransport
         if ((family == AddressFamily.InterNetwork && !Socket.OSSupportsIPv4)
             || (family == AddressFamily.InterNetworkV6 && !Socket.OSSupportsIPv6))
         {
-            throw new InvalidOperationException("The operating system does not support the configured IP family.");
+            throw StartupConfigurationError.Create("The operating system does not support the configured IP family.");
         }
 
         // Keep the validated NetTCP listener as the only listener.

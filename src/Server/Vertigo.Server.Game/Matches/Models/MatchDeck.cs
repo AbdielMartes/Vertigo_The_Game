@@ -1,15 +1,19 @@
 using System.Security.Cryptography;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Server.Game.Matches.Models;
 
 internal sealed class MatchDeck
 {
-    public const int ModuleCount = 100;
+    public const int ModuleCount = MatchBoardLimits.MaximumModule - MatchBoardLimits.OpeningModule;
     public const int InitialHandSize = 10;
 
     private readonly Queue<int> _remaining;
+    private readonly HashSet<int> _retired = new();
 
-    public MatchDeck() : this(Shuffle())
+    public int RemainingCount => _remaining.Count;
+
+    public MatchDeck() : this(Shuffle(RandomNumberGenerator.GetInt32, useLegacyRules: false))
     {
     }
 
@@ -18,19 +22,28 @@ internal sealed class MatchDeck
         _remaining = new Queue<int>(orderedModules);
     }
 
-    private static int[] Shuffle()
+    internal static int[] Shuffle(Func<int, int> choose, bool useLegacyRules)
     {
-        int[] cards = Enumerable.Range(1, ModuleCount).ToArray();
+        int first = useLegacyRules ? MatchBoardLimits.OpeningModule : MatchBoardLimits.OpeningModule + 1;
+        int[] cards = Enumerable.Range(first, MatchBoardLimits.MaximumModule - first + 1).ToArray();
         for (int index = cards.Length - 1; index > 0; index--)
         {
-            int selected = RandomNumberGenerator.GetInt32(index + 1);
+            int selected = choose(index + 1);
             (cards[index], cards[selected]) = (cards[selected], cards[index]);
         }
 
         return cards;
     }
 
-    public int RemainingCount => _remaining.Count;
+    public int Exchange(int module)
+    {
+        if (_remaining.Count == 0 || !_retired.Add(module))
+        {
+            throw new InvalidOperationException("The module cannot be exchanged with this deck.");
+        }
+
+        return _remaining.Dequeue();
+    }
 
     public void ReturnToBottom(IReadOnlyList<int> modules)
     {

@@ -5,9 +5,8 @@ using Vertigo.Contracts.Synchronization;
 
 namespace Vertigo.Server.Game.Matches.Models;
 
-internal sealed class MatchRecord
+internal sealed partial class MatchRecord
 {
-    private const int MaximumTowerCount = 6;
     private const int FirstRoundNumber = 1;
     private const int FinalRoundNumber = 3;
     private const int MaximumFloorsPerDismantle = 10;
@@ -29,7 +28,9 @@ internal sealed class MatchRecord
     private readonly Dictionary<Guid, int> _personalFloors = new();
     private readonly Dictionary<Guid, int> _masterPlans = new();
     private readonly MatchScoring _scoring = new();
-    private readonly Func<MatchDeck> _createDeck;
+    private readonly Func<bool, MatchDeck> _createDeck;
+    private bool _legacyRound;
+    private bool _upgradeNextRound;
     private readonly List<MatchBoardPile> _piles = new();
     private readonly Queue<MatchBoardMove> _recentMoves = new();
     private MatchDeck _deck;
@@ -54,22 +55,34 @@ internal sealed class MatchRecord
     private long _presenceRevision = 1;
     private long _ballotRevision = 1;
 
+    private int TowerLimit => _legacyRound ? MatchBoardLimits.LegacyMaximumPiles : MatchBoardLimits.MaximumPiles;
+
     private int ExpulsionVotesRequired => _activePlayerIds.Count / 2 + 1;
 
     public MatchRecord(MatchCreation creation, DateTimeOffset createdAtUtc)
-        : this(creation, createdAtUtc, (() => new MatchDeck(), RandomNumberGenerator.GetInt32))
+        : this(
+            creation,
+            createdAtUtc,
+            (_ => new MatchDeck(), RandomNumberGenerator.GetInt32, MatchRules.SpecialActions))
     {
     }
 
-    internal MatchRecord(
-        MatchCreation creation,
-        DateTimeOffset createdAtUtc,
-        (Func<MatchDeck> CreateDeck, Func<int, int> PickOpeningPlayer) setup)
+    internal MatchRecord(MatchCreation creation, DateTimeOffset createdAtUtc,
+        (Func<bool, MatchDeck> CreateDeck, Func<int, int> PickOpeningPlayer, bool LegacyRound) setup)
+        : this(creation, createdAtUtc, (setup.CreateDeck, setup.PickOpeningPlayer,
+            setup.LegacyRound ? MatchRules.Legacy : MatchRules.ExpandedBoard))
+    {
+    }
+
+    internal MatchRecord(MatchCreation creation, DateTimeOffset createdAtUtc,
+        (Func<bool, MatchDeck> CreateDeck, Func<int, int> PickOpeningPlayer, MatchRules Rules) setup)
     {
         Creation = creation;
         _activePlayerIds = new HashSet<Guid>(creation.PlayerIds);
         _createDeck = setup.CreateDeck;
-        _deck = _createDeck();
+        _legacyRound = setup.Rules == MatchRules.Legacy;
+        _specialActions = setup.Rules == MatchRules.SpecialActions;
+        _deck = _createDeck(_legacyRound);
         Guid opener = creation.PlayerIds[setup.PickOpeningPlayer(creation.PlayerIds.Count)];
         DealRound(opener, createdAtUtc);
         LifecycleUpdatedAt = createdAtUtc;
@@ -85,18 +98,37 @@ internal sealed class MatchRecord
             _handRevisions[playerId] = _handRevisions.GetValueOrDefault(playerId) + 1;
         }
 
+        ResetSpecialActions();
         _piles.Clear();
         _pileRevision++;
         _playerRevision++;
-        AddTower();
+        if (_legacyRound)
+        {
+            AddTower();
+        }
+        else
+        {
+            _piles.Add(new MatchBoardPile
+            {
+                Position = 1, TopCardNumber = MatchBoardLimits.OpeningModule, CardCount = 1
+            });
+        }
 
         _roundOpenerId = opener;
-        BeginTurn(opener, now);
+        BeginEligibleTurn(opener, now);
     }
 
     public MatchCreation Creation { get; }
 
     public long BoardRevision => _boardRevision;
+
+    internal int RemainingDeckCount => _deck.RemainingCount;
+
+    public bool ScheduleCurrentRules()
+    {
+        _upgradeNextRound = _legacyRound;
+        return _upgradeNextRound;
+    }
 
     public IReadOnlyList<Guid> ActivePlayers => Creation.PlayerIds.Where(_activePlayerIds.Contains).ToArray();
 
@@ -177,11 +209,14 @@ internal sealed class MatchRecord
 
     private MatchSyncUpdate ReadPublicGroups(MatchSyncCursor? known, MatchSyncCursor current)
     {
+        bool boardChanged = known?.Piles != current.Piles;
         return new MatchSyncUpdate
         {
             BaseRevision = known?.Revision,
             Cursor = current,
-            Piles = known?.Piles == current.Piles ? null : ReadPiles(),
+            Piles = boardChanged ? ReadPiles() : null,
+            RemainingDeckModules = boardChanged ? _deck.RemainingCount : null,
+            PileLimit = boardChanged ? TowerLimit : null,
             Players = known?.Players == current.Players ? null : ReadPlayers(),
             RecentMoves = known?.RecentMoves == current.RecentMoves ? null : ReadMoves(),
             Rounds = known?.Rounds == current.Rounds ? null : _scoring.ToRoundSummaries(),
@@ -329,7 +364,7 @@ internal sealed class MatchRecord
             }
             else
             {
-                ApplyModules(playerId, pile, new[] { move.CardNumber });
+                ApplyModules(playerId, pile, (new[] { move.CardNumber }, MatchBoardActionKind.Placement));
                 CompleteTurn(playerId, now);
                 result = MatchPlacementResult.Applied;
             }
@@ -382,7 +417,7 @@ internal sealed class MatchRecord
         MatchPlacementResult result = MatchPlacementResult.InvalidMasterPlanChain;
         if (pile.TopCardNumber is int top && IsValidChain(top, modules))
         {
-            ApplyModules(playerId, pile, modules);
+            ApplyModules(playerId, pile, (modules, MatchBoardActionKind.MasterPlan));
             _masterPlans[playerId]--;
             result = MatchPlacementResult.Applied;
         }
@@ -403,16 +438,16 @@ internal sealed class MatchRecord
         return valid;
     }
 
-    private void ApplyModules(Guid playerId, MatchBoardPile pile, IReadOnlyList<int> modules)
+    private void ApplyModules(Guid playerId, MatchBoardPile pile,
+        (IReadOnlyList<int> Modules, MatchBoardActionKind Kind) placement)
     {
-        MatchBoardActionKind kind = modules.Count == 1
-            ? MatchBoardActionKind.Placement : MatchBoardActionKind.MasterPlan;
-        RecordMove(playerId, (kind, pile.Position, pile.TopCardNumber), modules);
+        IReadOnlyList<int> modules = placement.Modules;
+        RecordMove(playerId, (placement.Kind, pile.Position, pile.TopCardNumber), modules);
         _hands[playerId] = _hands[playerId].Where(card => !modules.Contains(card)).ToArray();
         pile.TopCardNumber = modules[^1];
         pile.CardCount += modules.Count;
         _pileRevision++;
-        _handRevisions[playerId]++;
+        AdvanceActionHandRevisions(playerId);
     }
 
     private void RecordMove(Guid playerId, (MatchBoardActionKind Kind, int PilePosition, int? PreviousTop) action,
@@ -502,6 +537,10 @@ internal sealed class MatchRecord
 
         RefillTower(pile);
         OpenAdditionalTower();
+        if (_specialActions)
+        {
+            AdvanceActiveHands();
+        }
     }
 
     private void OpenAdditionalTower()
@@ -516,7 +555,7 @@ internal sealed class MatchRecord
         {
             RefillTower(vacant);
         }
-        else if (_piles.Count < MaximumTowerCount)
+        else if (_piles.Count < TowerLimit)
         {
             AddTower();
         }
@@ -580,7 +619,7 @@ internal sealed class MatchRecord
                 _presenceRevision++;
                 RecordMove(skippedPlayerId, (MatchBoardActionKind.TurnSkipped, 0, null), Array.Empty<int>());
                 AdvanceGameplayRevision();
-                BeginTurn(GetActivePlayersAfter(skippedPlayerId).First(), now);
+                BeginEligibleTurn(GetActivePlayersAfter(skippedPlayerId).First(), now);
                 affectedPlayerId = skippedPlayerId;
             }
         }
@@ -660,16 +699,21 @@ internal sealed class MatchRecord
             return MatchExpulsionVoteResult.AlreadyVoted;
         }
 
+        MatchExpulsionVoteResult result;
         if (ballot.AcceptedCount >= ExpulsionVotesRequired)
         {
             RemoveActivePlayer(targetId, MatchBoardActionKind.ExpelledByVote, now);
-            return MatchExpulsionVoteResult.Expelled;
+            result = MatchExpulsionVoteResult.Expelled;
+        }
+        else
+        {
+            _boardRevision++;
+            _ballotRevision++;
+            _handRevisions[voterId]++;
+            result = MatchExpulsionVoteResult.Recorded;
         }
 
-        _boardRevision++;
-        _ballotRevision++;
-        _handRevisions[voterId]++;
-        return MatchExpulsionVoteResult.Recorded;
+        return result;
     }
 
     private static bool CanRecordVote(MatchExpulsionVote vote, MatchExpulsionBallot? ballot)
@@ -706,7 +750,10 @@ internal sealed class MatchRecord
         }
 
         _deck.ReturnToBottom(_hands[playerId]);
+        _pileRevision++;
         _hands.Remove(playerId);
+        _remainingRecycles.Remove(playerId);
+        _inversions.Remove(playerId);
         _activePlayerIds.Remove(playerId);
         _presenceDeadlinesUtc.Remove(playerId);
         _disconnectedPlayerIds.Remove(playerId);
@@ -772,7 +819,12 @@ internal sealed class MatchRecord
 
     private void ContinueRound(Guid after, DateTimeOffset now, bool advanceTurn = true)
     {
-        if (_deck.RemainingCount == 0 && !_activePlayerIds.Any(CanPlaceAnyModule))
+        if (_specialActions)
+        {
+            Guid next = advanceTurn ? GetActivePlayersAfter(after).First() : _currentTurnPlayerId;
+            AdvanceToAvailableTurn(next, now, preserveDeadline: !advanceTurn);
+        }
+        else if (_deck.RemainingCount == 0 && IsRoundBlocked())
         {
             CloseRound(null, now);
         }
@@ -780,6 +832,12 @@ internal sealed class MatchRecord
         {
             BeginTurn(GetActivePlayersAfter(after).First(), now);
         }
+    }
+
+    private bool IsRoundBlocked()
+    {
+        // A remaining tower gives every player either a placement or a dismantle.
+        return _legacyRound ? !_activePlayerIds.Any(CanPlaceAnyModule) : _piles.All(pile => pile.TopCardNumber is null);
     }
 
     private void BeginTurn(Guid playerId, DateTimeOffset now)
@@ -794,7 +852,7 @@ internal sealed class MatchRecord
     {
         Dictionary<Guid, int> floors = _activePlayerIds.ToDictionary(playerId => playerId,
             playerId => _personalFloors[playerId]);
-        _scoring.AddRound(floors, closedBy);
+        _scoring.AddRound(floors, closedBy, _specialActions && closedBy is null ? _boardRevision : null);
         if (_roundNumber == FinalRoundNumber)
         {
             IReadOnlyList<Guid> players = Creation.PlayerIds.Where(_activePlayerIds.Contains).ToArray();
@@ -804,7 +862,19 @@ internal sealed class MatchRecord
         {
             Guid opener = GetActivePlayersAfter(_roundOpenerId).MinBy(_scoring.GetGlobalFloors);
             _roundNumber++;
-            _deck = _createDeck();
+            if (_upgradeNextRound)
+            {
+                _legacyRound = false;
+                _upgradeNextRound = false;
+            }
+
+            if (_upgradeSpecialActions)
+            {
+                _specialActions = true;
+                _upgradeSpecialActions = false;
+            }
+
+            _deck = _createDeck(_legacyRound);
             DealRound(opener, now);
         }
     }
@@ -839,10 +909,15 @@ internal sealed class MatchRecord
                 PlayerId = playerId,
                 Cards = cards.ToList(),
                 MasterPlans = _masterPlans[playerId],
+                RecyclesRemaining = _specialActions ? (IsTerminal ? 0 : _remainingRecycles[playerId]) : null,
+                InversionAvailable = _inversions.Contains(playerId),
+                AvailableActions = _specialActions ? ReadAvailableActions(playerId) : null,
                 Revision = _boardRevision,
                 VotingRevision = _votingRevision,
                 VotedExpulsionTargetIds = Creation.PlayerIds.Where(targetId =>
-                    _expulsionVotes.TryGetValue(targetId, out MatchExpulsionBallot? ballot) && ballot.HasVoted(playerId))
+                    _expulsionVotes.TryGetValue(
+                        targetId,
+                        out MatchExpulsionBallot? ballot) && ballot.HasVoted(playerId))
                     .ToList()
             };
         }
@@ -867,9 +942,7 @@ internal sealed class MatchRecord
         bool changed = false;
         if (!IsTerminal && _activePlayerIds.Contains(playerId))
         {
-            changed = isConnected
-                ? _disconnectedPlayerIds.Remove(playerId)
-                : _disconnectedPlayerIds.Add(playerId);
+            changed = isConnected ? _disconnectedPlayerIds.Remove(playerId) : _disconnectedPlayerIds.Add(playerId);
             if (changed)
             {
                 AdvanceLifecycle(GetConnectedLifecycle(), now);
@@ -979,9 +1052,7 @@ internal sealed class MatchRecord
         bool changed = false;
         if (!IsTerminal)
         {
-            changed = available
-                ? ResumeInfrastructure(now)
-                : PauseInfrastructure(observedAt);
+            changed = available ? ResumeInfrastructure(now) : PauseInfrastructure(observedAt);
             if (changed)
             {
                 _turnRevision++;
@@ -1049,6 +1120,11 @@ internal sealed class MatchRecord
             _turnDeadlineUtc = null;
             _infrastructurePausedAt = null;
             _turnRevision++;
+            if (_specialActions)
+            {
+                DiscardRoundRewards();
+            }
+
             ClearTransientGroups();
             AdvanceLifecycle(next, changedAtUtc);
             changed = true;

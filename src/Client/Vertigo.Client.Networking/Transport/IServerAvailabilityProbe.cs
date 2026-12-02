@@ -4,5 +4,5 @@ namespace Vertigo.Client.Networking.Transport;
 
 public interface IServerAvailabilityProbe
 {
-    ClientResult<bool> Check(IClientNetTcpTransport candidate);
+    ClientResult<bool> Check(IClientNetTcpTransport candidate, CancellationToken cancellation = default);
 }

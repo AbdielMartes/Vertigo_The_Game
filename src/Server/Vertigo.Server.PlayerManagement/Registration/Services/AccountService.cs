@@ -91,10 +91,12 @@ public class AccountService : IAccountService
         }
 
         PlayerProfileUpdateResult result = _playerRepository.UpdateProfile(
-            playerId, profile.Username.Trim(), country, profile.AvatarId);
+            playerId, new PlayerProfileChanges(profile.Username.Trim(), country, profile.AvatarId));
         if (result == PlayerProfileUpdateResult.UsernameTaken)
         {
-            throw CreateFault(ServiceErrorCodes.UsernameAlreadyRegistered, ServiceMessageKeys.UsernameAlreadyRegistered);
+            throw CreateFault(
+                ServiceErrorCodes.UsernameAlreadyRegistered,
+                ServiceMessageKeys.UsernameAlreadyRegistered);
         }
 
         if (result == PlayerProfileUpdateResult.PlayerNotFound)

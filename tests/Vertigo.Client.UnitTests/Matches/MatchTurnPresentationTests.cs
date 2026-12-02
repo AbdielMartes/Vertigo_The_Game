@@ -1,10 +1,10 @@
-using Vertigo.Testing;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
-using Vertigo.Client.UI.ViewModels;
-using Vertigo.Contracts.Models;
 using Vertigo.Client.UI.Utilities.Validation;
+using Vertigo.Client.UI.ViewModels;
 using Vertigo.Client.UI.ViewModels.Presentation;
+using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.UnitTests.Matches;
 
@@ -89,6 +89,180 @@ public sealed class MatchTurnPresentationTests
     }
 
     [Fact]
+    public void ApplyBoardAndHand_SpecialCommands_UseOwnCapabilitiesAndSelectedModule()
+    {
+        TurnFixture turn = CreateTurn();
+        turn.Board.Piles[0].TopCardNumber = 40;
+        turn.Hand.Cards = [39, 41];
+        turn.Hand.AvailableActions = MatchAvailableActions.Inversion | MatchAvailableActions.Recycle;
+        turn.Hand.RecyclesRemaining = 2;
+        turn.Hand.InversionAvailable = true;
+        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+        turn.Model.SelectedPile = turn.Model.Piles[0];
+        turn.Model.SelectedCard = turn.Model.Hand[0];
+
+        Assert.True(turn.Model.RecycleModuleCommand.CanExecute(null));
+        Assert.True(turn.Model.UseInversionCommand.CanExecute(null));
+        Assert.Equal(2, turn.Model.RecyclesRemaining);
+        Assert.True(turn.Model.InversionAvailable);
+        turn.Model.SelectedCard = turn.Model.Hand[1];
+        Assert.False(turn.Model.RecycleModuleCommand.CanExecute(null));
+        Assert.False(turn.Model.UseInversionCommand.CanExecute(null));
+        turn.Model.Reset();
+        Assert.Null(turn.Model.RecyclesRemaining);
+        Assert.False(turn.Model.InversionAvailable);
+    }
+
+    [Fact]
+    public void SelectRecycle_EligibleModule_WaitsForConfirmationAndAllowsCancellation()
+    {
+        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Recycle, [92]);
+        turn.Model.SelectedCard = Assert.Single(turn.Model.Hand);
+
+        Assert.False(turn.Model.ConfirmSpecialActionCommand.CanExecute(null));
+        turn.Model.SelectRecycleCommand.Execute(null);
+
+        Assert.True(turn.Model.IsRecycling);
+        Assert.True(turn.Model.ConfirmSpecialActionCommand.CanExecute(null));
+        Assert.Equal(2, turn.Model.RecyclesRemaining);
+        turn.Model.CancelMatchInteractionCommand.Execute(null);
+        Assert.Null(turn.Model.SelectedCard);
+        Assert.False(turn.Model.ConfirmSpecialActionCommand.CanExecute(null));
+        Assert.Equal(2, turn.Model.RecyclesRemaining);
+    }
+
+    [Theory]
+    [InlineData(0, 5, 90)]
+    [InlineData(2, 0, 90)]
+    [InlineData(2, 5, 15)]
+    public void SelectRecycle_UnavailableAction_ExplainsRejection(int uses, int deck, int card)
+    {
+        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Placement, [card]);
+        turn.Hand.RecyclesRemaining = uses;
+        MatchSyncUpdate update = MatchReads.Present(turn.Board, turn.Hand);
+        update.RemainingDeckModules = deck;
+        Assert.True(turn.Model.ApplyMatchUpdate(update, null, null));
+        turn.Model.SelectedCard = Assert.Single(turn.Model.Hand);
+
+        turn.Model.SelectRecycleCommand.Execute(null);
+
+        string expected = (uses, deck) switch
+        {
+            (0, _) => "Match.Error.RecycleLimitReached",
+            (_, 0) => "Match.Error.RecycleDeckEmpty",
+            _ => "Match.Error.RecycleModuleNotBlocked"
+        };
+        Assert.Equal(expected, turn.Model.ActionStatusText);
+        Assert.False(turn.Model.ConfirmSpecialActionCommand.CanExecute(null));
+    }
+
+    [Theory]
+    [InlineData(35, true)]
+    [InlineData(34, false)]
+    public void SelectInversion_SelectedModule_HighlightsOnlyCompatibleTowers(int card, bool compatible)
+    {
+        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Inversion, [card]);
+        turn.Board.Piles[0].TopCardNumber = 40;
+        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+        turn.Model.SelectedCard = Assert.Single(turn.Model.Hand);
+
+        turn.Model.SelectInversionCommand.Execute(null);
+        turn.Model.SelectedPile = turn.Model.Piles[0];
+
+        Assert.True(turn.Model.IsInverting);
+        Assert.Equal(compatible, turn.Model.Piles[0].IsCompatible);
+        Assert.False(turn.Model.Piles[1].IsCompatible);
+        Assert.Equal(compatible, turn.Model.ConfirmSpecialActionCommand.CanExecute(null));
+        Assert.False(turn.Model.PlaceCardCommand.CanExecute(null));
+        Assert.False(turn.Model.AddMasterPlanModuleCommand.CanExecute(null));
+        Assert.True(turn.Model.InversionAvailable);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApplyBoardAndHand_ChangedRevisionOrConnectionLoss_CancelsPendingSpecialAction(bool reconnect)
+    {
+        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Recycle, [92]);
+        turn.Model.SelectedCard = Assert.Single(turn.Model.Hand);
+        turn.Model.SelectRecycleCommand.Execute(null);
+        Assert.True(turn.Model.IsRecycling);
+
+        if (reconnect)
+        {
+            turn.Model.ApplyBoardFailure(new TimeoutException(), 1, isBoardRead: false);
+        }
+        else
+        {
+            turn.Board.Revision++;
+            turn.Hand.Revision = turn.Board.Revision;
+            turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+        }
+
+        Assert.False(turn.Model.IsSpecialActionSelected);
+        Assert.False(turn.Model.ConfirmSpecialActionCommand.CanExecute(null));
+        Assert.Equal(2, turn.Model.RecyclesRemaining);
+    }
+
+    [Fact]
+    public void ApplyBoardAndHand_AuthoritativeSkip_ShowsNoMovesMessageWithoutInactivity()
+    {
+        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.None, [92]);
+        Assert.Equal("Match.Action.NoMoves", turn.Model.ActionStatusText);
+        turn.Board.Revision++;
+        turn.Board.CurrentTurnPlayerId = turn.Board.Players[1].PlayerId;
+        turn.Board.RecentMoves.Add(new MatchBoardMove
+        {
+            PlayerId = turn.Hand.PlayerId,
+            ActionKind = MatchBoardActionKind.TurnSkippedNoMoves,
+            Revision = turn.Board.Revision
+        });
+        turn.Hand.Revision = turn.Board.Revision;
+
+        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+
+        Assert.Equal("Match.Action.Skipped", turn.Model.ActionStatusText);
+        Assert.False(turn.Model.ShowConfirmPresence);
+    }
+
+    [Fact]
+    public void ApplyBoardAndHand_GlobalClosureWithLaterMoves_KeepsChronologyAndFourEntriesOnReconnect()
+    {
+        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Recycle, [92]);
+        turn.Board.RoundSummaries.Add(new MatchRoundSummary
+        {
+            RoundNumber = 1,
+            ClosedWithoutMoves = true,
+            GlobalClosureRevision = 3
+        });
+        turn.Board.RecentMoves =
+        [
+            new() { Revision = 1, ActionKind = MatchBoardActionKind.Recycled, CardNumbers = [99, 23] },
+            new() { Revision = 2, ActionKind = MatchBoardActionKind.Recycled, CardNumbers = [99, 23] },
+            new() { Revision = 4, ActionKind = MatchBoardActionKind.Recycled, CardNumbers = [99, 23] },
+            new() { Revision = 5, ActionKind = MatchBoardActionKind.Recycled, CardNumbers = [99, 23] }
+        ];
+
+        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+
+        Assert.Equal(new long[] { 2, 3, 4, 5 }, turn.Model.RecentMoves.Select(move => move.Revision));
+        Assert.Single(turn.Model.RecentMoves, move => move.Text == "Match.Move.GlobalClosure");
+        Assert.DoesNotContain(turn.Model.RecentMoves, move => move.Text.Contains("99", StringComparison.Ordinal));
+    }
+
+    private static TurnFixture CreateSpecialTurn(MatchAvailableActions actions, int[] cards)
+    {
+        TurnFixture turn = CreateTurn();
+        turn.Hand.Cards = cards.ToList();
+        turn.Hand.AvailableActions = actions;
+        turn.Hand.RecyclesRemaining = 2;
+        turn.Hand.InversionAvailable = actions.HasFlag(MatchAvailableActions.Inversion);
+        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+        return turn;
+    }
+
+    [Fact]
     public void ApplyBoardAndHand_BlockedHand_RequiresANonemptyTowerAndUnexpiredTurn()
     {
         TurnFixture turn = CreateTurn();
@@ -156,7 +330,7 @@ public sealed class MatchTurnPresentationTests
     }
 
     [Fact]
-    public void ApplyBoardAndHand_PresenceNoticeChangesFromConfirmationToPlayingAndExpulsion()
+    public void ApplyBoardAndHand_PresenceTransitions_UpdatesConfirmationPlayingAndExpulsionNotices()
     {
         TurnFixture turn = CreateTurn();
         Guid playerId = turn.Hand.PlayerId;
@@ -200,7 +374,7 @@ public sealed class MatchTurnPresentationTests
     [InlineData(5L, 23)]
     [InlineData(4L, 15)]
     [InlineData(null, 15)]
-    public void ApplyMatchUpdate_OlderResponseOnlyReplacesItsSupersededInstance(
+    public void ApplyMatchUpdate_OlderResponse_ReplacesOnlyItsSupersededInstance(
         long? supersededRevision, int expectedCard)
     {
         TurnFixture turn = CreateTurn();
@@ -367,7 +541,7 @@ public sealed class MatchTurnPresentationTests
     }
 
     [Fact]
-    public void VoteCommand_OpenBallotMovesVotingForTheTargetToThePrompt()
+    public void VoteCommand_OpenBallot_MovesTargetVotingToThePrompt()
     {
         TurnFixture turn = CreateTurn();
         turn.Board.Players.Add(new MatchBoardPlayer { PlayerId = Guid.NewGuid(), Username = "Carla" });
@@ -455,7 +629,8 @@ public sealed class MatchTurnPresentationTests
             CurrentTurnPlayerId = player,
             ServerTimeUtc = ServerTime,
             TurnDeadlineUtc = ServerTime.AddSeconds(20),
-            Players = { new MatchBoardPlayer { PlayerId = player }, new MatchBoardPlayer { PlayerId = Guid.NewGuid() } },
+            Players = { new MatchBoardPlayer { PlayerId = player },
+                new MatchBoardPlayer { PlayerId = Guid.NewGuid() } },
             Piles =
             {
                 new MatchBoardPile { Position = 1, TopCardNumber = 80 },

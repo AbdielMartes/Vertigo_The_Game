@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -13,7 +14,7 @@ using Vertigo.Contracts.Endpoints;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed class AccessConnectionViewModel : ObservableObject
+public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
 {
     private readonly IUserSettingsStore _store;
     private readonly PreLoginConnection _connection;
@@ -29,6 +30,9 @@ public sealed class AccessConnectionViewModel : ObservableObject
     private string _language;
     private string _savedLanguage;
     private bool _initialCheckStarted;
+    private CancellationTokenSource? _initialProbe;
+    private CancellationTokenSource? _draftProbe;
+    private bool _checkCanceled;
     private bool _isChecking;
     private bool _isChangingConnection;
     private FailureKind _activeFailure;
@@ -49,7 +53,9 @@ public sealed class AccessConnectionViewModel : ObservableObject
         _savedHost = _host;
         _savedPort = _port;
         _language = _savedLanguage = settings.Language;
-        ConnectCommand = new AsyncRelayCommand(CheckCandidateAsync, () => !IsChecking);
+        ConnectCommand = new AsyncRelayCommand(CheckCandidateAsync, () => !_isChecking);
+        CancelCheckCommand = new RelayCommand(CancelCheck, () => IsChecking);
+        UseLocalCommand = new RelayCommand(UseLocal, () => !HostExternallyManaged || !PortExternallyManaged);
         SaveCommand = new AsyncRelayCommand(SaveAsync, CanSave);
         ChooseLanguageCommand = new RelayCommand<string>(ChooseLanguage);
     }
@@ -60,6 +66,8 @@ public sealed class AccessConnectionViewModel : ObservableObject
 
     public IAsyncRelayCommand ConnectCommand { get; }
     public IAsyncRelayCommand SaveCommand { get; }
+    public IRelayCommand CancelCheckCommand { get; }
+    public IRelayCommand UseLocalCommand { get; }
     public IRelayCommand<string> ChooseLanguageCommand { get; }
 
     public string Host
@@ -86,7 +94,9 @@ public sealed class AccessConnectionViewModel : ObservableObject
         }
     }
 
-    public bool IsChecking => _isChecking;
+    public bool IsChecking => _isChecking || _initialProbe is not null;
+    public bool IsConnectedStatus => !IsChecking && !_checkCanceled && IsVerified;
+    public bool IsOfflineStatus => !IsChecking && !IsConnectedStatus;
     public bool IsCandidateVerified => _verifiedRevision == _revision;
     private bool DestinationEdited => Host != _savedHost || Port != _savedPort;
     public bool IsSpanishSelected => _language == "es";
@@ -116,6 +126,8 @@ public sealed class AccessConnectionViewModel : ObservableObject
     public string ConnectText => _ui.Text.Get("Connection.Check");
     public string ExternalText => _ui.Text.Get("Connection.External");
     public string CheckingText => _ui.Text.Get("Connection.Checking");
+    public string CancelCheckText => _ui.Text.Get("Connection.CancelCheck");
+    public string UseLocalText => _ui.Text.Get("Connection.UseLocal");
 
     public string ActiveText => _connection.Destination is { } address
         ? string.Format(CultureInfo.CurrentUICulture, _ui.Text.Get("Connection.Active"), address) : string.Empty;
@@ -124,10 +136,24 @@ public sealed class AccessConnectionViewModel : ObservableObject
     {
         get
         {
-            string key = IsChecking ? "Connection.Checking"
-                : IsVerified ? "Connection.Connected"
-                : _activeFailure != FailureKind.None || _activeErrorKey is not null
-                    ? "Connection.Failed" : "Connection.Offline";
+            string key = "Connection.Offline";
+            if (IsChecking)
+            {
+                key = "Connection.Checking";
+            }
+            else if (_checkCanceled)
+            {
+                key = "Connection.CheckCanceled";
+            }
+            else if (IsVerified)
+            {
+                key = "Connection.Connected";
+            }
+            else if (_activeFailure != FailureKind.None || _activeErrorKey is not null)
+            {
+                key = "Connection.Failed";
+            }
+
             return _ui.Text.Get(key);
         }
     }
@@ -177,22 +203,71 @@ public sealed class AccessConnectionViewModel : ObservableObject
 
     private async Task ActivateSavedDestinationAsync(ServerDestination candidate)
     {
-        SetChangingConnection(true);
+        using CancellationTokenSource pending = new();
+        _initialProbe = pending;
+        NotifyStatus();
         try
         {
             ConnectionAttempt attempt = await _connection.ConnectAsync(new(candidate.Host, candidate.Port),
-                static () => true, static () => true);
-            _activeFailure = attempt.Failure;
-            NotifyStatus();
+                (() => ReferenceEquals(_initialProbe, pending), static () => true), pending.Token);
+            if (ReferenceEquals(_initialProbe, pending))
+            {
+                _activeFailure = attempt.Failure;
+            }
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested)
+        {
+            // A newer choice owns the status.
         }
         catch (Exception ex)
         {
-            _activeFailure = CommunicationFailureClassifier.Classify(ex);
+            if (ReferenceEquals(_initialProbe, pending))
+            {
+                _activeFailure = CommunicationFailureClassifier.Classify(ex);
+            }
         }
         finally
         {
-            SetChangingConnection(false);
-            RefreshErrors();
+            if (ReferenceEquals(_initialProbe, pending))
+            {
+                _initialProbe = null;
+                RefreshErrors();
+            }
+        }
+    }
+
+    private void CancelInitialProbe()
+    {
+        if (_initialProbe is { } pending)
+        {
+            _initialProbe = null;
+            _ = pending.CancelAsync();
+        }
+    }
+
+    private void CancelCheck()
+    {
+        _checkCanceled = true;
+        CancelInitialProbe();
+        InvalidateCandidate();
+        SetError(null);
+    }
+
+    private void UseLocal()
+    {
+        CancelInitialProbe();
+        Host = "127.0.0.1";
+        Port = ServiceEndpoints.TcpPort.ToString(CultureInfo.InvariantCulture);
+        SetError(null);
+    }
+
+    public void Dispose()
+    {
+        _revision++;
+        CancelInitialProbe();
+        if (_draftProbe is { } pending)
+        {
+            _ = pending.CancelAsync();
         }
     }
 
@@ -227,13 +302,17 @@ public sealed class AccessConnectionViewModel : ObservableObject
 
     private bool CanSave()
     {
-        return !IsChecking && (!DestinationEdited || IsCandidateVerified);
+        return !_isChecking && (!DestinationEdited || IsCandidateVerified);
     }
 
     private void InvalidateCandidate()
     {
         _revision++;
         _verifiedRevision = -1;
+        if (_draftProbe is { } pending)
+        {
+            _ = pending.CancelAsync();
+        }
         OnPropertyChanged(nameof(IsCandidateVerified));
         SaveCommand.NotifyCanExecuteChanged();
     }
@@ -250,9 +329,12 @@ public sealed class AccessConnectionViewModel : ObservableObject
 
     private async Task CheckCandidateAsync()
     {
-        if (!IsChecking)
+        if (!_isChecking)
         {
+            CancelInitialProbe();
+            _checkCanceled = false;
             InvalidateCandidate();
+            NotifyStatus();
             if (TryGetCandidate() is { } candidate)
             {
                 await ProbeCandidateAsync(candidate, _revision);
@@ -262,11 +344,14 @@ public sealed class AccessConnectionViewModel : ObservableObject
 
     private async Task ProbeCandidateAsync(ServerDestination candidate, long revision)
     {
+        using CancellationTokenSource pending = new();
+        _draftProbe = pending;
         SetChecking(true);
         SetError(null);
         try
         {
-            ClientResult<bool> result = await _connection.CheckAsync(new(candidate.Host, candidate.Port));
+            ClientResult<bool> result = await _connection.CheckAsync(
+                new(candidate.Host, candidate.Port), pending.Token);
             if (revision == _revision)
             {
                 if (result.IsSuccess && result.Value)
@@ -279,6 +364,10 @@ public sealed class AccessConnectionViewModel : ObservableObject
                 }
             }
         }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested)
+        {
+            // The canceled result belongs to an obsolete draft.
+        }
         catch (Exception ex)
         {
             if (revision == _revision)
@@ -288,6 +377,7 @@ public sealed class AccessConnectionViewModel : ObservableObject
         }
         finally
         {
+            _draftProbe = null;
             SetChecking(false);
         }
     }
@@ -333,6 +423,10 @@ public sealed class AccessConnectionViewModel : ObservableObject
 
     private async Task SaveDestinationAsync(ServerDestination candidate)
     {
+        CancelInitialProbe();
+        _checkCanceled = false;
+        using CancellationTokenSource pending = new();
+        _draftProbe = pending;
         long revision = _revision;
         ServerDestination? previous = _connection.Destination;
         SetChangingConnection(true);
@@ -340,8 +434,12 @@ public sealed class AccessConnectionViewModel : ObservableObject
         try
         {
             ConnectionAttempt attempt = await _connection.ConnectAsync(new(candidate.Host, candidate.Port),
-                () => revision == _revision, () => PersistDestination(candidate));
+                (() => revision == _revision, () => PersistDestination(candidate)), pending.Token);
             FinishDestinationSave(attempt, previous, revision);
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested)
+        {
+            // A canceled draft must not replace the saved destination.
         }
         catch (Exception ex)
         {
@@ -352,6 +450,7 @@ public sealed class AccessConnectionViewModel : ObservableObject
         }
         finally
         {
+            _draftProbe = null;
             SetChangingConnection(false);
         }
     }
@@ -420,7 +519,7 @@ public sealed class AccessConnectionViewModel : ObservableObject
 
     private void ChooseLanguage(string? language)
     {
-        if (!IsChecking && (language is "es" or "en"))
+        if (!_isChecking && (language is "es" or "en"))
         {
             _language = language;
             NotifyLanguageSelection();
@@ -464,6 +563,9 @@ public sealed class AccessConnectionViewModel : ObservableObject
     private void NotifyStatus()
     {
         OnPropertyChanged(nameof(IsChecking));
+        OnPropertyChanged(nameof(IsConnectedStatus));
+        OnPropertyChanged(nameof(IsOfflineStatus));
+        CancelCheckCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsVerified));
         OnPropertyChanged(nameof(CanAuthenticate));
         OnPropertyChanged(nameof(ShowSetup));

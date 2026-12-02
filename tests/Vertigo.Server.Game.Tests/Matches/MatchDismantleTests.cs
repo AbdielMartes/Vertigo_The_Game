@@ -1,8 +1,7 @@
-using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Models;
-using Xunit;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -93,7 +92,9 @@ public sealed class MatchDismantleTests
     [Theory]
     [InlineData(-1L, MatchDismantleResult.StaleRevision)]
     [InlineData(0L, MatchDismantleResult.NotYourTurn)]
-    public void TryDismantle_WaitingPlayerRequest_PreservesBoardAndHands(long revisionOffset, MatchDismantleResult expected)
+    public void TryDismantle_WaitingPlayerRequest_PreservesBoardAndHands(
+        long revisionOffset,
+        MatchDismantleResult expected)
     {
         AssertRejectedDismantle(true, (2, revisionOffset), expected);
     }
@@ -101,7 +102,9 @@ public sealed class MatchDismantleTests
     [Theory]
     [InlineData(2, MatchDismantleResult.EmptyPile)]
     [InlineData(5, MatchDismantleResult.InvalidPile)]
-    public void TryDismantle_InvalidActivePlayerPile_PreservesBoardAndHands(int pilePosition, MatchDismantleResult expected)
+    public void TryDismantle_InvalidActivePlayerPile_PreservesBoardAndHands(
+        int pilePosition,
+        MatchDismantleResult expected)
     {
         AssertRejectedDismantle(false, (pilePosition, 0L), expected);
     }
@@ -267,7 +270,7 @@ public sealed class MatchDismantleTests
     }
 
     [Fact]
-    public void TryDismantle_GrowsOneTowerPerActionThenCapsAtSix()
+    public void TryDismantle_LegacyRound_AddsATowerPerActionUpToSix()
     {
         MatchRecord match = Create(Enumerable.Range(1, 10), Enumerable.Range(11, 10),
             Enumerable.Range(80, 14).ToArray());
@@ -290,7 +293,7 @@ public sealed class MatchDismantleTests
     }
 
     [Fact]
-    public void TryDismantle_ReusesAnEmptySpaceWhenReturnedCardsRefillTheDeck()
+    public void TryDismantle_ReturnedCardsRefillDeck_ReusesEmptyPosition()
     {
         Guid[] players = { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
         MatchCreation session = new()
@@ -304,7 +307,7 @@ public sealed class MatchDismantleTests
         };
         int[] modules = Enumerable.Range(2, 10).Concat(Enumerable.Range(50, 10))
             .Concat(Enumerable.Range(61, 10)).Concat(new[] { 80, 1, 90 }).ToArray();
-        MatchRecord match = new(session, Now, (() => new MatchDeck(modules), _ => 0));
+        MatchRecord match = new(session, Now, (_ => new MatchDeck(modules), _ => 0, true));
         Dismantle(match, 1);
         Dismantle(match, 2);
         Assert.Null(match.ToBoard().Piles[1].TopCardNumber);
@@ -359,6 +362,6 @@ public sealed class MatchDismantleTests
         int[] modules = firstHand.Concat(secondHand).Concat(towerAndDeckCards).ToArray();
         Assert.Equal(modules.Length, modules.Distinct().Count());
 
-        return new MatchRecord(session, Now, (() => new MatchDeck(modules), _ => 0));
+        return new MatchRecord(session, Now, (_ => new MatchDeck(modules), _ => 0, true));
     }
 }

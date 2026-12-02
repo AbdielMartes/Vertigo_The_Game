@@ -1,14 +1,10 @@
 using System;
-using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
-using Vertigo.Client.Core.Sessions;
-using Vertigo.Client.UI.ViewModels.Dependencies;
-using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Networking.Interfaces;
-using Vertigo.Client.Networking.Results;
-using Vertigo.Client.UI.Utilities.Localization.Interfaces;
+using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Utilities;
 using Vertigo.Contracts.Models;
 
@@ -87,8 +83,12 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
                             {
                                 if (joined)
                                 {
-                                    LobbyInvitationEntry? acceptedInvitation = PendingInvitations.FirstOrDefault(invitation =>
-                                        string.Equals(invitation.LobbyCode, normalizedCode, StringComparison.OrdinalIgnoreCase));
+                                    LobbyInvitationEntry? acceptedInvitation =
+                                        PendingInvitations.FirstOrDefault(invitation =>
+                                        string.Equals(
+                                            invitation.LobbyCode,
+                                            normalizedCode,
+                                            StringComparison.OrdinalIgnoreCase));
                                     if (acceptedInvitation is not null)
                                     {
                                         PendingInvitations.Remove(acceptedInvitation);
@@ -118,43 +118,22 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
         await AcceptInvitationAsync(AcceptedCode);
     }
 
-    private async Task DeclineAsync()
+    private Task DeclineAsync()
     {
+        Task mutation;
         string code = DeclinedCode;
         if (!IsBusy && PendingInvitations.Any(entry => entry.LobbyCode == code)
             && Operation.GetRegisteredGeneration() is { } session)
         {
-            IsBusy = true;
-            try
-            {
-                ClientResult<bool> result = await Operation.RunAsync(session,
-                    token => _client.DeclineLobbyInvitation(code, token));
-                bool isCurrent = Operation.Check(result, session);
-                if (isCurrent && (!result.IsSuccess || !result.Value))
-                {
-                    ErrorMessage = Operation.Error(result, "Social.InvitationFailed");
-                }
-                if (!isCurrent || !result.IsSuccess || !result.Value)
-                {
-                    return;
-                }
-            }
-            catch (Exception)
-            {
-                if (Operation.IsCurrent(session))
-                {
-                    ErrorMessage = Text.Get("Social.InvitationFailed");
-                }
-            }
-            finally
-            {
-                CompleteOperation(session);
-            }
-            if (Operation.IsCurrent(session))
-            {
-                await RefreshAsync();
-            }
+            mutation = RunMutationAndRefreshAsync(session, token => _client.DeclineLobbyInvitation(code, token),
+                ("Social.InvitationFailed", RefreshAsync));
         }
+        else
+        {
+            mutation = Task.CompletedTask;
+        }
+
+        return mutation;
     }
 
     public void Reset()

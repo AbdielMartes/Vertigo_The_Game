@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
-using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Game.Matches.Models;
 using Vertigo.Testing;
 

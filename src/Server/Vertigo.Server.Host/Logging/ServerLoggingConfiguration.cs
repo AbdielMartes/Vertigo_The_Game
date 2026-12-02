@@ -32,17 +32,8 @@ internal static class ServerLoggingConfiguration
         SelfLog.Enable(ReportInternalFailure);
         LoggerConfiguration loggerConfiguration = new LoggerConfiguration().MinimumLevel.Verbose();
 
-        bool technicalAvailable = false;
-        bool securityAvailable = false;
-        if (directory is not null)
-        {
-            string technicalDirectory = Path.Combine(directory, "Technical");
-            string securityDirectory = Path.Combine(directory, "Security");
-            technicalAvailable = TryCreateDirectory(technicalDirectory)
-                && TryConfigureTechnicalFile(loggerConfiguration, technicalDirectory, technicalLevel);
-            securityAvailable = TryCreateDirectory(securityDirectory)
-                && TryConfigureSecurityFile(loggerConfiguration, securityDirectory);
-        }
+        var (technicalAvailable, securityAvailable) =
+            ConfigureFiles(loggerConfiguration, directory, technicalLevel);
 
         if (!technicalAvailable)
         {
@@ -69,6 +60,25 @@ internal static class ServerLoggingConfiguration
             .Filter.ByExcluding(IsOwnedDatabaseDiagnostic)
             .WriteTo.Sink(new SafeServerLogSink(loggerConfiguration.CreateLogger()))
             .CreateLogger();
+    }
+
+    private static (bool Technical, bool Security) ConfigureFiles(
+        LoggerConfiguration loggerConfiguration, string? directory, LogEventLevel technicalLevel)
+    {
+        bool technicalAvailable = false;
+        bool securityAvailable = false;
+        if (directory is not null)
+        {
+            string technicalDirectory = Path.Combine(directory, "Technical");
+            string securityDirectory = Path.Combine(directory, "Security");
+            technicalAvailable = TryCreateDirectory(technicalDirectory)
+                && TryConfigureTechnicalFile(loggerConfiguration, technicalDirectory, technicalLevel);
+            securityAvailable = TryCreateDirectory(securityDirectory)
+                && TryConfigureSecurityFile(loggerConfiguration, securityDirectory);
+        }
+
+
+        return (technicalAvailable, securityAvailable);
     }
 
     // Console fallback and the startup-only path share one stderr sink so event 2501 is emitted once.

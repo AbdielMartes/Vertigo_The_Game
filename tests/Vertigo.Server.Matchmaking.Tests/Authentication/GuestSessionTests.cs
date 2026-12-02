@@ -38,7 +38,7 @@ public sealed class GuestSessionTests
     }
 
     [Fact]
-    public void Revoke_RemovesGuestSession()
+    public void Revoke_RegisteredGuestToken_RemovesSession()
     {
         ControlledTimeProvider clock = new(DateTimeOffset.UtcNow);
         FakeTokenGenerator tokens = new();
@@ -50,7 +50,7 @@ public sealed class GuestSessionTests
     }
 
     [Fact]
-    public void RequireRegistered_GuestIsRejected()
+    public void RequireRegistered_GuestSession_Rejects()
     {
         ControlledTimeProvider clock = new(DateTimeOffset.UtcNow);
         FakeTokenGenerator tokens = new();
@@ -66,7 +66,7 @@ public sealed class GuestSessionTests
     }
 
     [Fact]
-    public void Require_RevokedGuestIsRejected()
+    public void Require_RevokedGuestSession_Rejects()
     {
         ControlledTimeProvider clock = new(DateTimeOffset.UtcNow);
         FakeTokenGenerator tokens = new();

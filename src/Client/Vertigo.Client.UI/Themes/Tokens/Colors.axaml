@@ -40,6 +40,17 @@
     <SolidColorBrush x:Key="ColorInputBackground" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="ColorDisabledBackground" Color="#E6E7EA"/>
     <SolidColorBrush x:Key="ColorDisabledForeground" Color="#62656E"/>
+    <SolidColorBrush x:Key="ColorAccessHeader" Color="#102743"/>
+    <SolidColorBrush x:Key="ColorAccessCanvas" Color="#EEF3F8"/>
+    <SolidColorBrush x:Key="ColorAccessInk" Color="#152D48"/>
+    <SolidColorBrush x:Key="ColorAccessBorder" Color="#C4D4E3"/>
+    <SolidColorBrush x:Key="ColorBlueprintPanel" Color="#17395C"/>
+    <SolidColorBrush x:Key="ColorBlueprintDetail" Color="#97BEDA"/>
+    <SolidColorBrush x:Key="ColorBlueprintGrid" Color="#345678"/>
+    <SolidColorBrush x:Key="ColorBlueprintNear" Color="#315D86"/>
+    <SolidColorBrush x:Key="ColorBlueprintFar" Color="#24486D"/>
+    <SolidColorBrush x:Key="ColorBlueprintHighlight" Color="#79D5AF"/>
+    <SolidColorBrush x:Key="ColorAccessSelection" Color="#CCE6FC"/>
     <SolidColorBrush x:Key="ColorModuleHover" Color="#325998AF"/>
     <SolidColorBrush x:Key="ColorModuleSelected" Color="#405998AF"/>
     <SolidColorBrush x:Key="ColorModuleSelectedBorder" Color="#48AAC6"/>
@@ -52,6 +63,13 @@
     <SolidColorBrush x:Key="ColorModuleEmptyBorder" Color="#7192A6"/>
     <SolidColorBrush x:Key="ColorModuleEmptyText" Color="#DBE8F1"/>
     <SolidColorBrush x:Key="ColorModuleNumber" Color="#15354D"/>
+    <SolidColorBrush x:Key="ColorMatchBackdrop" Color="#E4EFF7"/>
+    <SolidColorBrush x:Key="ColorMatchCompatible" Color="#18644B"/>
+    <SolidColorBrush x:Key="ColorMatchRecycleSurface" Color="#DDEFE5"/>
+    <SolidColorBrush x:Key="ColorMatchRecycleText" Color="#164838"/>
+    <SolidColorBrush x:Key="ColorMatchInversionSurface" Color="#EEE6FA"/>
+    <SolidColorBrush x:Key="ColorMatchInversionText" Color="#482778"/>
+    <SolidColorBrush x:Key="ColorMatchInversionOutline" Color="#7042A8"/>
     <Color x:Key="ColorBoardSkyTop">#F3F8FC</Color>
     <Color x:Key="ColorBoardSkyMiddle">#DDEAF4</Color>
     <Color x:Key="ColorBoardSkyBottom">#CBDDEA</Color>

@@ -25,4 +25,13 @@ public sealed class MatchPrivateHand
 
     [DataMember]
     public List<Guid> VotedExpulsionTargetIds { get; set; } = new();
+
+    [DataMember(EmitDefaultValue = false)]
+    public int? RecyclesRemaining { get; set; }
+
+    [DataMember(EmitDefaultValue = false)]
+    public bool InversionAvailable { get; set; }
+
+    [DataMember(EmitDefaultValue = false)]
+    public MatchAvailableActions? AvailableActions { get; set; }
 }

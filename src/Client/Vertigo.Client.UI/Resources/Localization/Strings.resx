@@ -69,9 +69,24 @@
   <data name="Lobby.AlreadyInGame" xml:space="preserve"><value>La partida ya ha comenzado.</value></data>
   <data name="Lobby.ReadyFailed" xml:space="preserve"><value>No se pudo cambiar el estado de preparación.</value></data>
   <data name="Lobby.StartFailed" xml:space="preserve"><value>No se pudo iniciar la partida.</value></data>
-  <data name="Access.BrandTagline" xml:space="preserve">
-        <value>Construcción en altura</value>
-    </data>
+  <data name="Access.Brand" xml:space="preserve">
+    <value>VÉRTIGO</value>
+  </data>
+  <data name="Access.GameSubtitle" xml:space="preserve">
+    <value>Construcción en altura</value>
+  </data>
+  <data name="Access.SignInTitle" xml:space="preserve">
+    <value>Accede al juego</value>
+  </data>
+  <data name="Access.Exit" xml:space="preserve">
+    <value>Salir de Vértigo</value>
+  </data>
+  <data name="Access.TogglePassword" xml:space="preserve">
+    <value>Mostrar u ocultar contraseña</value>
+  </data>
+  <data name="Access.Closing" xml:space="preserve">
+    <value>Cerrando Vértigo…</value>
+  </data>
   <data name="Access.Title" xml:space="preserve">
         <value>Bienvenidos</value>
     </data>
@@ -105,9 +120,6 @@
   <data name="Access.SecurityNote" xml:space="preserve">
         <value>No compartas tu token de sesión.</value>
     </data>
-  <data name="Access.NetworkNote" xml:space="preserve">
-        <value>La conexión con el servidor se realiza de forma segura.</value>
-    </data>
   <data name="Access.Register" xml:space="preserve">
     <value>Registrarse</value>
   </data>
@@ -125,9 +137,6 @@
   </data>
   <data name="Access.Back" xml:space="preserve">
     <value>Volver al inicio de sesión</value>
-  </data>
-  <data name="Access.ChangeLanguage" xml:space="preserve">
-    <value>Cambiar idioma a inglés</value>
   </data>
   <data name="Access.RegistrationInvalid" xml:space="preserve">
     <value>Completa los datos y verifica que las contraseñas coincidan.</value>
@@ -224,15 +233,6 @@
   </data>
   <data name="Home.Join" xml:space="preserve">
       <value>Unirse a sala</value>
-  </data>
-  <data name="Home.Code" xml:space="preserve">
-      <value>Código de sala</value>
-  </data>
-  <data name="Home.Public" xml:space="preserve">
-      <value>Pública</value>
-  </data>
-  <data name="Home.MaxPlayers" xml:space="preserve">
-      <value>Jugadores máximos</value>
   </data>
   <data name="Home.Close" xml:space="preserve">
       <value>Cerrar</value>
@@ -438,9 +438,6 @@
   <data name="Match.Round" xml:space="preserve">
     <value>Ronda</value>
   </data>
-  <data name="Match.Turn" xml:space="preserve">
-    <value>Turno</value>
-  </data>
   <data name="Match.Players" xml:space="preserve">
     <value>JUGADORES</value>
   </data>
@@ -455,9 +452,6 @@
   </data>
   <data name="Match.Hand" xml:space="preserve">
     <value>MI MANO</value>
-  </data>
-  <data name="Match.Wildcards" xml:space="preserve">
-    <value>PLANOS MAESTROS</value>
   </data>
   <data name="Match.Chat" xml:space="preserve">
     <value>CHAT DE PARTIDA</value>
@@ -648,9 +642,6 @@
   </data>
   <data name="Match.Move.LeftMatch" xml:space="preserve">
     <value>{0} abandonó la partida.</value>
-  </data>
-  <data name="Match.Connection.Lost" xml:space="preserve">
-    <value>Se interrumpió la comunicación con el servidor. Reconecta para actualizar la partida.</value>
   </data>
   <data name="Match.Connection.Reconnect" xml:space="preserve">
     <value>Reconectar</value>
@@ -983,4 +974,98 @@
   <data name="Match.Connection.Interrupted.Status" xml:space="preserve">
     <value>Intentando reconectar...</value>
   </data>
+  <data name="Match.Connection.Local.Title" xml:space="preserve"><value>Has perdido la conexión.</value></data>
+  <data name="Match.Connection.Local.Message" xml:space="preserve"><value>Comprueba tu conexión de red para continuar jugando.</value></data>
+  <data name="Match.Connection.Local.Status" xml:space="preserve"><value>Esperando conexión...</value></data>
+  <data name="Match.Connection.Local.Retry" xml:space="preserve"><value>Reintentar ahora</value></data>
+  <data name="Match.BoardCapacity" xml:space="preserve"><value>Pilas: {0}/{1}</value></data>
+  <data name="Match.DeckEmpty" xml:space="preserve"><value>Mazo central: agotado</value></data>
+  <data name="Match.ModulePlacementHint" xml:space="preserve"><value>Módulo sin colocaciones disponibles.</value></data>
+  <data name="Match.Move.Recycled" xml:space="preserve"><value>{0} recicló un módulo.</value></data>
+  <data name="Match.Move.StructuralInversion" xml:space="preserve"><value>{0} invirtió la torre {2} con {1}.</value></data>
+  <data name="Match.Move.SkippedNoMoves" xml:space="preserve"><value>{0} pasó el turno por falta de movimientos.</value></data>
+  <data name="Match.Round.ClosedWithoutMoves" xml:space="preserve"><value>La ronda cerró por falta de movimientos.</value></data>
+  <data name="Match.Round.InversionReward" xml:space="preserve"><value>Ganaste una inversión para esta ronda.</value></data>
+  <data name="Match.Recycle.Remaining" xml:space="preserve"><value>Reciclajes: {0}</value></data>
+  <data name="Match.Error.SpecialActionUnavailable" xml:space="preserve"><value>Los comodines aún no están disponibles en esta ronda.</value></data>
+  <data name="Match.Error.RecycleLimitReached" xml:space="preserve"><value>Ya usaste los dos reciclajes de esta ronda.</value></data>
+  <data name="Match.Error.RecycleDeckEmpty" xml:space="preserve"><value>El mazo central está agotado.</value></data>
+  <data name="Match.Error.RecycleModuleNotBlocked" xml:space="preserve"><value>Este módulo tiene una colocación normal disponible.</value></data>
+  <data name="Match.Error.InversionUnavailable" xml:space="preserve"><value>No tienes una inversión disponible.</value></data>
+  <data name="Match.Error.InvalidInversion" xml:space="preserve"><value>El módulo debe quedar entre uno y cinco por debajo del tope de una torre.</value></data>
+  <data name="Match.Action.Recycle" xml:space="preserve">
+    <value>Reciclar módulo</value>
+  </data>
+  <data name="Match.Action.Inversion" xml:space="preserve">
+    <value>Inversión estructural</value>
+  </data>
+  <data name="Match.Action.Clear" xml:space="preserve">
+    <value>Cancelar selección</value>
+  </data>
+  <data name="Match.Action.ConfirmInversion" xml:space="preserve">
+    <value>Confirmar inversión</value>
+  </data>
+  <data name="Match.Action.ConfirmRecycle" xml:space="preserve">
+    <value>Confirmar reciclaje</value>
+  </data>
+  <data name="Match.Action.InversionReady" xml:space="preserve">
+    <value>Inversión · 1 uso</value>
+  </data>
+  <data name="Match.Action.InversionSpent" xml:space="preserve">
+    <value>Inversión · usada</value>
+  </data>
+  <data name="Match.Action.InversionNotEarned" xml:space="preserve">
+    <value>Inversión · sin obtener</value>
+  </data>
+  <data name="Match.Action.DeckCount" xml:space="preserve">
+    <value>Mazo: {0}</value>
+  </data>
+  <data name="Match.Action.Compatible" xml:space="preserve">
+    <value>Compatible</value>
+  </data>
+  <data name="Match.Action.Incompatible" xml:space="preserve">
+    <value>No compatible</value>
+  </data>
+  <data name="Match.Action.Skipped" xml:space="preserve">
+    <value>Tu turno se omitió sin penalización porque no tenías movimientos.</value>
+  </data>
+  <data name="Match.Action.InversionHint" xml:space="preserve">
+    <value>Elige una torre compatible. La inversión permite bajar de uno a cinco números y consume el turno.</value>
+  </data>
+  <data name="Match.Action.InversionNoTower" xml:space="preserve">
+    <value>Este módulo no queda entre uno y cinco números por debajo de ninguna torre.</value>
+  </data>
+  <data name="Match.Action.NoMoves" xml:space="preserve">
+    <value>No tienes movimientos disponibles.</value>
+  </data>
+  <data name="Match.Action.BlockedOptions" xml:space="preserve">
+    <value>Este módulo no tiene colocación normal. Elige otro o revisa las acciones disponibles.</value>
+  </data>
+  <data name="Match.Action.BlockedModule" xml:space="preserve">
+    <value>Este módulo no tiene colocación normal. Selecciona otro módulo.</value>
+  </data>
+  <data name="Match.Action.RecycleHint" xml:space="preserve">
+    <value>Intercambia este módulo por el siguiente del mazo. El intercambio usa tu turno.</value>
+  </data>
+  <data name="Match.Results.InversionAwarded" xml:space="preserve">
+    <value>¡Inversión estructural obtenida!</value>
+  </data>
+  <data name="Match.Results.InversionShared" xml:space="preserve">
+    <value>Compartiste la mayor altura de la ronda. En la siguiente puedes realizar una colocación descendente de hasta cinco unidades.</value>
+  </data>
+  <data name="Match.Results.InversionWinner" xml:space="preserve">
+    <value>Lograste la mayor altura de la ronda. En la siguiente puedes realizar una colocación descendente de hasta cinco unidades.</value>
+  </data>
+  <data name="Match.Results.GlobalClosure" xml:space="preserve">
+    <value>Ronda finalizada por bloqueo global. La puntuación refleja la altura de los rascacielos personales.</value>
+  </data>
+  <data name="Match.Move.GlobalClosure" xml:space="preserve">
+    <value>Ronda {0} finalizada por bloqueo global.</value>
+  </data>
+  <data name="Match.Action.EmptyDeckNoRecycle" xml:space="preserve">
+    <value>Ya no puedes reciclar módulos.</value>
+  </data>
+  <data name="Connection.UseLocal" xml:space="preserve"><value>Usar servidor local</value></data>
+  <data name="Connection.CancelCheck" xml:space="preserve"><value>Cancelar comprobación</value></data>
+  <data name="Connection.CheckCanceled" xml:space="preserve"><value>Comprobación cancelada</value></data>
 </root>

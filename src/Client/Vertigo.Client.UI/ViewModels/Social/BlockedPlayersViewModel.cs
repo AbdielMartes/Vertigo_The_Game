@@ -1,8 +1,7 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
-using Vertigo.Client.Core.Sessions;
-using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
@@ -58,9 +57,7 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
             try
             {
                 ClientResult<bool> result = await Operation.RunAsync(session,
-                    token => block
-                    ? _client.BlockPlayer(playerId, token)
-                    : _client.UnblockPlayer(playerId, token));
+                    token => block ? _client.BlockPlayer(playerId, token) : _client.UnblockPlayer(playerId, token));
                 if (!CanApplyBlockChange(result, session))
                 {
                     return;

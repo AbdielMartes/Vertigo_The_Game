@@ -1,10 +1,9 @@
-using Vertigo.Testing;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Game.Matches.Models;
-using Xunit;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -345,7 +344,7 @@ public sealed class MatchTurnClockTests
         };
         int[] modules = Enumerable.Range(1, 10).Concat(Enumerable.Range(21, 10))
             .Concat(Enumerable.Range(41, 10)).Concat(new[] { 90, 95 }).ToArray();
-        MatchRecord record = new(session, StartTime, (() => new MatchDeck(modules), _ => 0));
+        MatchRecord record = new(session, StartTime, (_ => new MatchDeck(modules), _ => 0, true));
         MatchObservation board = record.ToBoard();
         int expectedReturnedModule = record.ToPrivateHand(board.CurrentTurnPlayerId)!.Cards[0];
         DateTimeOffset now = board.TurnDeadlineUtc!.Value.AddSeconds(1);

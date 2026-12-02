@@ -34,7 +34,8 @@
                     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14" Margin="16">
                         <StackPanel Orientation="Horizontal" Spacing="12">
                             <TextBox Classes="vertigo-input" Width="260" MaxLength="20" TabIndex="3"
-                                     PlaceholderText="{Binding SearchText}" Text="{Binding Friends.SearchTerm, Mode=TwoWay}"
+                                     PlaceholderText="{Binding SearchText}"
+                                     Text="{Binding Friends.SearchTerm, Mode=TwoWay}"
                                      AutomationProperties.Name="{Binding SearchText}"/>
                             <Button Classes="vertigo-button secondary" TabIndex="4"
                                     Content="{Binding SearchText}" Command="{Binding Friends.SearchCommand}"/>
@@ -55,8 +56,14 @@
                                     <ListBox.ItemTemplate>
                                         <DataTemplate x:DataType="models:FriendEntry">
                                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="8">
-                                                <Image Width="28" Height="28" Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
-                                                <TextBlock Text="{Binding Username}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                <Image
+                                                    Width="28"
+                                                    Height="28"
+                                                    Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
+                                                <TextBlock
+                                                    Text="{Binding Username}"
+                                                    VerticalAlignment="Center"
+                                                    TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
@@ -88,14 +95,21 @@
                                     <ListBox.ItemTemplate>
                                         <DataTemplate x:DataType="models:PlayerSearchEntry">
                                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="8">
-                                                <Image Width="28" Height="28" Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
-                                                <TextBlock Text="{Binding Username}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                <Image
+                                                    Width="28"
+                                                    Height="28"
+                                                    Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
+                                                <TextBlock
+                                                    Text="{Binding Username}"
+                                                    VerticalAlignment="Center"
+                                                    TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
                                 <Button Classes="vertigo-button primary" TabIndex="8"
-                                        Content="{Binding SendRequestText}" Command="{Binding Friends.SendRequestCommand}"/>
+                                        Content="{Binding SendRequestText}"
+                                        Command="{Binding Friends.SendRequestCommand}"/>
                                 <Button Classes="vertigo-button neutral"
                                         IsVisible="{Binding SelectedSearch, Converter={x:Static conv:ObjectConverters.IsNotNull}}"
                                         Command="{Binding ViewProfileCommand}"
@@ -113,8 +127,14 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="models:FriendshipInvitationEntry">
                                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="8">
-                                        <Image Width="28" Height="28" Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
-                                        <TextBlock Text="{Binding SenderUsername}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <Image
+                                            Width="28"
+                                            Height="28"
+                                            Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
+                                        <TextBlock
+                                            Text="{Binding SenderUsername}"
+                                            VerticalAlignment="Center"
+                                            TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -156,9 +176,14 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="models:LobbyInvitationEntry">
                                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="8">
-                                        <Image Width="28" Height="28" Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
+                                        <Image
+                                            Width="28"
+                                            Height="28"
+                                            Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
                                         <StackPanel>
-                                            <TextBlock Text="{Binding SenderUsername}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock
+                                                Text="{Binding SenderUsername}"
+                                                TextTrimming="CharacterEllipsis"/>
                                             <TextBlock FontFamily="{DynamicResource FontMono}"
                                                        Text="{Binding LobbyCode}"/>
                                         </StackPanel>
@@ -203,8 +228,14 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="models:BlockedPlayerSummary">
                                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="8">
-                                        <Image Width="28" Height="28" Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
-                                        <TextBlock Text="{Binding Username}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <Image
+                                            Width="28"
+                                            Height="28"
+                                            Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
+                                        <TextBlock
+                                            Text="{Binding Username}"
+                                            VerticalAlignment="Center"
+                                            TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>

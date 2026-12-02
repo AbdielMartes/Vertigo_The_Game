@@ -10,7 +10,7 @@ public sealed class ProfileCountryOptionTests
     [InlineData("México (MX)", true)]
     [InlineData("Méx", false)]
     [InlineData("MEX", false)]
-    public void MatchesExactly_RequiresACompleteNameOrStoredCode(string text, bool expected)
+    public void MatchesExactly_NameOrStoredCode_RequiresACompleteMatch(string text, bool expected)
     {
         ProfileCountryOption option = new("MX", "México");
 
@@ -20,7 +20,7 @@ public sealed class ProfileCountryOptionTests
     }
 
     [Fact]
-    public void MatchesExactly_OnlyUnspecifiedAcceptsEmptyText()
+    public void MatchesExactly_EmptyText_MatchesOnlyUnspecified()
     {
         Assert.True(new ProfileCountryOption(null, "Sin especificar").MatchesExactly(" "));
         Assert.False(new ProfileCountryOption("ZA", "Sudáfrica").MatchesExactly(" "));

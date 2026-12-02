@@ -18,8 +18,8 @@ public sealed class ClientErrorLocalizationTests
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
             ClientErrorText text = new(new TextLocalizer());
-            const string fictitiousSecret = "TEST_CERTIFICATE_PASSWORD";
-            SecurityTokenValidationException cause = new(fictitiousSecret);
+            const string FictitiousSecret = "TEST_CERTIFICATE_PASSWORD";
+            SecurityTokenValidationException cause = new(FictitiousSecret);
             CommunicationException failure = new("Test wrapper.", cause);
             ClientResult<bool> result = ClientResult<bool>.TechnicalFailure(FailureKind.CertificateFailure);
 
@@ -27,7 +27,7 @@ public sealed class ClientErrorLocalizationTests
 
             Assert.StartsWith(prefix, visible, StringComparison.Ordinal);
             Assert.Equal(visible, text.FromResult(result, "Error.Unknown"));
-            Assert.DoesNotContain(fictitiousSecret, visible, StringComparison.Ordinal);
+            Assert.DoesNotContain(FictitiousSecret, visible, StringComparison.Ordinal);
         }
         finally
         {

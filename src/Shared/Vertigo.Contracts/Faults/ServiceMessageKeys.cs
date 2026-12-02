@@ -8,7 +8,7 @@ public static class ServiceMessageKeys
     public const string EmailAlreadyRegistered = "RegisterAccount.EmailAlreadyRegistered";
     public const string InvalidRegistrationData = "RegisterAccount.ValidationSummary";
     public const string LobbyNotFound = "ROOM_NOT_FOUND";
-    public const string LobbyFull = "ROOM_FULL";    
+    public const string LobbyFull = "ROOM_FULL";
     public const string LobbyAlreadyStarted = "MSG-ROOM-009";
     public const string InvalidLobbyCapacity = "MSG-ROOM-011";
     public const string RankingCountryRequired = "Ranking.CountryRequired";
@@ -25,7 +25,7 @@ public static class ServiceMessageKeys
     public const string FriendRequestNotFound = "Notifications.FriendRequestNotFound";
     public const string LobbyInviteNotAllowed = "InviteFriends.NotAllowed";
     public const string PlayerAlreadyInLobby = "Lobby.PlayerAlreadyInLobby";
-    
+
     public const string LobbyNotMember = "Lobby.NotMember";
     public const string LobbyNotHost = "Lobby.NotHost";
     public const string LobbyNotReady = "Lobby.NotReady";
@@ -52,4 +52,10 @@ public static class ServiceMessageKeys
     public const string MatchTooFewPlayersToVote = "Match.Error.TooFewPlayersToVote";
     public const string MatchAlreadyVoted = "Match.Error.AlreadyVoted";
     public const string MatchStaleVote = "Match.Error.StaleVote";
+    public const string MatchSpecialActionUnavailable = "Match.Error.SpecialActionUnavailable";
+    public const string MatchRecycleLimitReached = "Match.Error.RecycleLimitReached";
+    public const string MatchRecycleDeckEmpty = "Match.Error.RecycleDeckEmpty";
+    public const string MatchRecycleModuleNotBlocked = "Match.Error.RecycleModuleNotBlocked";
+    public const string MatchInversionUnavailable = "Match.Error.InversionUnavailable";
+    public const string MatchInvalidInversion = "Match.Error.InvalidInversion";
 }

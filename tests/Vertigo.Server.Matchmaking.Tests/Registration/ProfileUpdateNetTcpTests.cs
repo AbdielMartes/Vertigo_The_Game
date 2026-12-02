@@ -1,16 +1,16 @@
-using Vertigo.Testing;
 using System.ServiceModel;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Matchmaking.Tests.Lobbies;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Registration;
 
 public sealed class ProfileUpdateNetTcpTests
 {
     [Fact]
-    public async Task UpdateProfile_RegisteredChangesReachSessionLobbyAndMatch()
+    public async Task UpdateProfile_RegisteredPlayer_PropagatesChangesToSessionLobbyAndMatch()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);

@@ -1,10 +1,10 @@
-using Vertigo.Contracts.Internal;
 using CoreWCF;
+using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Contracts.Callbacks;
-using Vertigo.Contracts.Models;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
-using Microsoft.Extensions.DependencyInjection;
+using Vertigo.Contracts.Internal;
+using Vertigo.Contracts.Models;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
 

@@ -1,4 +1,3 @@
-using Vertigo.Testing;
 using System.ServiceModel;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -13,10 +12,11 @@ using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.Game.Matches.Models;
 using Vertigo.Server.Host.Matches;
-using Vertigo.Server.PlayerManagement.Authentication.Models;
-using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
-using Vertigo.Server.PlayerManagement.Statistics;
 using Vertigo.Server.Matchmaking.Tests.Transport;
+using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
+using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Server.PlayerManagement.Statistics;
+using Vertigo.Testing;
 using Xunit.Abstractions;
 
 namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
@@ -40,7 +40,8 @@ public sealed class MatchSyncLongGameNetTcpTests
     [InlineData(6)]
     public async Task GetMatchUpdate_EachRoomSizeCompletesThreeRounds_SyncsEveryPrivateHand(int playerCount)
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: new FixedClock(DateTimeOffset.UnixEpoch));
+        await using LobbyHarness server =
+            await LobbyHarness.StartAsync(clock: new FixedClock(DateTimeOffset.UnixEpoch));
         using PlayerChannels players = new(server, playerCount);
         MatchIdentity match = players.StartMatch();
         Dictionary<Guid, MatchRead> baselines = ReadInitialStates(players, match);
@@ -93,7 +94,7 @@ public sealed class MatchSyncLongGameNetTcpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LeaveMatch_AbandonmentRequiresAClosedRoundForWinnerAndNeverGeneratesStatistics(bool roundClosed)
+    public async Task LeaveMatch_Abandonment_AwardsWinnerOnlyAfterRoundAndOmitsStatistics(bool roundClosed)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
@@ -122,7 +123,7 @@ public sealed class MatchSyncLongGameNetTcpTests
     }
 
     [Fact]
-    public async Task StatisticsWorker_RepeatedWriteFailureDoesNotBlockOtherMatches()
+    public async Task StatisticsWorker_RepeatedWriteFailure_ContinuesOtherMatches()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory();
         try
@@ -185,7 +186,7 @@ public sealed class MatchSyncLongGameNetTcpTests
     }
 
     [Fact]
-    public async Task FinishedMatch_ReplaysUnacknowledgedResultAndRecordsStatisticsOnlyOnce()
+    public async Task FinishedMatch_UnacknowledgedResult_ReplaysAndRecordsStatisticsOnce()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory();
         await using SqliteConnection database = new("Data Source=:memory:");
@@ -216,7 +217,9 @@ public sealed class MatchSyncLongGameNetTcpTests
         }
     }
 
-    private static async Task<(CompletedMatch, string)> FinishAndRecordAsync(SqliteConnection database, string directory)
+    private static async Task<(CompletedMatch, string)> FinishAndRecordAsync(
+        SqliteConnection database,
+        string directory)
     {
         using RecoveryDirectory journal = new(directory);
         await using LobbyHarness server = await LobbyHarness.StartAsync(database, journal);
@@ -283,7 +286,8 @@ public sealed class MatchSyncLongGameNetTcpTests
 
     private static async Task VerifyRankingAsync(LobbyHarness server, CompletedMatch result, string token)
     {
-        using ChannelFactory<IStatisticsService> factory = server.CreateFactory<IStatisticsService>("/StatisticsService");
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService channel = factory.CreateChannel();
         try
         {
@@ -319,9 +323,11 @@ public sealed class MatchSyncLongGameNetTcpTests
             baselines[playerId] = merged;
             if (player == players.Host)
             {
-                _output.WriteLine($"{players.All.Count} jugadores, rondas cerradas: {merged.Board.RoundSummaries.Count}, "
+                _output.WriteLine(
+                    $"{players.All.Count} jugadores, rondas cerradas: {merged.Board.RoundSummaries.Count}, "
                     + $"revisión {baseline.Board.Revision} → {merged.Board.Revision}: "
-                    + $"completa {sizes.Full}, incremental {sizes.Delta}, sin cambios {sizes.Unchanged} bytes de XML binario (solicitud y respuesta).");
+                    + $"completa {sizes.Full}, incremental {sizes.Delta}, sin cambios {sizes.Unchanged}"
+                    + " bytes de XML binario (solicitud y respuesta).");
             }
         }
     }

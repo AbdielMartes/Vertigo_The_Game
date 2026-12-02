@@ -24,7 +24,7 @@ public static class ServiceErrorCodes
     public const string FriendRequestNotFound = "FRIEND_REQUEST_NOT_FOUND";
     public const string LobbyInviteNotAllowed = "LOBBY_INVITE_NOT_ALLOWED";
     public const string PlayerAlreadyInLobby = "PLAYER_ALREADY_IN_LOBBY";
-    
+
     public const string LobbyNotMember = "LOBBY_NOT_MEMBER";
     public const string LobbyNotHost = "LOBBY_NOT_HOST";
     public const string LobbyNotReady = "LOBBY_NOT_READY";
@@ -51,4 +51,10 @@ public static class ServiceErrorCodes
     public const string MatchTooFewPlayersToVote = "MATCH_VOTE_TOO_FEW_PLAYERS";
     public const string MatchAlreadyVoted = "MATCH_ALREADY_VOTED";
     public const string MatchStaleVote = "MATCH_STALE_VOTE";
+    public const string MatchSpecialActionUnavailable = "MATCH_SPECIAL_ACTION_UNAVAILABLE";
+    public const string MatchRecycleLimitReached = "MATCH_RECYCLE_LIMIT_REACHED";
+    public const string MatchRecycleDeckEmpty = "MATCH_RECYCLE_DECK_EMPTY";
+    public const string MatchRecycleModuleNotBlocked = "MATCH_RECYCLE_MODULE_NOT_BLOCKED";
+    public const string MatchInversionUnavailable = "MATCH_INVERSION_UNAVAILABLE";
+    public const string MatchInvalidInversion = "MATCH_INVALID_INVERSION";
 }

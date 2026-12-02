@@ -1,19 +1,18 @@
-using Vertigo.Server.PlayerManagement.Pagination;
-using Vertigo.Contracts.Internal;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using CoreWCF;
-using Vertigo.Contracts.Callbacks;
-using Vertigo.Contracts.Models;
-using Vertigo.Contracts.Faults;
-using Vertigo.Contracts.Interfaces;
-using Vertigo.Server.Matchmaking.Lobbies;
-using Vertigo.Server.Matchmaking.Lobbies.Match;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Vertigo.Contracts.Callbacks;
+using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Interfaces;
+using Vertigo.Contracts.Internal;
+using Vertigo.Contracts.Models;
+using Vertigo.Server.Matchmaking.Lobbies.Match;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Server.PlayerManagement.Pagination;
 
 namespace Vertigo.Server.Matchmaking.Lobbies.Services;
 
@@ -151,7 +150,9 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
                             throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
                         }
 
-                        throw CreateFault(ServiceErrorCodes.LobbyAlreadyStarted, ServiceMessageKeys.LobbyAlreadyStarted);
+                        throw CreateFault(
+                            ServiceErrorCodes.LobbyAlreadyStarted,
+                            ServiceMessageKeys.LobbyAlreadyStarted);
                     }
                 }
                 lobby.CancelInvitation(player.PlayerId);
@@ -294,7 +295,8 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         var activity = _gameOperations.ReadLatestActivity(lobby.MatchId);
         MatchBoardChanged? notice = null;
         if (activity is { PlayerId: Guid playerId, Kind: MatchBoardActionKind kind }
-            && (expectedPlayer is null || expectedPlayer == playerId))
+            && (expectedPlayer is null || expectedPlayer == playerId
+                || kind == MatchBoardActionKind.TurnSkippedNoMoves))
         {
             notice = new MatchBoardChanged
             {
@@ -410,14 +412,47 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
+    public MatchActionReceipt RecycleMatchModule(MatchRecycleRequest request)
+    {
+        RequireRequest(request);
+        RequireMatchId(request.MatchId);
+        MatchRecycle move = new(request.CardNumber, request.ExpectedRevision);
+        return ApplyMatchBoardAction((request.LobbyCode, request.SessionToken, nameof(RecycleMatchModule)),
+            (0, 0), ApplySpecialAction);
+
+        MatchBoardActionKind? ApplySpecialAction(Guid matchId, Guid playerId)
+        {
+            EnsureSpecialActionMatch(matchId, request.MatchId);
+            EnsureSpecialActionAccepted(_gameOperations.TryRecycle(matchId, playerId, move));
+            return MatchBoardActionKind.Recycled;
+        }
+    }
+
+    public MatchActionReceipt UseMatchInversion(MatchInversionRequest request)
+    {
+        RequireRequest(request);
+        RequireMatchId(request.MatchId);
+        MatchInversion move = new(request.CardNumber, request.PilePosition, request.ExpectedRevision);
+        return ApplyMatchBoardAction((request.LobbyCode, request.SessionToken, nameof(UseMatchInversion)),
+            (request.PilePosition, request.CardNumber), ApplySpecialAction);
+
+        MatchBoardActionKind? ApplySpecialAction(Guid matchId, Guid playerId)
+        {
+            EnsureSpecialActionMatch(matchId, request.MatchId);
+            EnsureSpecialActionAccepted(_gameOperations.TryInvert(matchId, playerId, move));
+            return MatchBoardActionKind.StructuralInversion;
+        }
+    }
+
     public MatchActionReceipt UseMatchMasterPlan(MatchMasterPlanRequest request)
     {
         RequireRequest(request);
         IReadOnlyList<int> modules = request.CardNumbers is { } numbers ? numbers : Array.Empty<int>();
         MatchMasterPlan move = new(modules, request.PilePosition, request.ExpectedRevision);
 
+        int lastModule = modules.Count > 0 ? modules[^1] : default;
         return ApplyMatchBoardAction((request.LobbyCode, request.SessionToken, nameof(UseMatchMasterPlan)),
-            (move.PilePosition, modules.LastOrDefault()), ApplyMasterPlan);
+            (move.PilePosition, lastModule), ApplyMasterPlan);
 
         MatchBoardActionKind? ApplyMasterPlan(Guid matchId, Guid playerId)
         {
@@ -473,6 +508,22 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
             return _gameOperations.TryConfirmPresence(matchId, playerId)
                 ? MatchBoardActionKind.PresenceConfirmed : null;
+        }
+    }
+
+    private static void EnsureSpecialActionMatch(Guid current, Guid requested)
+    {
+        if (current != requested)
+        {
+            throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
+        }
+    }
+
+    private static void EnsureSpecialActionAccepted(MatchPlacementResult result)
+    {
+        if (result != MatchPlacementResult.Applied)
+        {
+            throw LobbyMatchFault.Create(result);
         }
     }
 
@@ -879,7 +930,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         bool accepted = false;
         if (lobby is not null)
         {
-            // Keep callbacks in sequence for this lobby. The directory lock is used only to snapshot recipients.
+            // Serialize only this lobby's chat. The directory lock is released before sending callbacks.
             lock (lobby.ChatDispatchLock)
             {
                 accepted = TryGetChatCallbacks(lobby, message, out List<ILobbyCallback> callbacks);
@@ -980,7 +1031,8 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
             Dictionary<string, object> properties = new() { ["EventCategory"] = "Security" };
             using IDisposable? logScope = logger.BeginScope(properties);
-            logger.LogWarning(InvalidSessionHeaderEvent, "Operation {Operation} rejected credentials. Reason: {Reason}.",
+            logger.LogWarning(InvalidSessionHeaderEvent,
+                "Operation {Operation} rejected credentials. Reason: {Reason}.",
                 nameof(CreateLobby), rejection);
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }
@@ -1081,19 +1133,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
             foreach (LobbyState lobby in _lobbies.Values.ToList())
             {
-                List<Guid> leftIds;
-                if (lobby.Status == LobbyStatus.InGame)
-                {
-                    leftIds = lobby.DisconnectSession(sessionId);
-                    foreach (Guid playerId in leftIds)
-                    {
-                        _gameOperations.Disconnect(lobby, playerId);
-                    }
-                }
-                else
-                {
-                    leftIds = lobby.RemoveSession(sessionId);
-                }
+                List<Guid> leftIds = DetachSessionMembers(lobby, sessionId);
 
                 if (lobby.IsEmpty)
                 {
@@ -1109,22 +1149,48 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
         foreach ((List<ILobbyCallback> callbacks, List<Guid> leftIds, LobbyPreparation state) in notifications)
         {
-            // During a match, disconnected players retain their participant identity.
-            // PlayerLeft is reserved for actual removals during the waiting phase.
-            if (!state.IsInGame)
-            {
-                foreach (Guid leftId in leftIds)
-                {
-                    Notify(callbacks, CreatePlayerLeftNotification(leftId));
-                }
-            }
-            Notify(callbacks, CreatePreparationNotification(state));
+            NotifySessionDeparture((callbacks, leftIds, state));
         }
 
         foreach ((string lobbyCode, List<Guid> invitedIds) in withdrawals)
         {
             _lifecycle.WithdrawInvitations(lobbyCode, invitedIds);
         }
+    }
+
+    private List<Guid> DetachSessionMembers(LobbyState lobby, string sessionId)
+    {
+        bool retainParticipants = lobby.Status == LobbyStatus.InGame;
+        List<Guid> affected;
+        if (retainParticipants)
+        {
+            affected = lobby.DisconnectSession(sessionId);
+            foreach (Guid playerId in affected)
+            {
+                _gameOperations.Disconnect(lobby, playerId);
+            }
+        }
+        else
+        {
+            affected = lobby.RemoveSession(sessionId);
+        }
+
+        return affected;
+    }
+
+    private void NotifySessionDeparture(
+        (List<ILobbyCallback> Callbacks, List<Guid> LeftIds, LobbyPreparation State) departure)
+    {
+        // During a match, disconnected players retain their participant identity.
+        if (!departure.State.IsInGame)
+        {
+            foreach (Guid leftId in departure.LeftIds)
+            {
+                Notify(departure.Callbacks, CreatePlayerLeftNotification(leftId));
+            }
+        }
+
+        Notify(departure.Callbacks, CreatePreparationNotification(departure.State));
     }
 
     private string GenerateUniqueLobbyCode()

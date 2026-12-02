@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Xunit.Abstractions;
 using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
@@ -8,6 +7,7 @@ using Vertigo.Contracts.Endpoints;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Matchmaking.Tests.Lobbies;
+using Xunit.Abstractions;
 
 namespace Vertigo.Server.Matchmaking.Tests.Transport;
 
@@ -68,7 +68,10 @@ public sealed class NetTcpIntegrationTests
             lobbyCode, [inviteeSession.PlayerId, Guid.Empty], ownerSession.Token);
         Assert.Equal(ServiceErrorCodes.InvalidData, invalid.ErrorCode);
         List<Guid> tooManyTargets = [inviteeSession.PlayerId, .. Enumerable.Range(0, 5).Select(_ => Guid.NewGuid())];
-        ClientResult<List<Guid>> excessive = invitations.SendLobbyInvitations(lobbyCode, tooManyTargets, ownerSession.Token);
+        ClientResult<List<Guid>> excessive = invitations.SendLobbyInvitations(
+            lobbyCode,
+            tooManyTargets,
+            ownerSession.Token);
         Assert.Equal(ServiceErrorCodes.InvalidData, excessive.ErrorCode);
         ILobbyInvitationClient inviteeInvitations = invitee.GetRequiredService<ILobbyInvitationClient>();
         Assert.Empty(Assert.IsType<List<LobbyInvitationEntry>>(

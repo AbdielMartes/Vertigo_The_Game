@@ -7,6 +7,7 @@
                 <ResourceInclude Source="avares://Vertigo.Client.UI/Themes/Tokens/Spacing.axaml"/>
                 <ResourceInclude Source="avares://Vertigo.Client.UI/Themes/Tokens/Shapes.axaml"/>
                 <ResourceInclude Source="avares://Vertigo.Client.UI/Themes/Tokens/Icons.axaml"/>
+                <ResourceInclude Source="avares://Vertigo.Client.UI/Assets/Illustrations/AccessSkyline.axaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Styles.Resources>
@@ -17,4 +18,5 @@
     <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Controls/Lists.axaml"/>
     <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Layouts/Panels.axaml"/>
     <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Controls/Alerts.axaml"/>
+    <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Layouts/Access.axaml"/>
 </Styles>

@@ -1,7 +1,7 @@
-using Vertigo.Testing;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.ViewModels;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.UnitTests.Matches;
 
@@ -136,7 +136,7 @@ public sealed class MatchResultsViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_LatestTowerStaysVisibleWhileAnEarlierRoundIsSelected()
+    public void ApplyBoard_EarlierRoundSelected_KeepsLatestTowerVisible()
     {
         Guid local = Guid.NewGuid();
         MatchResultsViewModel results = new(new ResultsText());
@@ -170,7 +170,7 @@ public sealed class MatchResultsViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_FinalStandingUsesOfficialPositionsAndOnlyCreditedFloors()
+    public void ApplyBoard_FinalStandings_UsesOfficialPositionsAndCreditedFloors()
     {
         Guid ana = Guid.NewGuid();
         Guid beto = Guid.NewGuid();
@@ -183,7 +183,8 @@ public sealed class MatchResultsViewModelTests
             RoundSummaries = { round },
             Players =
             {
-                new MatchBoardPlayer { PlayerId = ana, Username = "Ana", GlobalFloors = 15, FloorsBuilt = 99, FinalPosition = 2 },
+                new MatchBoardPlayer { PlayerId = ana, Username = "Ana", GlobalFloors = 15, FloorsBuilt = 99,
+                    FinalPosition = 2 },
                 new MatchBoardPlayer { PlayerId = beto, Username = "Beto", GlobalFloors = 15, FinalPosition = 1 }
             }
         };
@@ -233,6 +234,40 @@ public sealed class MatchResultsViewModelTests
         Assert.Null(survivor.Position);
         Assert.False(survivor.IsWinner);
         Assert.True(survivor.IsLocal);
+    }
+
+    [Theory]
+    [InlineData(6, 5, true)]
+    [InlineData(6, 6, true)]
+    [InlineData(5, 6, false)]
+    public void SetRoundReward_UniqueOrSharedLead_UsesRoundHeight(int ownHeight, int peerHeight, bool awarded)
+    {
+        var text = new Vertigo.Client.UI.Utilities.Localization.Services.TextLocalizer();
+        MatchResultsViewModel results = new(text);
+        Guid player = Guid.NewGuid();
+        results.ApplyGroups(new MatchSyncUpdate
+        {
+            Rounds =
+            [
+                new MatchRoundSummary
+                {
+                    RoundNumber = 1,
+                    ClosedWithoutMoves = true,
+                    Players =
+                    [
+                        new() { PlayerId = player, FloorsBuilt = ownHeight, TotalFloors = 1 },
+                        new() { PlayerId = Guid.NewGuid(), FloorsBuilt = peerHeight, TotalFloors = 100 }
+                    ]
+                }
+            ]
+        }, player);
+
+        results.SetRoundReward(2, eligible: true);
+
+        Assert.Equal(awarded, results.ShowRoundReward);
+        Assert.True(results.ShowGlobalClosure);
+        results.SetRoundReward(2, eligible: false);
+        Assert.False(results.ShowRoundReward);
     }
 
     private static MatchRoundSummary CreateRound(int number, (int Built, int Bonus) floors, int total)

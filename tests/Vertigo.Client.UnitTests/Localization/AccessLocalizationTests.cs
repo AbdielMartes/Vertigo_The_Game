@@ -42,7 +42,8 @@ public sealed class AccessLocalizationTests
                 "Access.Password", "Access.Login", "Access.Guest",
                 "Connection.Check", "Connection.SaveSettings", "Connection.Cancel",
                 "Access.Progress", "Access.Help", "Access.VisualCaption",
-                "Access.SecurityNote"
+                "Access.SecurityNote", "Access.Brand", "Access.GameSubtitle", "Access.SignInTitle",
+                "Access.Exit", "Access.TogglePassword", "Access.Closing"
             ];
 
             foreach (string key in keys)

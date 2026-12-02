@@ -1,9 +1,9 @@
 using System.ServiceModel;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Sessions.Interfaces;
-using Vertigo.Client.Networking;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 using Vertigo.Testing;
@@ -175,7 +175,7 @@ try
 }
 catch (Exception ex)
 {
-    Console.Error.WriteLine(SmokeDiagnostic.Describe("Lobby preparation", ex));
+    await Console.Error.WriteLineAsync(SmokeDiagnostic.Describe("Lobby preparation", ex));
     exitCode = 1;
 }
 finally

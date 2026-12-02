@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Vertigo.Server.CrossCutting.Configuration;
 using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Repositories.Implementations;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
@@ -18,10 +19,11 @@ public static class DependencyInjection
         string? connectionString = configuration[ConnectionStringKey];
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            throw new InvalidOperationException($"Missing configuration key '{ConnectionStringKey}'.");
+            throw StartupConfigurationError.Create($"Missing configuration key '{ConnectionStringKey}'.");
         }
 
-        services.AddDbContext<VertigoDatabaseContext>(options => options.UseSqlServer(connectionString));
+        services.AddDbContext<VertigoDatabaseContext>(options => options.UseSqlServer(connectionString,
+            sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "dbo")));
         services.AddScoped<IPlayerRepository, PlayerRepository>();
         services.AddScoped<IFriendshipRepository, FriendshipRepository>();
         services.AddScoped<IBlockedPlayerRepository, BlockedPlayerRepository>();

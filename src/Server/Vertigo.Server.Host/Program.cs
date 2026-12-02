@@ -10,11 +10,13 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Serilog;
 using Vertigo.Contracts.Internal;
+using Vertigo.Server.CrossCutting.Configuration;
 using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.CrossCutting.Security.Implementations;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.DataAccess;
 using Vertigo.Server.DataAccess.Contexts;
+using Vertigo.Server.DataAccess.Sql;
 using Vertigo.Server.Game.Matches.DependencyInjection;
 using Vertigo.Server.Host.Email.Configuration;
 using Vertigo.Server.Host.Email.Diagnostics;
@@ -34,19 +36,48 @@ using Vertigo.Server.PlayerManagement.Friendships.Services;
 using Vertigo.Server.PlayerManagement.Registration.Services;
 using Vertigo.Server.PlayerManagement.Statistics;
 
-if (args.FirstOrDefault() == EmailProbe.Command)
+switch (args.FirstOrDefault())
 {
-    Environment.ExitCode = EmailProbe.Run(args);
+    case EmailProbe.Command:
+        Environment.ExitCode = EmailProbe.Run(args);
+        break;
+    case "prepare-database":
+        Environment.ExitCode = PrepareDatabase(args);
+        break;
+    default:
+        await RunHostAsync(args);
+        break;
 }
-else
+
+static int PrepareDatabase(string[] args)
 {
-    await RunHostAsync(args);
+    const int Failure = 1;
+    int result = Failure;
+    try
+    {
+        if (args.Length != 1)
+        {
+            throw StartupConfigurationError.Create(
+                "Usage: prepare-database. Supply configuration through the environment.");
+        }
+
+        IConfiguration configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+        DatabaseSchemaManager.Prepare(configuration);
+        Console.WriteLine("Vértigo database schema and runtime identity are ready.");
+        result = 0;
+    }
+    catch (Exception ex)
+    {
+        string fallback = $"Database preparation failed ({ex.GetType().Name}).";
+        Console.Error.WriteLine(DescribeStartupError(ex, fallback) + GetStartupErrorCode(ex));
+    }
+
+    return result;
 }
 
 static async Task RunHostAsync(string[] args)
 {
     const int StartupFailure = 1;
-    const string UpgradeOnlyKey = "DatabaseSchema:UpgradeOnly";
     Serilog.Core.Logger? logger = null;
     string startupStage = "loading host configuration";
     try
@@ -60,32 +91,29 @@ static async Task RunHostAsync(string[] args)
         logger = ServerLoggingConfiguration.CreateLogger(builder.Configuration, builder.Environment);
         builder.Services.AddSerilog(logger, dispose: false);
 
-        bool upgradeOnly = builder.Configuration.GetValue<bool>(UpgradeOnlyKey);
+        if (builder.Configuration.GetValue<bool>("DatabaseSchema:UpgradeOnly"))
+        {
+            throw StartupConfigurationError.Create("DatabaseSchema:UpgradeOnly has been replaced by prepare-database.");
+        }
+
         startupStage = "validating NetTCP configuration";
-        using X509Certificate2? certificate = LoadNetworkCertificate(builder.Configuration, logger, upgradeOnly);
-        bool networkReady = upgradeOnly || (certificate is not null && TryConfigureListener(builder, logger));
-        if (networkReady && TryRegisterPersistence(builder, logger))
+        using X509Certificate2? certificate = LoadNetworkCertificate(builder.Configuration, logger);
+        if (certificate is not null && TryConfigureListener(builder, logger) && TryRegisterPersistence(builder, logger))
         {
             startupStage = "initializing server dependencies";
             await using WebApplication app = BuildApplication(builder);
-            if (upgradeOnly)
-            {
-                startupStage = "upgrading the database schema";
-                UpgradeDatabaseSchema(app.Services);
-            }
-            else
-            {
-                startupStage = "opening recovery storage (MatchRecovery:Directory)";
-                app.Services.GetRequiredService<RecoveryDirectory>();
-                startupStage = "registering CoreWCF endpoints";
-                ILogger<ServiceDispatchErrors> dispatchLogger = app.Services
-                    .GetRequiredService<ILogger<ServiceDispatchErrors>>();
-                ((IApplicationBuilder)app).UseServiceModel(
-                    services => ServerNetTcpTransport.ConfigureServices(services, dispatchLogger, certificate!));
-                startupStage = "running the NetTCP host";
-                await app.StartAsync();
-                await app.WaitForShutdownAsync();
-            }
+            startupStage = "validating the database schema";
+            VerifyDatabaseSchema(app.Services);
+            startupStage = "opening recovery storage (MatchRecovery:Directory)";
+            app.Services.GetRequiredService<RecoveryDirectory>();
+            startupStage = "registering CoreWCF endpoints";
+            ILogger<ServiceDispatchErrors> dispatchLogger = app.Services
+                .GetRequiredService<ILogger<ServiceDispatchErrors>>();
+            ((IApplicationBuilder)app).UseServiceModel(
+                services => ServerNetTcpTransport.ConfigureServices(services, dispatchLogger, certificate));
+            startupStage = "running the NetTCP host";
+            await app.StartAsync();
+            await app.WaitForShutdownAsync();
         }
         else
         {
@@ -100,18 +128,21 @@ static async Task RunHostAsync(string[] args)
     catch (Exception ex)
     {
         string message = $"Server failed while {startupStage} ({ex.GetType().Name}).";
-        ReportFailure(logger, message + GetStartupErrorCode(ex));
+        ReportFailure(logger, DescribeStartupError(ex, message) + GetStartupErrorCode(ex));
         Environment.ExitCode = StartupFailure;
     }
     finally
     {
         try
         {
-            logger?.Dispose();
+            if (logger is not null)
+            {
+                await logger.DisposeAsync();
+            }
         }
         catch (Exception)
         {
-            Console.Error.WriteLine("Logging shutdown failed; some events may be missing.");
+            await Console.Error.WriteLineAsync("Logging shutdown failed; some events may be missing.");
         }
     }
 }
@@ -128,12 +159,11 @@ static WebApplication BuildApplication(WebApplicationBuilder builder)
     return builder.Build();
 }
 
-static void UpgradeDatabaseSchema(IServiceProvider services)
+static void VerifyDatabaseSchema(IServiceProvider services)
 {
     using IServiceScope scope = services.CreateScope();
     VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
-    database.UpgradeExistingSchema();
-    Console.WriteLine("Vértigo database schema is up to date.");
+    DatabaseSchemaManager.VerifyReady(database);
 }
 
 static bool TryRegisterPersistence(WebApplicationBuilder builder, Serilog.ILogger logger)
@@ -146,26 +176,25 @@ static bool TryRegisterPersistence(WebApplicationBuilder builder, Serilog.ILogge
     }
     catch (InvalidOperationException ex)
     {
-        ReportFailure(logger, ex.Message);
+        ReportFailure(logger, StartupConfigurationError.Describe(ex, "Unable to register database persistence.")
+            + GetStartupErrorCode(ex));
     }
 
     return registered;
 }
 
-static X509Certificate2? LoadNetworkCertificate(IConfiguration configuration, Serilog.ILogger logger, bool upgradeOnly)
+static X509Certificate2? LoadNetworkCertificate(IConfiguration configuration, Serilog.ILogger logger)
 {
     X509Certificate2? certificate = null;
-    if (!upgradeOnly)
+    try
     {
-        try
-        {
-            certificate = ServerCertificateLoader.Load(configuration);
-            ReportUpcomingExpiration(logger, certificate);
-        }
-        catch (InvalidOperationException ex)
-        {
-            ReportFailure(logger, ex.Message);
-        }
+        certificate = ServerCertificateLoader.Load(configuration);
+        ReportUpcomingExpiration(logger, certificate);
+    }
+    catch (InvalidOperationException ex)
+    {
+        ReportFailure(logger, StartupConfigurationError.Describe(ex, "Unable to load the NetTCP certificate.")
+            + GetStartupErrorCode(ex));
     }
 
     return certificate;
@@ -195,7 +224,8 @@ static bool TryConfigureListener(WebApplicationBuilder builder, Serilog.ILogger 
     }
     catch (InvalidOperationException ex)
     {
-        ReportFailure(logger, ex.Message);
+        ReportFailure(logger, StartupConfigurationError.Describe(ex, "Unable to configure the NetTCP listener.")
+            + GetStartupErrorCode(ex));
     }
 
     return configured;
@@ -212,6 +242,17 @@ static void ReportFailure(Serilog.ILogger? logger, string message)
         EventId eventId = new(LoggingSettings.StartupFailedEventId, "ServerStartupFailed");
         logger.Fatal("{@EventId} {StartupFailure}", eventId, message);
     }
+}
+
+static string DescribeStartupError(Exception exception, string fallback)
+{
+    string message = fallback;
+    if (exception is InvalidOperationException controlled)
+    {
+        message = StartupConfigurationError.Describe(controlled, fallback);
+    }
+
+    return message;
 }
 
 static string GetStartupErrorCode(Exception exception)

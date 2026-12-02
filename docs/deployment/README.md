@@ -66,9 +66,8 @@ Para el despliegue académico en servicio, SQL Server 2025 Express en Windows x6
 de licencia adicional si el tamaño de la BD y la carga caben en los límites de Express. Las ediciones
 Developer se licencian para desarrollo y pruebas. Evaluation tiene vigencia limitada. LocalDB se ejecuta
 en una cuenta interactiva y no se adopta como motor del servicio. Conserva el motor SQL y el host en el
-mismo equipo con SQL accesible únicamente de forma local. El paquete requiere una BD Vértigo existente
-o restaurada. El modo de actualización de `VertigoDatabaseContext` aplica cambios versionados al
-esquema existente.
+mismo equipo con SQL accesible únicamente de forma local. La [guía de SQL Server](../../src/Server/Vertigo.Server.DataAccess/Sql/README.md) cubre
+la instalación desde cero y la adopción de bases anteriores mediante migraciones EF Core.
 
 El ejecutable del host se puede compilar para macOS. Microsoft admite contenedores de SQL Server solo
 en Linux sobre Intel o AMD x86-64 y excluye la emulación o traducción de ese soporte. Azure SQL Edge,

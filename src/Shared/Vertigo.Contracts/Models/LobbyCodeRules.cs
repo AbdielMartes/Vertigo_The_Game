@@ -7,7 +7,8 @@ public static class LobbyCodeRules
 
     public static bool TryNormalize(string? input, out string code)
     {
-        string candidate = (input ?? string.Empty).Trim().ToUpperInvariant();
+        string trimmed = (input ?? string.Empty).Trim();
+        string candidate = trimmed.ToUpperInvariant();
         bool isValid = candidate.Length == Length;
 
         if (isValid)

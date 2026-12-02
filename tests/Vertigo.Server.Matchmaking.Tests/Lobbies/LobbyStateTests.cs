@@ -45,7 +45,7 @@ public sealed class LobbyStateTests
     }
 
     [Fact]
-    public void RemoveSession_RemovesOnlyMembersOfThatChannel()
+    public void RemoveSession_MixedChannels_RemovesOnlyMembersOfTheTargetChannel()
     {
         Guid host = Guid.NewGuid();
         Guid second = Guid.NewGuid();
@@ -63,7 +63,7 @@ public sealed class LobbyStateTests
     }
 
     [Fact]
-    public void CancelInvitation_LeavesOtherInvitationsIntact()
+    public void CancelInvitation_MultipleInvitations_LeavesOtherInvitationsIntact()
     {
         LobbyState lobby = CreateLobby(Guid.NewGuid());
         Guid first = Guid.NewGuid();
@@ -90,7 +90,7 @@ public sealed class LobbyStateTests
     }
 
     [Fact]
-    public void CanStartMatch_RequiresTwoPlayersAllReadyAndHost()
+    public void CanStartMatch_PlayerReadinessAndHost_RequiresAllConditions()
     {
         Guid host = Guid.NewGuid();
         Guid other = Guid.NewGuid();
@@ -110,7 +110,7 @@ public sealed class LobbyStateTests
     }
 
     [Fact]
-    public void Join_ResetsReadyVotes()
+    public void Join_ExistingReadyVotes_ResetsVotes()
     {
         Guid host = Guid.NewGuid();
         Guid second = Guid.NewGuid();
