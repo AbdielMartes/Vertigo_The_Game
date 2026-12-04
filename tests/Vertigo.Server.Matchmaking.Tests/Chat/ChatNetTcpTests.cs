@@ -8,6 +8,7 @@ using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.Matchmaking.Tests.Lobbies;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Chat;
 
@@ -53,8 +54,8 @@ public sealed class ChatNetTcpTests
                 (hostChat, hostSession.Token, hostSession.PlayerId), room, (hostCallbacks, guestCallbacks));
 
             bool[] simultaneous = await Task.WhenAll(
-                Task.Run(() => Send(hostChat, room, hostSession.Token, "Del anfitrión")),
-                Task.Run(() => Send(guestChat, room, guestSession.Token, "De la invitada")));
+                Task.Run(() => Send(hostChat, room, (hostSession.Token, "Del anfitrión"))),
+                Task.Run(() => Send(guestChat, room, (guestSession.Token, "De la invitada"))));
             Assert.All(simultaneous, accepted => Assert.True(accepted));
             await VerifyConcurrentDeliveryAsync(hostCallbacks);
             await VerifyConcurrentDeliveryAsync(guestCallbacks);
@@ -87,7 +88,8 @@ public sealed class ChatNetTcpTests
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
         ChatPlayer[] players = Enumerable.Range(0, playerCount)
-            .Select(index => new ChatPlayer(server, chatFactory, index == 0 ? server.RegisterPlayer() : null)).ToArray();
+            .Select(index => new ChatPlayer(server, chatFactory, index == 0 ? server.RegisterPlayer() : null)).ToArray(
+                );
 
         try
         {
@@ -166,9 +168,9 @@ public sealed class ChatNetTcpTests
         ChatPlayer[] players = [host, guest];
         ChatRoom lobby = StartChatRoom(players, inMatch: false);
 
-        Assert.True(Send(host.Chat, lobby, host.Session.Token, "Listos"));
+        Assert.True(Send(host.Chat, lobby, (host.Session.Token, "Listos")));
         ChatRoom match = lobby with { MatchId = StartMatch(players, lobby.Code) };
-        Assert.True(Send(guest.Chat, match, guest.Session.Token, "Empezamos"));
+        Assert.True(Send(guest.Chat, match, (guest.Session.Token, "Empezamos")));
 
         (long Sequence, Guid Sender, string Text)[] expected =
         [
@@ -195,8 +197,8 @@ public sealed class ChatNetTcpTests
 
         AssertChatFault((outsider.Chat, outsider.Session.Token), own, ServiceErrorCodes.LobbyChatNotAllowed);
         AssertChatFault((host.Chat, "malformed-token"), own, ServiceErrorCodes.Unauthorized);
-        Assert.True(Send(host.Chat, own, host.Session.Token, "Solo aquí"));
-        Assert.True(Send(outsider.Chat, other, outsider.Session.Token, "Allá"));
+        Assert.True(Send(host.Chat, own, (host.Session.Token, "Solo aquí")));
+        Assert.True(Send(outsider.Chat, other, (outsider.Session.Token, "Allá")));
         Assert.Equal("Solo aquí", (await host.Callbacks.ReadAsync()).Text);
         Assert.Equal("Solo aquí", (await guest.Callbacks.ReadAsync()).Text);
         Assert.Equal("Allá", (await outsider.Callbacks.ReadAsync()).Text);
@@ -211,7 +213,7 @@ public sealed class ChatNetTcpTests
     private static void AssertChatFault((IChatService Chat, string Token) sender, ChatRoom room, string errorCode)
     {
         FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
-            () => Send(sender.Chat, room, sender.Token, "Probando"));
+            () => Send(sender.Chat, room, (sender.Token, "Probando")));
         Assert.Equal(errorCode, fault.Detail.ErrorCode);
     }
 
@@ -256,7 +258,7 @@ public sealed class ChatNetTcpTests
             room = StartChatRoom([host, guest], inMatch: true);
             first = host.Session;
             second = guest.Session;
-            Assert.True(Send(host.Chat, room, first.Token, "Antes del reinicio"));
+            Assert.True(Send(host.Chat, room, (first.Token, "Antes del reinicio")));
             Assert.Equal("Antes del reinicio", (await guest.Callbacks.ReadAsync()).Text);
         }
 
@@ -268,8 +270,8 @@ public sealed class ChatNetTcpTests
         Reconnect(restoredHost, room);
         Reconnect(restoredGuest, room);
 
-        Assert.True(Send(restoredGuest.Chat, room, second.Token, "Ya volví"));
-        Assert.True(Send(restoredHost.Chat, room, first.Token, "Bienvenido"));
+        Assert.True(Send(restoredGuest.Chat, room, (second.Token, "Ya volví")));
+        Assert.True(Send(restoredHost.Chat, room, (first.Token, "Bienvenido")));
 
         (long Sequence, Guid Sender, string Text)[] expected =
         [
@@ -284,7 +286,7 @@ public sealed class ChatNetTcpTests
     {
         player.Lobby.ReconnectMatch(new MatchPresenceRequest
         {
-            LobbyCode = room.Code, MatchId = room.MatchId!.Value, SessionToken = player.Session.Token
+            LobbyCode = room.Code, MatchId = TestValue.Require(room.MatchId), SessionToken = player.Session.Token
         });
     }
 
@@ -301,8 +303,7 @@ public sealed class ChatNetTcpTests
             bool accepted = Send(
                 sender.Player.Chat,
                 room,
-                sender.Player.Session.Token,
-                $"Mensaje {sender.Index}-{number}");
+                (sender.Player.Session.Token, $"Mensaje {sender.Index}-{number}"));
             Assert.True(accepted);
         }
     }
@@ -347,13 +348,13 @@ public sealed class ChatNetTcpTests
         foreach ((string? text, string key) in invalid)
         {
             FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
-                () => Send(chat, room, token, text!));
+                () => Send(chat, room, (token, text)));
             Assert.Equal(ServiceErrorCodes.InvalidData, fault.Detail.ErrorCode);
             Assert.Equal(key, fault.Detail.MessageKey);
         }
 
         FaultException<ServiceFault> blocked = Assert.Throws<FaultException<ServiceFault>>(
-            () => Send(chat, room, token, "¡PÉNDEJ0!"));
+            () => Send(chat, room, (token, "¡PÉNDEJ0!")));
         Assert.Equal(ServiceErrorCodes.ChatLanguageBlocked, blocked.Detail.ErrorCode);
         Assert.Equal(ServiceMessageKeys.ChatLanguageBlocked, blocked.Detail.MessageKey);
     }
@@ -373,7 +374,7 @@ public sealed class ChatNetTcpTests
         ];
         foreach ((string draft, _) in valid)
         {
-            Assert.True(Send(sender.Chat, room, sender.Token, draft));
+            Assert.True(Send(sender.Chat, room, (sender.Token, draft)));
         }
 
         foreach ((_, string text) in valid)
@@ -399,14 +400,14 @@ public sealed class ChatNetTcpTests
         Assert.False(callbacks.HasPendingMessage);
     }
 
-    private static bool Send(IChatService chat, ChatRoom room, string token, string text)
+    private static bool Send(IChatService chat, ChatRoom room, (string Token, string? Text) message)
     {
         return room.MatchId is Guid matchId
             ? chat.SendMatchMessage(new MatchChatRequest
             {
-                LobbyCode = room.Code, MatchId = matchId, SessionToken = token, Text = text
+                LobbyCode = room.Code, MatchId = matchId, SessionToken = message.Token, Text = message.Text!
             })
-            : chat.SendMessage(room.Code, text, token);
+            : chat.SendMessage(room.Code, message.Text!, message.Token);
     }
 
     private sealed record ChatRoom(string Code, Guid? MatchId);

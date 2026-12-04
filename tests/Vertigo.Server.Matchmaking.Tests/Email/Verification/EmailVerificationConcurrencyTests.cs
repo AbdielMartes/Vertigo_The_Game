@@ -2,9 +2,9 @@ using Vertigo.Server.CrossCutting.Email.Interfaces;
 using Vertigo.Server.CrossCutting.Email.Models;
 using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Verification;
+using static Vertigo.Server.Matchmaking.Tests.Email.Verification.VerificationTestFixture;
 using Vertigo.Server.Matchmaking.Tests.Persistence;
 using Vertigo.Server.PlayerManagement.Verification;
-using static Vertigo.Server.Matchmaking.Tests.Email.Verification.VerificationTestFixture;
 
 namespace Vertigo.Server.Matchmaking.Tests.Email.Verification;
 
@@ -166,11 +166,14 @@ public sealed class EmailVerificationConcurrencyTests
         Func<EmailVerificationOutcome> first, Func<EmailVerificationOutcome> second)
     {
         using Barrier barrier = new(2);
-        Task<EmailVerificationOutcome> Run(Func<EmailVerificationOutcome> execute) => Task.Run(() =>
+        Task<EmailVerificationOutcome> Run(Func<EmailVerificationOutcome> execute)
         {
-            Assert.True(barrier.SignalAndWait(Deadline));
-            return execute();
-        });
+            return Task.Run(() =>
+            {
+                Assert.True(barrier.SignalAndWait(Deadline));
+                return execute();
+            });
+        }
 
         return await Task.WhenAll(Run(first), Run(second)).WaitAsync(Deadline);
     }

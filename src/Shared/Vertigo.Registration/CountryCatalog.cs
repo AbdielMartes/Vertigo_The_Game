@@ -5,7 +5,7 @@ namespace Vertigo.Registration;
 
 public static class CountryCatalog
 {
-    public static IReadOnlyList<string> Codes { get; } = Array.AsReadOnly(new[]
+    private static readonly IReadOnlyList<string> SupportedCodes = Array.AsReadOnly(new[]
     {
         "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU", "AW", "AX",
         "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BL", "BM", "BN", "BO", "BQ",
@@ -26,7 +26,9 @@ public static class CountryCatalog
         "VN", "VU", "WF", "WS", "YE", "YT", "ZA", "ZM", "ZW",
     });
 
-    private static readonly HashSet<string> KnownCodes = new(Codes, StringComparer.Ordinal);
+    private static readonly HashSet<string> KnownCodes = new(SupportedCodes, StringComparer.Ordinal);
+
+    public static IReadOnlyList<string> Codes => SupportedCodes;
 
     public static string? Normalize(string? code)
     {

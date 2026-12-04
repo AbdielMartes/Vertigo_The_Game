@@ -52,7 +52,7 @@ public sealed class SessionGuardTests
     }
 
     [Fact]
-    public void HasActiveSession_WithoutSession_ReturnsFalseAndNavigatesToAccess()
+    public void HasActiveSession_WithoutSession_RejectsActive()
     {
         PlayerSession sessions = new(TimeProvider.System);
         Navigator navigator = new();
@@ -63,7 +63,33 @@ public sealed class SessionGuardTests
         bool active = guard.HasActiveSession();
 
         Assert.False(active);
+    }
+
+    [Fact]
+    public void HasActiveSession_WithoutSession_MatchesCurrentPageAccess()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new();
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        bool active = guard.HasActiveSession();
+
         Assert.Equal(NavigationPage.Access, navigator.CurrentPage);
+    }
+
+    [Fact]
+    public void HasActiveSession_WithoutSession_MatchesDisconnectCount()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new();
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        bool active = guard.HasActiveSession();
+
         Assert.Equal(1, transport.DisconnectCount);
     }
 

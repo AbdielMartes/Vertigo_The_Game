@@ -23,9 +23,14 @@ public sealed class RegistrationRulesTests
     }
 
     [Fact]
-    public void ValidateUsername_Boundaries_EnforcesMaximum()
+    public void ValidateUsername_Boundaries_MatchesValidateUsernameNone()
     {
         Assert.Equal(FieldValidationError.None, RegistrationRules.ValidateUsername(new string('A', 20)));
+    }
+
+    [Fact]
+    public void ValidateUsername_Boundaries_MatchesValidateUsernameTooLong()
+    {
         Assert.Equal(FieldValidationError.TooLong, RegistrationRules.ValidateUsername(new string('A', 21)));
     }
 
@@ -52,11 +57,18 @@ public sealed class RegistrationRulesTests
     }
 
     [Fact]
-    public void ValidateEmail_OverMaximumLength_ReturnsTooLong()
+    public void ValidateEmail_OverMaximumLength_MatchesValidateEmailNone()
     {
         string suffix = "@example.com";
         string maximum = new string('a', 70 - suffix.Length) + suffix;
         Assert.Equal(FieldValidationError.None, RegistrationRules.ValidateEmail(maximum));
+    }
+
+    [Fact]
+    public void ValidateEmail_OverMaximumLength_MatchesValidateEmailTooLong()
+    {
+        string suffix = "@example.com";
+        string maximum = new string('a', 70 - suffix.Length) + suffix;
         Assert.Equal(FieldValidationError.TooLong, RegistrationRules.ValidateEmail("a" + maximum));
     }
 
@@ -78,10 +90,16 @@ public sealed class RegistrationRulesTests
     }
 
     [Fact]
-    public void ValidatePassword_Boundaries_EnforcesMaximum()
+    public void ValidatePassword_Boundaries_MatchesValidatePasswordNone()
     {
         string validMaximum = "A1!" + new string('b', 17);
         Assert.Equal(FieldValidationError.None, RegistrationRules.ValidatePassword(validMaximum));
+    }
+
+    [Fact]
+    public void ValidatePassword_Boundaries_MatchesValidatePasswordTooLong()
+    {
+        string validMaximum = "A1!" + new string('b', 17);
         Assert.Equal(FieldValidationError.TooLong, RegistrationRules.ValidatePassword(validMaximum + "b"));
     }
 

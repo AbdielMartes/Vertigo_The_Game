@@ -16,7 +16,7 @@ public sealed class FriendshipCallbackFailureTests
         IFriendshipNotifier notifier = server.Services.GetRequiredService<IFriendshipNotifier>();
         Guid interruptedPlayer = Guid.NewGuid();
         Guid otherPlayer = Guid.NewGuid();
-        Callback interrupted = new() { ShouldFail = true };
+        Callback interrupted = new() { HasFailure = true };
         Callback healthy = new();
         notifier.Subscribe(interruptedPlayer, interrupted, "interrupted-test-session");
         notifier.Subscribe(otherPlayer, healthy, "healthy-test-session");
@@ -37,13 +37,13 @@ public sealed class FriendshipCallbackFailureTests
     {
         internal const string FictitiousSecret = "FAKE_CALLBACK_PAYLOAD_624";
 
-        internal bool ShouldFail { get; init; }
+        internal bool HasFailure { get; init; }
         internal int Calls { get; private set; }
 
         public void Notify(FriendshipNotification notification)
         {
             Calls++;
-            if (ShouldFail)
+            if (HasFailure)
             {
                 throw new CommunicationException(FictitiousSecret);
             }

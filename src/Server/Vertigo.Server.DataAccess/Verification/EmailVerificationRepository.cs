@@ -2,12 +2,12 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Vertigo.Server.DataAccess.Access;
 using Vertigo.Server.DataAccess.Contexts;
 
 namespace Vertigo.Server.DataAccess.Verification;
 
-public sealed class EmailVerificationRepository(
-    DbContextOptions<VertigoDatabaseContext> options, EmailVerificationPolicy policy, TimeProvider clock)
+public sealed class EmailVerificationRepository
 {
     private const int CleanupBatchSize = 1000;
     private const string AcquireLockSql = """
@@ -16,122 +16,24 @@ public sealed class EmailVerificationRepository(
             @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 5000;
         """;
 
+    private readonly DbContextOptions<VertigoDatabaseContext> _options;
+    private readonly EmailVerificationPolicy _policy;
+    private readonly TimeProvider _clock;
+
+    public EmailVerificationRepository(DbContextOptions<VertigoDatabaseContext> options, EmailVerificationPolicy policy,
+        TimeProvider clock)
+    {
+        _options = options;
+        _policy = policy;
+        _clock = clock;
+    }
+
     public EmailVerificationOutcome ReserveForDelivery((EmailVerificationScope Scope, string SourceKey) request,
-        Func<(Guid Id, EmailVerificationChallenge? Previous, IReadOnlyList<EmailVerificationChallenge> OtherStage), byte[]> createVerifier,
-        Func<VertigoDatabaseContext, bool>? prepare)
+        Func<(Guid Id, EmailVerificationChallenge? Previous, IReadOnlyList<EmailVerificationChallenge> OtherStage),
+            byte[]> createVerifier,
+        Func<VerifiedAccessTransaction, bool>? prepare)
     {
         return WithLock(database => Reserve(database, request, (createVerifier, prepare)));
-    }
-
-    private EmailVerificationOutcome Reserve(VertigoDatabaseContext database,
-        (EmailVerificationScope Scope, string SourceKey) request,
-        (Func<(Guid Id, EmailVerificationChallenge? Previous, IReadOnlyList<EmailVerificationChallenge> OtherStage), byte[]> CreateVerifier,
-            Func<VertigoDatabaseContext, bool>? Prepare) delivery)
-    {
-        DateTimeOffset now = clock.GetUtcNow();
-        EmailVerificationScope scope = request.Scope;
-        EmailVerificationChallenge? previous = database.EmailVerificationChallenges
-            .Where(row => row.Purpose == scope.Purpose && row.OperationId == scope.OperationId)
-            .OrderByDescending(row => row.IssuedAtUtc).FirstOrDefault();
-        EmailVerificationOutcome outcome = CheckReservation(database, request, (previous, now));
-        if (outcome == EmailVerificationOutcome.Pending && delivery.Prepare is not null && !delivery.Prepare(database))
-        {
-            outcome = EmailVerificationOutcome.InvalidContext;
-        }
-
-        if (outcome == EmailVerificationOutcome.Pending)
-        {
-            Guid id = Guid.NewGuid();
-            if (previous?.State is EmailVerificationState.Active or EmailVerificationState.Pending)
-            {
-                previous.State = EmailVerificationState.Revoked;
-                database.SaveChanges();
-            }
-
-            database.EmailVerificationChallenges.Add(new EmailVerificationChallenge
-            {
-                ChallengeId = id,
-                Purpose = scope.Purpose,
-                OperationId = scope.OperationId,
-                AccountId = scope.AccountId,
-                SessionId = scope.SessionId,
-                RecipientKey = scope.RecipientKey,
-                SourceKey = request.SourceKey,
-                Verifier = delivery.CreateVerifier((id, previous, FindOtherStage(database, scope))),
-                IssuedAtUtc = now,
-                ExpiresAtUtc = now.AddMinutes(policy.ValidityMinutes)
-            });
-        }
-
-        return outcome;
-    }
-
-    private static EmailVerificationChallenge[] FindOtherStage(VertigoDatabaseContext database,
-        EmailVerificationScope scope)
-    {
-        return scope.Purpose == EmailVerificationPurpose.NewEmail
-            ? database.EmailVerificationChallenges.AsNoTracking().Where(row => row.OperationId == scope.OperationId
-                && row.Purpose == EmailVerificationPurpose.CurrentEmail && row.AccountId == scope.AccountId
-                && row.SessionId == scope.SessionId).ToArray()
-            : [];
-    }
-
-    private EmailVerificationOutcome CheckReservation(VertigoDatabaseContext database,
-        (EmailVerificationScope Scope, string SourceKey) request,
-        (EmailVerificationChallenge? Previous, DateTimeOffset Now) state)
-    {
-        EmailVerificationOutcome outcome;
-        if (state.Previous is not null && !state.Previous.BelongsTo(request.Scope))
-        {
-            outcome = EmailVerificationOutcome.NotFound;
-        }
-        else if (state.Previous?.State == EmailVerificationState.Consumed)
-        {
-            outcome = EmailVerificationOutcome.Consumed;
-        }
-        else
-        {
-            outcome = CheckBudgets(database, request, state.Now);
-        }
-
-        return outcome;
-    }
-
-    private EmailVerificationOutcome CheckBudgets(VertigoDatabaseContext database,
-        (EmailVerificationScope Scope, string SourceKey) request, DateTimeOffset now)
-    {
-        DateTimeOffset since = now - EmailVerificationPolicy.RateWindow;
-        IQueryable<EmailVerificationChallenge> scoped = ByRecipientOrAccount(database, request.Scope);
-        IQueryable<EmailVerificationChallenge> recent = scoped.Where(row => row.IssuedAtUtc > since);
-        EmailVerificationOutcome outcome = EmailVerificationOutcome.Pending;
-        if (HasExhaustedAttempts(scoped, since))
-        {
-            outcome = EmailVerificationOutcome.AttemptsExhausted;
-        }
-        else if (recent.Count() >= policy.HourlySendLimit || database.EmailVerificationChallenges.Count(
-                     row => row.SourceKey == request.SourceKey && row.IssuedAtUtc > since) >= policy.SourceHourlyLimit)
-        {
-            outcome = EmailVerificationOutcome.SendLimit;
-        }
-        else if (recent.Any(row => row.IssuedAtUtc > now.AddSeconds(-policy.ResendSeconds)))
-        {
-            outcome = EmailVerificationOutcome.TooSoon;
-        }
-
-        return outcome;
-    }
-
-    private bool HasExhaustedAttempts(IQueryable<EmailVerificationChallenge> scoped, DateTimeOffset since)
-    {
-        return scoped.Where(row => row.LastFailedAtUtc > since).Sum(row => row.FailedAttempts)
-            >= policy.MaximumAttempts;
-    }
-
-    private static IQueryable<EmailVerificationChallenge> ByRecipientOrAccount(
-        VertigoDatabaseContext database, EmailVerificationScope scope)
-    {
-        return database.EmailVerificationChallenges.Where(row => row.Purpose == scope.Purpose
-            && (row.RecipientKey == scope.RecipientKey || (scope.AccountId != null && row.AccountId == scope.AccountId)));
     }
 
     public EmailVerificationOutcome CompleteDelivery(Guid challengeId, bool delivered)
@@ -158,21 +60,188 @@ public sealed class EmailVerificationRepository(
     }
 
     public EmailVerificationOutcome Verify(Guid challengeId, EmailVerificationScope scope,
-        Func<EmailVerificationChallenge, bool> matches) => VerifyAtomically((challengeId, scope), matches, null);
+        Func<EmailVerificationChallenge, bool> matches)
+    {
+        return VerifyAtomically((challengeId, scope), matches, null);
+    }
 
     public EmailVerificationOutcome VerifyAtomically((Guid Id, EmailVerificationScope Scope) challenge,
-        Func<EmailVerificationChallenge, bool> matches, Action<VertigoDatabaseContext>? finalize)
+        Func<EmailVerificationChallenge, bool> matches, Action<VerifiedAccessTransaction>? finalize)
     {
         return WithLock(database =>
         {
             EmailVerificationOutcome outcome = Verify(database, challenge, matches);
             if (outcome == EmailVerificationOutcome.Verified)
             {
-                finalize?.Invoke(database);
+                finalize?.Invoke(new VerifiedAccessTransaction(database));
             }
 
             return outcome;
         }, finalize is null ? IsolationLevel.ReadCommitted : IsolationLevel.Serializable);
+    }
+
+    public EmailVerificationOutcome Revoke(Guid challengeId, EmailVerificationScope scope)
+    {
+        return WithLock(database =>
+        {
+            EmailVerificationChallenge? challenge = database.EmailVerificationChallenges.Find(challengeId);
+            EmailVerificationOutcome outcome = EmailVerificationOutcome.NotFound;
+            if (challenge is not null && challenge.IsInScope(scope))
+            {
+                outcome = ReadOutcome(challenge);
+                if (challenge.State is EmailVerificationState.Pending or EmailVerificationState.Active)
+                {
+                    challenge.State = EmailVerificationState.Revoked;
+                    outcome = EmailVerificationOutcome.Revoked;
+                }
+            }
+
+            return outcome;
+        });
+    }
+
+    public int PurgeExpired()
+    {
+        return WithLock(database =>
+        {
+            DateTimeOffset cutoff = _clock.GetUtcNow() - EmailVerificationPolicy.Retention;
+            IQueryable<Guid> expired = database.EmailVerificationChallenges
+                .Where(row => row.ExpiresAtUtc < cutoff)
+                .OrderBy(row => row.ExpiresAtUtc).Take(CleanupBatchSize).Select(row => row.ChallengeId);
+            return database.EmailVerificationChallenges.Where(row => expired.Contains(row.ChallengeId)).ExecuteDelete();
+        });
+    }
+
+    public T WithLock<T>(Func<VertigoDatabaseContext, T> operation,
+        IsolationLevel isolation = IsolationLevel.ReadCommitted)
+    {
+        using VertigoDatabaseContext database = new(_options);
+        using IDbContextTransaction transaction = database.Database.BeginTransaction(isolation);
+        SqlParameter result = new("@Result", SqlDbType.Int) { Direction = ParameterDirection.Output };
+        database.Database.ExecuteSqlRaw(AcquireLockSql, result);
+        if (result.Value is not int lockResult || lockResult < 0)
+        {
+            throw new TimeoutException("The email verification transaction could not obtain its database lock.");
+        }
+
+        T outcome = operation(database);
+        database.SaveChanges();
+        transaction.Commit();
+        return outcome;
+    }
+
+    private EmailVerificationOutcome Reserve(VertigoDatabaseContext database,
+        (EmailVerificationScope Scope, string SourceKey) request,
+        (Func<(Guid Id, EmailVerificationChallenge? Previous, IReadOnlyList<EmailVerificationChallenge> OtherStage),
+            byte[]> CreateVerifier,
+            Func<VerifiedAccessTransaction, bool>? Prepare) delivery)
+    {
+        DateTimeOffset now = _clock.GetUtcNow();
+        EmailVerificationScope scope = request.Scope;
+        EmailVerificationChallenge? previous = database.EmailVerificationChallenges
+            .Where(row => row.Purpose == scope.Purpose && row.OperationId == scope.OperationId)
+            .OrderByDescending(row => row.IssuedAtUtc).FirstOrDefault();
+        EmailVerificationOutcome outcome = CheckReservation(database, request, (previous, now));
+        if (outcome == EmailVerificationOutcome.Pending && delivery.Prepare is not null && !delivery.Prepare(
+            new VerifiedAccessTransaction(database)))
+        {
+            outcome = EmailVerificationOutcome.InvalidContext;
+        }
+
+        if (outcome == EmailVerificationOutcome.Pending)
+        {
+            Guid id = Guid.NewGuid();
+            if (previous?.State is EmailVerificationState.Active or EmailVerificationState.Pending)
+            {
+                previous.State = EmailVerificationState.Revoked;
+                database.SaveChanges();
+            }
+
+            database.EmailVerificationChallenges.Add(new EmailVerificationChallenge
+            {
+                ChallengeId = id,
+                Purpose = scope.Purpose,
+                OperationId = scope.OperationId,
+                AccountId = scope.AccountId,
+                SessionId = scope.SessionId,
+                RecipientKey = scope.RecipientKey,
+                SourceKey = request.SourceKey,
+                Verifier = delivery.CreateVerifier((id, previous, FindOtherStage(database, scope))),
+                IssuedAtUtc = now,
+                ExpiresAtUtc = now.AddMinutes(_policy.ValidityMinutes)
+            });
+        }
+
+        return outcome;
+    }
+
+    private static EmailVerificationChallenge[] FindOtherStage(VertigoDatabaseContext database,
+        EmailVerificationScope scope)
+    {
+        return scope.Purpose == EmailVerificationPurpose.NewEmail
+            ? database.EmailVerificationChallenges.AsNoTracking().Where(row => row.OperationId == scope.OperationId
+                && row.Purpose == EmailVerificationPurpose.CurrentEmail && row.AccountId == scope.AccountId
+                && row.SessionId == scope.SessionId).ToArray()
+            : [];
+    }
+
+    private EmailVerificationOutcome CheckReservation(VertigoDatabaseContext database,
+        (EmailVerificationScope Scope, string SourceKey) request,
+        (EmailVerificationChallenge? Previous, DateTimeOffset Now) state)
+    {
+        EmailVerificationOutcome outcome;
+        if (state.Previous is not null && !state.Previous.IsInScope(request.Scope))
+        {
+            outcome = EmailVerificationOutcome.NotFound;
+        }
+        else if (state.Previous?.State == EmailVerificationState.Consumed)
+        {
+            outcome = EmailVerificationOutcome.Consumed;
+        }
+        else
+        {
+            outcome = CheckBudgets(database, request, state.Now);
+        }
+
+        return outcome;
+    }
+
+    private EmailVerificationOutcome CheckBudgets(VertigoDatabaseContext database,
+        (EmailVerificationScope Scope, string SourceKey) request, DateTimeOffset now)
+    {
+        DateTimeOffset since = now - EmailVerificationPolicy.RateWindow;
+        IQueryable<EmailVerificationChallenge> scoped = ByRecipientOrAccount(database, request.Scope);
+        IQueryable<EmailVerificationChallenge> recent = scoped.Where(row => row.IssuedAtUtc > since);
+        EmailVerificationOutcome outcome = EmailVerificationOutcome.Pending;
+        if (HasExhaustedAttempts(scoped, since))
+        {
+            outcome = EmailVerificationOutcome.AttemptsExhausted;
+        }
+        else if (recent.Count() >= _policy.HourlySendLimit || database.EmailVerificationChallenges.Count(
+                     row => row.SourceKey == request.SourceKey && row.IssuedAtUtc > since) >= _policy.SourceHourlyLimit)
+        {
+            outcome = EmailVerificationOutcome.SendLimit;
+        }
+        else if (recent.Any(row => row.IssuedAtUtc > now.AddSeconds(-_policy.ResendSeconds)))
+        {
+            outcome = EmailVerificationOutcome.TooSoon;
+        }
+
+        return outcome;
+    }
+
+    private bool HasExhaustedAttempts(IQueryable<EmailVerificationChallenge> scoped, DateTimeOffset since)
+    {
+        return scoped.Where(row => row.LastFailedAtUtc > since).Sum(row => row.FailedAttempts)
+            >= _policy.MaximumAttempts;
+    }
+
+    private static IQueryable<EmailVerificationChallenge> ByRecipientOrAccount(
+        VertigoDatabaseContext database, EmailVerificationScope scope)
+    {
+        return database.EmailVerificationChallenges.Where(row => row.Purpose == scope.Purpose
+            && (row.RecipientKey == scope.RecipientKey || (scope.AccountId != null && row.AccountId
+                == scope.AccountId)));
     }
 
     private EmailVerificationOutcome Verify(VertigoDatabaseContext database,
@@ -180,12 +249,12 @@ public sealed class EmailVerificationRepository(
     {
         EmailVerificationChallenge? challenge = database.EmailVerificationChallenges.Find(query.Id);
         EmailVerificationOutcome outcome = EmailVerificationOutcome.NotFound;
-        if (challenge is not null && challenge.BelongsTo(query.Scope))
+        if (challenge is not null && challenge.IsInScope(query.Scope))
         {
             outcome = ReadOutcome(challenge);
             if (outcome == EmailVerificationOutcome.Sent)
             {
-                DateTimeOffset since = clock.GetUtcNow() - EmailVerificationPolicy.RateWindow;
+                DateTimeOffset since = _clock.GetUtcNow() - EmailVerificationPolicy.RateWindow;
                 outcome = HasExhaustedAttempts(ByRecipientOrAccount(database, query.Scope), since)
                     ? EmailVerificationOutcome.AttemptsExhausted : ValidateActive(challenge, matches);
             }
@@ -198,7 +267,7 @@ public sealed class EmailVerificationRepository(
         Func<EmailVerificationChallenge, bool> matches)
     {
         bool matchesCode = matches(challenge);
-        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset now = _clock.GetUtcNow();
         EmailVerificationOutcome outcome;
         if (now >= challenge.ExpiresAtUtc)
         {
@@ -214,31 +283,11 @@ public sealed class EmailVerificationRepository(
         {
             challenge.FailedAttempts++;
             challenge.LastFailedAtUtc = now;
-            outcome = challenge.FailedAttempts >= policy.MaximumAttempts
+            outcome = challenge.FailedAttempts >= _policy.MaximumAttempts
                 ? EmailVerificationOutcome.AttemptsExhausted : EmailVerificationOutcome.InvalidCode;
         }
 
         return outcome;
-    }
-
-    public EmailVerificationOutcome Revoke(Guid challengeId, EmailVerificationScope scope)
-    {
-        return WithLock(database =>
-        {
-            EmailVerificationChallenge? challenge = database.EmailVerificationChallenges.Find(challengeId);
-            EmailVerificationOutcome outcome = EmailVerificationOutcome.NotFound;
-            if (challenge is not null && challenge.BelongsTo(scope))
-            {
-                outcome = ReadOutcome(challenge);
-                if (challenge.State is EmailVerificationState.Pending or EmailVerificationState.Active)
-                {
-                    challenge.State = EmailVerificationState.Revoked;
-                    outcome = EmailVerificationOutcome.Revoked;
-                }
-            }
-
-            return outcome;
-        });
     }
 
     private EmailVerificationOutcome ReadOutcome(EmailVerificationChallenge? challenge)
@@ -248,41 +297,10 @@ public sealed class EmailVerificationRepository(
             null => EmailVerificationOutcome.NotFound,
             { State: EmailVerificationState.Consumed } => EmailVerificationOutcome.Consumed,
             { State: EmailVerificationState.Revoked } => EmailVerificationOutcome.Revoked,
-            _ when clock.GetUtcNow() >= challenge.ExpiresAtUtc => EmailVerificationOutcome.Expired,
-            _ when challenge.FailedAttempts >= policy.MaximumAttempts => EmailVerificationOutcome.AttemptsExhausted,
+            _ when _clock.GetUtcNow() >= challenge.ExpiresAtUtc => EmailVerificationOutcome.Expired,
+            _ when challenge.FailedAttempts >= _policy.MaximumAttempts => EmailVerificationOutcome.AttemptsExhausted,
             { State: EmailVerificationState.Pending } => EmailVerificationOutcome.Pending,
             _ => EmailVerificationOutcome.Sent
         };
-    }
-
-    public int PurgeExpired()
-    {
-        return WithLock(database =>
-        {
-            DateTimeOffset cutoff = clock.GetUtcNow() - EmailVerificationPolicy.Retention;
-            IQueryable<Guid> expired = database.EmailVerificationChallenges
-                .Where(row => row.ExpiresAtUtc < cutoff)
-                .OrderBy(row => row.ExpiresAtUtc).Take(CleanupBatchSize).Select(row => row.ChallengeId);
-            return database.EmailVerificationChallenges.Where(row => expired.Contains(row.ChallengeId)).ExecuteDelete();
-        });
-    }
-
-    public T WithLock<T>(Func<VertigoDatabaseContext, T> operation,
-        IsolationLevel isolation = IsolationLevel.ReadCommitted)
-    {
-        using VertigoDatabaseContext database = new(options);
-        using IDbContextTransaction transaction = database.Database.BeginTransaction(isolation);
-        // Every state transition and rate-limit decision shares the same database-scoped lock.
-        SqlParameter result = new("@Result", SqlDbType.Int) { Direction = ParameterDirection.Output };
-        database.Database.ExecuteSqlRaw(AcquireLockSql, result);
-        if (result.Value is not int lockResult || lockResult < 0)
-        {
-            throw new TimeoutException("The email verification transaction could not obtain its database lock.");
-        }
-
-        T outcome = operation(database);
-        database.SaveChanges();
-        transaction.Commit();
-        return outcome;
     }
 }

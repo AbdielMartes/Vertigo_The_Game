@@ -11,7 +11,10 @@ internal static class SmokeVerifiedAccess
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
-    internal static string Mailbox(string username) => username.ToLowerInvariant() + "@example.test";
+    internal static string Mailbox(string username)
+    {
+        return username.ToLowerInvariant() + "@example.test";
+    }
 
     internal static UserSession CreateRegistered(ISessionCoordinator sessions, IAccountClient accounts)
     {
@@ -63,18 +66,22 @@ internal static class SmokeVerifiedAccess
     {
         if (Environment.GetEnvironmentVariable("VERTIGO_TEST_MAILPIT") != "1")
         {
-            throw new InvalidOperationException("Set VERTIGO_TEST_MAILPIT=1 to use isolated Mailpit for registered Smoke accounts.");
+            throw new InvalidOperationException(
+                "Set VERTIGO_TEST_MAILPIT=1 to use isolated Mailpit for registered Smoke accounts.");
         }
 
         return new HttpClient { BaseAddress = new Uri("http://127.0.0.1:8025"), Timeout = Deadline };
     }
 
-    private static AccessConfirmation Proof(AccessChallenge challenge, string code) => new()
+    private static AccessConfirmation Proof(AccessChallenge challenge, string code)
     {
-        OperationId = challenge.OperationId,
-        ChallengeId = challenge.ChallengeId,
-        Code = code
-    };
+        return new()
+        {
+            OperationId = challenge.OperationId,
+            ChallengeId = challenge.ChallengeId,
+            Code = code
+        };
+    }
 
     private static string ReadCode(HttpClient mailpit, string email, HashSet<string> seen)
     {
@@ -82,8 +89,10 @@ internal static class SmokeVerifiedAccess
         using JsonDocument message = JsonDocument.Parse(mailpit.GetStringAsync($"/api/v1/message/{id}")
             .GetAwaiter().GetResult());
         string body = message.RootElement.GetProperty("Text").GetString() ?? string.Empty;
-        Match code = Regex.Match(body.ReplaceLineEndings("\n"), @"(?m)^[0-9]{6}$", RegexOptions.CultureInvariant, Deadline);
-        return code.Success ? code.Value : throw new InvalidOperationException("Mailpit did not receive a verification code.");
+        Match code = Regex.Match(body.ReplaceLineEndings("\n"), @"(?m)^[0-9]{6}$", RegexOptions.CultureInvariant,
+            Deadline);
+        return code.Success ? code.Value : throw new InvalidOperationException(
+            "Mailpit did not receive a verification code.");
     }
 
     private static HashSet<string> ReadMessageIds(HttpClient mailpit, string email)
@@ -95,7 +104,10 @@ internal static class SmokeVerifiedAccess
             .Select(message => message.GetProperty("ID").GetString() ?? string.Empty).ToHashSet(StringComparer.Ordinal);
     }
 
-    private static ClientResult<TResult> ConvertFailure<TSource, TResult>(ClientResult<TSource> source) =>
-        source.Failure == FailureKind.Business ? ClientResult<TResult>.BusinessFailure(source.ErrorCode, source.MessageKey)
-            : ClientResult<TResult>.TechnicalFailure(source.IsSuccess ? FailureKind.Unexpected : source.Failure);
+    private static ClientResult<TResult> ConvertFailure<TSource, TResult>(ClientResult<TSource> source)
+    {
+        return source.Failure == FailureKind.Business ? ClientResult<TResult>.BusinessFailure(source.ErrorCode,
+            source.MessageKey)
+                : ClientResult<TResult>.TechnicalFailure(source.IsSuccess ? FailureKind.Unexpected : source.Failure);
+    }
 }

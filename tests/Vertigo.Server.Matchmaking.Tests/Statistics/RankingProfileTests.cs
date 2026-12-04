@@ -30,7 +30,7 @@ public sealed class RankingProfileTests
         Guid friendId = identities.RequireRegistered(friend).PlayerId;
         Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
         Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
-        SeedRanking(database, viewerId, friendId, strangerId, blockerId);
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
         using ChannelFactory<IStatisticsService> factory =
             server.CreateFactory<IStatisticsService>("/StatisticsService");
         IStatisticsService statistics = factory.CreateChannel();
@@ -67,9 +67,10 @@ public sealed class RankingProfileTests
         }
     }
 
-    private static void SeedRanking(VertigoDatabaseContext database, Guid viewer, Guid friend, Guid stranger,
-        Guid blocker)
+    private static void SeedRanking(VertigoDatabaseContext database, Guid viewer,
+        (Guid Friend, Guid Stranger, Guid Blocker) others)
     {
+        (Guid friend, Guid stranger, Guid blocker) = others;
         SetCountry(database, viewer, "MX");
         SetCountry(database, friend, "AR");
         SetCountry(database, stranger, "MX");

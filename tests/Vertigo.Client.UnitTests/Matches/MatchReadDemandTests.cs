@@ -25,7 +25,7 @@ public sealed class MatchReadDemandTests
     }
 
     [Fact]
-    public void Reset_NewInstance_ReleasesOldDemand()
+    public void Reset_NewInstance_MatchesRequiredRevision()
     {
         MatchReadDemand demand = new();
         demand.Require(20);
@@ -34,6 +34,17 @@ public sealed class MatchReadDemandTests
         demand.Reset(5);
 
         Assert.Equal(5, demand.RequiredRevision);
+    }
+
+    [Fact]
+    public void Reset_NewInstance_RejectsComplete()
+    {
+        MatchReadDemand demand = new();
+        demand.Require(20);
+        demand.Defer();
+
+        demand.Reset(5);
+
         Assert.False(demand.Complete(5, hasCurrentHand: true));
     }
 }

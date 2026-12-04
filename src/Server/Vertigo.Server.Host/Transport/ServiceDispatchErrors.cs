@@ -12,12 +12,14 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
+using Vertigo.Server.Host.Logging;
 
 namespace Vertigo.Server.Host.Transport;
 
 internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, IDispatchMessageInspector
 {
     internal const string FailureOwnerScope = "ServiceFailureOwner";
+    private const string CorrelationProperty = "Vertigo.OperationCorrelation";
     private const int InitialRejectionLogLimit = 8;
     private const int RejectionLogInterval = 100;
     private static readonly EventId InvalidMessageEvent = new(2101, "InvalidServiceMessage");
@@ -98,6 +100,7 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
             return;
         }
 
+        using IDisposable? scope = BeginOperationScope(_logger, ownsFailure: false);
         if (error is FaultException<ServiceFault> { Detail: { } detail }
             && !string.IsNullOrWhiteSpace(detail.ErrorCode) && !string.IsNullOrWhiteSpace(detail.MessageKey))
         {
@@ -109,13 +112,43 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         }
     }
 
+    public object? AfterReceiveRequest(ref Message request, IClientChannel channel, InstanceContext instanceContext)
+    {
+        request.Properties[CorrelationProperty] = Guid.NewGuid();
+        if (request.IsEmpty && request.Headers.Action is string action && _operations.ContainsKey(action))
+        {
+            throw new EmptyRequestBodyException();
+        }
+
+        return null;
+    }
+
+    public void BeforeSendReply(ref Message reply, object correlationState)
+    {
+    }
+
+    private static IDisposable? BeginOperationScope(ILogger logger, bool ownsFailure)
+    {
+        MessageProperties? incoming = OperationContext.Current?.IncomingMessageProperties;
+        Guid correlation = incoming is not null
+            && incoming.TryGetValue(CorrelationProperty, out object? property) && property is Guid id
+            ? id : Guid.NewGuid();
+        Dictionary<string, object> scope = new() { [LoggingSettings.CorrelationProperty] = correlation };
+        if (ownsFailure)
+        {
+            scope.Add(FailureOwnerScope, true);
+        }
+
+        return logger.BeginScope(scope);
+    }
+
     private Message CreatePublicFault(Exception error, MessageVersion version,
         (string Operation, string FaultAction) contract)
     {
         ServiceFault detail = new();
         if (HasCause<QuotaExceededException>(error))
         {
-            if (ShouldLogRejection(ref _quotaRejectionCount))
+            if (CanLogRejection(ref _quotaRejectionCount))
             {
                 _logger.LogWarning(MessageQuotaExceededEvent, "A message quota was exceeded for {Operation}.",
                     contract.Operation);
@@ -125,7 +158,7 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         }
         else if (IsInvalidRequestBody(error))
         {
-            if (ShouldLogRejection(ref _invalidMessageCount))
+            if (CanLogRejection(ref _invalidMessageCount))
             {
                 _logger.LogWarning(InvalidMessageEvent, "Could not deserialize request for {Operation}.",
                     contract.Operation);
@@ -149,7 +182,7 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         bool unavailable = sql is not null && IsDatabaseUnavailable(sql, socket);
         detail.ErrorCode = unavailable ? ServiceErrorCodes.DependencyUnavailable : ServiceErrorCodes.Unexpected;
         detail.MessageKey = unavailable ? ServiceMessageKeys.DependencyUnavailable : ServiceMessageKeys.Unexpected;
-        if (!unavailable || ShouldLogRejection(ref _databaseUnavailableCount))
+        if (!unavailable || CanLogRejection(ref _databaseUnavailableCount))
         {
             Exception cause = error.GetBaseException();
             EventId diagnostic = GetDiagnostic(error);
@@ -166,11 +199,10 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
 
     private static bool IsDatabaseUnavailable(SqlException sql, SocketException? socket)
     {
-        // SqlClient can report a provider connection failure without a nested SocketException during startup.
         return sql.IsTransient || socket is not null || sql.Number is -2 or 0 or 2 or 26 or 40 or 53 or 64 or 233;
     }
 
-    private static bool ShouldLogRejection(ref int counter)
+    private static bool CanLogRejection(ref int counter)
     {
         int count = Interlocked.Increment(ref counter);
         return count <= InitialRejectionLogLimit || count % RejectionLogInterval == 0;
@@ -220,27 +252,32 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         return found;
     }
 
-    public object? AfterReceiveRequest(ref Message request, IClientChannel channel, InstanceContext instanceContext)
+    private void LogSecurityRejection(string operation, string code)
     {
-        if (request.IsEmpty && request.Headers.Action is string action && _operations.ContainsKey(action))
+        if (code is ServiceErrorCodes.LobbyNotMember or ServiceErrorCodes.LobbyNotHost
+            or ServiceErrorCodes.LobbyInviteNotAllowed)
         {
-            throw new EmptyRequestBodyException();
+            Dictionary<string, object> properties = new() { ["EventCategory"] = "Security" };
+            using IDisposable? scope = _logger.BeginScope(properties);
+            _logger.LogWarning(ForbiddenLobbyAccessEvent, "Operation {Operation} was denied. Reason: {Reason}.",
+                operation, code);
         }
-
-        return null;
-    }
-
-    public void BeforeSendReply(ref Message reply, object correlationState)
-    {
     }
 
     private sealed class EmptyRequestBodyException() : Exception("The operation requires a SOAP body.");
 
-    private sealed class FailureScopeBehavior(ILogger logger) : IOperationBehavior
+    private sealed class FailureScopeBehavior : IOperationBehavior
     {
+        private readonly ILogger _logger;
+
+        public FailureScopeBehavior(ILogger logger)
+        {
+            _logger = logger;
+        }
+
         public void ApplyDispatchBehavior(OperationDescription operation, DispatchOperation dispatch)
         {
-            dispatch.Invoker = new ScopedInvoker(dispatch.Invoker, logger);
+            dispatch.Invoker = new ScopedInvoker(dispatch.Invoker, _logger);
         }
 
         public void AddBindingParameters(OperationDescription operation, BindingParameterCollection parameters)
@@ -256,29 +293,26 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         }
     }
 
-    private sealed class ScopedInvoker(IOperationInvoker inner, ILogger logger) : IOperationInvoker
+    private sealed class ScopedInvoker : IOperationInvoker
     {
+        private readonly IOperationInvoker _inner;
+        private readonly ILogger _logger;
+
+        public ScopedInvoker(IOperationInvoker inner, ILogger logger)
+        {
+            _inner = inner;
+            _logger = logger;
+        }
+
         public object[] AllocateInputs()
         {
-            return inner.AllocateInputs();
+            return _inner.AllocateInputs();
         }
 
         public async ValueTask<(object returnValue, object[] outputs)> InvokeAsync(object instance, object[] inputs)
         {
-            using IDisposable? scope = logger.BeginScope(new Dictionary<string, object> { [FailureOwnerScope] = true });
-            return await inner.InvokeAsync(instance, inputs);
-        }
-    }
-
-    private void LogSecurityRejection(string operation, string code)
-    {
-        if (code is ServiceErrorCodes.LobbyNotMember or ServiceErrorCodes.LobbyNotHost
-            or ServiceErrorCodes.LobbyInviteNotAllowed)
-        {
-            Dictionary<string, object> properties = new() { ["EventCategory"] = "Security" };
-            using IDisposable? scope = _logger.BeginScope(properties);
-            _logger.LogWarning(ForbiddenLobbyAccessEvent, "Operation {Operation} was denied. Reason: {Reason}.",
-                operation, code);
+            using IDisposable? scope = BeginOperationScope(_logger, ownsFailure: true);
+            return await _inner.InvokeAsync(instance, inputs);
         }
     }
 }

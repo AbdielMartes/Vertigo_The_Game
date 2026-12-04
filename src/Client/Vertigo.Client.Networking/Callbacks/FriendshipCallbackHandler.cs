@@ -8,7 +8,6 @@ namespace Vertigo.Client.Networking.Callbacks;
 [CallbackBehavior(ConcurrencyMode = ConcurrencyMode.Single, UseSynchronizationContext = false)]
 public sealed class FriendshipCallbackHandler(long? sessionGeneration = null) : IFriendshipCallback
 {
-    public long? SessionGeneration { get; } = sessionGeneration;
 
     public event EventHandler<FriendshipInvitationEntry>? FriendRequestReceived;
 
@@ -17,6 +16,7 @@ public sealed class FriendshipCallbackHandler(long? sessionGeneration = null) : 
     public event EventHandler<LobbyInvitationEntry>? LobbyInvitationReceived;
 
     public event EventHandler<string>? LobbyInvitationWithdrawn;
+    public long? SessionGeneration { get; } = sessionGeneration;
 
     void IFriendshipCallback.Notify(FriendshipNotification notification)
     {

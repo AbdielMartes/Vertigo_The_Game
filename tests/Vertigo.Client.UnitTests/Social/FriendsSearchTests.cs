@@ -68,7 +68,7 @@ public sealed class FriendsSearchTests
     }
 
     [Fact]
-    public async Task Respond_FailedRequest_DoesNotSetTheFriendsOrSearchError()
+    public async Task Respond_FailedRequest_FillsRequestError()
     {
         FriendshipClient client = new();
         FriendsViewModel model = CreateModel(client);
@@ -79,7 +79,33 @@ public sealed class FriendsSearchTests
         await model.AcceptCommand.ExecuteAsync(null);
 
         Assert.NotEmpty(model.RequestError);
+    }
+
+    [Fact]
+    public async Task Respond_FailedRequest_LeavesErrorMessageEmpty()
+    {
+        FriendshipClient client = new();
+        FriendsViewModel model = CreateModel(client);
+        Guid senderId = Guid.NewGuid();
+        model.PendingRequests.Add(new FriendshipInvitationEntry { SenderId = senderId, SenderUsername = "Requester" });
+        model.PendingSenderId = senderId;
+
+        await model.AcceptCommand.ExecuteAsync(null);
+
         Assert.Empty(model.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Respond_FailedRequest_LeavesSearchErrorEmpty()
+    {
+        FriendshipClient client = new();
+        FriendsViewModel model = CreateModel(client);
+        Guid senderId = Guid.NewGuid();
+        model.PendingRequests.Add(new FriendshipInvitationEntry { SenderId = senderId, SenderUsername = "Requester" });
+        model.PendingSenderId = senderId;
+
+        await model.AcceptCommand.ExecuteAsync(null);
+
         Assert.Empty(model.SearchError);
     }
 
@@ -103,11 +129,22 @@ public sealed class FriendsSearchTests
 
     private sealed class SessionGuard(PlayerSession session) : ISessionGuard
     {
-        public bool HasActiveSession() => session.IsAuthenticated;
-        public bool IsCurrent(long generation) => session.IsCurrent(generation);
-        public string? TakeInvalidationMessage() => null;
-        public void Invalidate(long? generation = null, string? messageKey = null) =>
+        public bool HasActiveSession()
+        {
+            return session.IsAuthenticated;
+        }
+        public bool IsCurrent(long generation)
+        {
+            return session.IsCurrent(generation);
+        }
+        public string? TakeInvalidationMessage()
+        {
+            return null;
+        }
+        public void Invalidate(long? generation = null, string? messageKey = null)
+        {
             throw new InvalidOperationException("Unexpected session invalidation.");
+        }
     }
 
     private sealed class FriendshipClient : IFriendshipClient
@@ -130,19 +167,31 @@ public sealed class FriendsSearchTests
             return ClientResult<PlayerRelation>.Success(PlayerRelation.RequestSent);
         }
 
-        public ClientResult<bool> RespondToFriendship(Guid senderPlayerId, bool accept, string sessionToken) =>
-            ClientResult<bool>.TechnicalFailure(FailureKind.ServerUnreachable);
-        public ClientResult<bool> RemoveFriendship(Guid otherPlayerId, string sessionToken) =>
+        public ClientResult<bool> RespondToFriendship(Guid senderPlayerId, bool accept, string sessionToken)
+        {
+            return ClientResult<bool>.TechnicalFailure(FailureKind.ServerUnreachable);
+        }
+        public ClientResult<bool> RemoveFriendship(Guid otherPlayerId, string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<List<FriendEntry>> GetFriends(string sessionToken) =>
+        }
+        public ClientResult<List<FriendEntry>> GetFriends(string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<List<FriendshipInvitationEntry>> GetPendingFriendRequests(string sessionToken) =>
+        }
+        public ClientResult<List<FriendshipInvitationEntry>> GetPendingFriendRequests(string sessionToken)
+        {
             throw new NotSupportedException();
+        }
         public ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>> GetFriendsPage(
-            DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken) =>
+            DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken)
+        {
             throw new NotSupportedException();
+        }
         public ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>>
-            GetPendingFriendRequestsPage(DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken) =>
+            GetPendingFriendRequestsPage(DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken)
+        {
             throw new NotSupportedException();
+        }
     }
 }

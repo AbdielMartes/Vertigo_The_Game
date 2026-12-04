@@ -10,11 +10,22 @@ public static class AccountSecurityWrites
     public static void Apply(VertigoDatabaseContext database, PendingSecurityChange change, Guid consumedChallenge)
     {
         IQueryable<Player> account = database.Players.Where(row => row.PlayerId == change.PlayerId);
-        int updated = change.NewEmail is null
-            ? account.ExecuteUpdate(setters => setters.SetProperty(row => row.PasswordHash, change.PasswordHash!)
-                .SetProperty(row => row.PasswordSalt, change.PasswordSalt!))
-            : account.ExecuteUpdate(setters => setters.SetProperty(row => row.Email, change.NewEmail)
+        int updated;
+        if (change.NewEmail is string email)
+        {
+            updated = account.ExecuteUpdate(setters => setters.SetProperty(row => row.Email, email)
                 .SetProperty(row => row.IsEmailVerified, true));
+        }
+        else if (change.PasswordHash is string hash && change.PasswordSalt is string salt)
+        {
+            updated = account.ExecuteUpdate(setters => setters.SetProperty(row => row.PasswordHash, hash)
+                .SetProperty(row => row.PasswordSalt, salt));
+        }
+        else
+        {
+            throw new DbUpdateConcurrencyException("The pending password change has no credentials.");
+        }
+
         if (updated != 1)
         {
             throw new DbUpdateConcurrencyException();

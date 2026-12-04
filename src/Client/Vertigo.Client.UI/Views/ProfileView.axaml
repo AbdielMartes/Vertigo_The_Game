@@ -17,11 +17,11 @@
             <Border Classes="home-header" CornerRadius="{DynamicResource RadiusCard}">
                 <DockPanel LastChildFill="True">
                     <Button DockPanel.Dock="Left"
+                            AutomationProperties.Name="{Binding BackText}"
                             Classes="vertigo-button neutral"
                             IsEnabled="{Binding !IsSaving}"
-                            Command="{Binding BackCommand}"
                             TabIndex="0"
-                            AutomationProperties.Name="{Binding BackText}">
+                            Command="{Binding BackCommand}">
                         <Path Classes="vertigo-icon" Data="{StaticResource IconBack}"/>
                     </Button>
                     <TextBlock Classes="vertigo-title"
@@ -45,8 +45,8 @@
                         </StackPanel>
                     </Grid>
                     <StackPanel IsVisible="{Binding ShowStatistics}" Spacing="{DynamicResource Space12}">
-                        <ContentControl Classes="vertigo-message status"
-                                        AutomationProperties.LiveSetting="Polite">
+                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                        Classes="vertigo-message status">
                             <ContentControl.IsVisible>
                                 <MultiBinding Converter="{x:Static conv:BoolConverters.And}">
                                     <Binding Path="!IsRecordAvailable"/>
@@ -91,9 +91,9 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
-            <Button Classes="vertigo-button access-primary" HorizontalAlignment="Right"
-                    IsVisible="{Binding CanShowEdit}"
+            <Button Classes="vertigo-button access-primary" IsVisible="{Binding CanShowEdit}"
                     IsEnabled="{Binding IsRecordAvailable}"
+                    HorizontalAlignment="Right"
                     Command="{Binding EditCommand}"
                     Content="{Binding EditProfileText}"/>
             <Border Classes="vertigo-card" IsVisible="{Binding IsEditing}">
@@ -113,14 +113,14 @@
                             Background="{DynamicResource ColorInfoBackground}">
                         <StackPanel Spacing="{DynamicResource Space8}">
                             <TextBlock Classes="vertigo-label" Text="{Binding NewUsernameText}"/>
-                            <controls:LimitedTextBox Classes="vertigo-input"
-                                     AutomationProperties.Name="{Binding NewUsernameText}"
+                            <controls:LimitedTextBox AutomationProperties.Name="{Binding NewUsernameText}"
+                                     Classes="vertigo-input"
                                      IsReadOnly="{Binding IsConfirmingUsername}"
-                                     Text="{Binding DraftUsername, Mode=TwoWay}"
-                                     MaxLength="{x:Static validation:RegistrationRules.UsernameMaximumLength}"/>
+                                     MaxLength="{x:Static validation:RegistrationRules.UsernameMaximumLength}"
+                                     Text="{Binding DraftUsername, Mode=TwoWay}"/>
                             <TextBlock Classes="vertigo-field-error" Text="{Binding RenameError}"/>
-                            <TextBlock TextWrapping="Wrap"
-                                       IsVisible="{Binding IsConfirmingUsername}"
+                            <TextBlock IsVisible="{Binding IsConfirmingUsername}"
+                                       TextWrapping="Wrap"
                                        Text="{Binding UsernameWarningText}"/>
                             <WrapPanel ItemSpacing="{DynamicResource Space8}" LineSpacing="{DynamicResource Space8}">
                                 <Button Classes="vertigo-button neutral access-secondary"
@@ -140,9 +140,9 @@
                     <Separator/>
                     <StackPanel IsEnabled="{Binding !IsRenaming}" Spacing="{DynamicResource Space12}">
                         <TextBlock Classes="vertigo-label" Text="{Binding CountryText}"/>
-                        <ComboBox Classes="vertigo-input"
+                        <ComboBox AutomationProperties.Name="{Binding CountryText}"
+                                  Classes="vertigo-input"
                                   HorizontalAlignment="Stretch"
-                                  AutomationProperties.Name="{Binding CountryText}"
                                   ItemsSource="{Binding CountryChoices}"
                                   SelectedItem="{Binding DraftCountry, Mode=TwoWay}">
                             <ComboBox.ItemTemplate>
@@ -152,11 +152,11 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <TextBlock Classes="vertigo-label" Text="{Binding AvatarText}"/>
-                        <ListBox Classes="profile-avatars"
-                                 AutomationProperties.Name="{Binding AvatarText}"
+                        <ListBox AutomationProperties.Name="{Binding AvatarText}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 Classes="profile-avatars"
                                  ItemsSource="{Binding AvatarChoices}"
-                                 SelectedItem="{Binding DraftAvatar, Mode=TwoWay}"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                 SelectedItem="{Binding DraftAvatar, Mode=TwoWay}">
                             <ListBox.Styles>
                                 <Style Selector="ListBoxItem" x:DataType="rows:ProfileAvatarOption">
                                     <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
@@ -173,17 +173,17 @@
                                     <Grid AutomationProperties.Name="{Binding Name}">
                                         <Image Width="48" Height="48" Source="{Binding Image}"/>
                                         <Path Classes="vertigo-icon avatar-confirmation"
+                                              IsVisible="{Binding $parent[ListBoxItem].IsSelected}"
                                               HorizontalAlignment="Right"
                                               VerticalAlignment="Bottom"
-                                              IsVisible="{Binding $parent[ListBoxItem].IsSelected}"
                                               Data="{StaticResource IconReady}"/>
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <ContentControl Classes="vertigo-message"
-                                        IsVisible="{Binding HasEditError}"
-                                        AutomationProperties.LiveSetting="Assertive">
+                        <ContentControl AutomationProperties.LiveSetting="Assertive"
+                                        Classes="vertigo-message"
+                                        IsVisible="{Binding HasEditError}">
                             <TextBlock Classes="vertigo-message-text" Text="{Binding EditError}"/>
                         </ContentControl>
                     </StackPanel>

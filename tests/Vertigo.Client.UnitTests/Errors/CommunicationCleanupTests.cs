@@ -11,7 +11,7 @@ public sealed class CommunicationCleanupTests
     public void CloseChannelAndFactory_ChannelCloseAndAbortFail_StillClosesFactory()
     {
         using CleanupEvents events = new();
-        StubCommunication channel = new() { ShouldFail = true };
+        StubCommunication channel = new() { HasFailure = true };
         StubCommunication factory = new();
         channel.Open();
         factory.Open();
@@ -52,7 +52,7 @@ public sealed class CommunicationCleanupTests
     private sealed class StubCommunication : CommunicationObject
     {
         public const string Secret = "FAKE_CLIENT_SESSION_TOKEN_398";
-        public bool ShouldFail { get; init; }
+        public bool HasFailure { get; init; }
         public int Closes { get; private set; }
         public int Aborts { get; private set; }
 
@@ -63,7 +63,7 @@ public sealed class CommunicationCleanupTests
         protected override void OnClose(TimeSpan timeout)
         {
             Closes++;
-            if (ShouldFail)
+            if (HasFailure)
             {
                 throw new StubCleanupException(Secret);
             }
@@ -72,7 +72,7 @@ public sealed class CommunicationCleanupTests
         protected override void OnAbort()
         {
             Aborts++;
-            if (ShouldFail)
+            if (HasFailure)
             {
                 throw new StubCleanupException(Secret);
             }

@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Specialized;
 using Avalonia.Controls;
 
@@ -10,23 +9,25 @@ internal static class ChatScroll
 
     internal static void FollowEnd(ItemsControl messages, ScrollViewer viewport)
     {
-        bool scrollPending = false;
+        bool following = true;
         messages.Items.CollectionChanged += (_, change) =>
         {
-            bool added = change.Action == NotifyCollectionChangedAction.Add;
-            bool atEnd = viewport.Offset.Y + viewport.Viewport.Height >= viewport.Extent.Height - FollowTolerance;
-            if (!scrollPending && (change.Action == NotifyCollectionChangedAction.Reset || (added && atEnd)))
+            if (change.Action == NotifyCollectionChangedAction.Reset)
             {
-                scrollPending = true;
-                viewport.LayoutUpdated += ScrollAfterLayout;
+                following = true;
             }
         };
-
-        void ScrollAfterLayout(object? sender, EventArgs args)
+        viewport.ScrollChanged += (_, change) =>
         {
-            viewport.LayoutUpdated -= ScrollAfterLayout;
-            scrollPending = false;
-            viewport.ScrollToEnd();
-        }
+            bool layoutChanged = change.ExtentDelta.Y != 0 || change.ViewportDelta.Y != 0;
+            if (layoutChanged && following)
+            {
+                viewport.ScrollToEnd();
+            }
+            else if (!layoutChanged && change.OffsetDelta.Y != 0)
+            {
+                following = viewport.Extent.Height - viewport.Viewport.Height - viewport.Offset.Y <= FollowTolerance;
+            }
+        };
     }
 }

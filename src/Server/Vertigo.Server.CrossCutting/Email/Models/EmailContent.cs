@@ -7,7 +7,7 @@ public sealed class EmailContent
     public string Subject { get; }
     public string PlainText { get; }
     public string Html { get; }
-    public bool IncludesBrandIllustration { get; init; }
+    public bool HasBrandIllustration { get; init; }
 
     public EmailContent(string subject, string plainText, string html)
     {

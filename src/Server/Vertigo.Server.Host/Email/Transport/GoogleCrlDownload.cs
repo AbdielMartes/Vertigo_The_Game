@@ -47,6 +47,14 @@ internal static class GoogleCrlDownload
         return await ReadBoundedAsync(stream, cancellationToken).ConfigureAwait(false);
     }
 
+    internal static bool IsPublicAddress(IPAddress address)
+    {
+        IPAddress normalized = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        byte[] octets = normalized.GetAddressBytes();
+        return normalized.AddressFamily == AddressFamily.InterNetworkV6
+            ? IsPublicIpv6(octets) : IsPublicIpv4(octets);
+    }
+
     private static async Task<byte[]> ReadBoundedAsync(Stream stream, CancellationToken cancellationToken)
     {
         using MemoryStream result = new();
@@ -98,22 +106,17 @@ internal static class GoogleCrlDownload
         throw new IOException("No public Google CRL endpoint could be reached.");
     }
 
-    internal static bool IsPublicAddress(IPAddress address)
+    private static bool IsPublicIpv6(byte[] octets)
     {
-        if (address.IsIPv4MappedToIPv6)
-        {
-            return IsPublicAddress(address.MapToIPv4());
-        }
+        bool globalUnicast = (octets[0] & 0xe0) == 0x20 && octets[0] != 0x3f;
+        bool sixToFour = octets[0] == 0x20 && octets[1] == 0x02;
+        bool reservedPrefix = octets[0] == 0x20 && octets[1] == 0x01
+            && (octets[2] < 2 || (octets[2] == 0x0d && octets[3] == 0xb8));
+        return globalUnicast && !sixToFour && !reservedPrefix;
+    }
 
-        byte[] octets = address.GetAddressBytes();
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            // Exclude transition address space and IPv6 addresses outside global unicast.
-            return (octets[0] & 0xe0) == 0x20 && octets[0] != 0x3f && !(octets[0] == 0x20 && octets[1] == 0x02)
-                && !(octets[0] == 0x20 && octets[1] == 0x01 && (octets[2] < 2
-                    || (octets[2] == 0x0d && octets[3] == 0xb8)));
-        }
-
+    private static bool IsPublicIpv4(byte[] octets)
+    {
         return octets is [> 0 and < 224, _, _, _] && octets[0] is not (10 or 127)
             && octets is not ([100, >= 64 and <= 127, _, _] or [169, 254, _, _] or [172, >= 16 and <= 31, _, _]
                 or [192, 0, 0 or 2, _] or [192, 88, 99, _] or [192, 168, _, _] or [198, 18 or 19, _, _]

@@ -182,7 +182,10 @@ public sealed class PagedDirectoryTests
 
         internal long Session => _state.Generation ?? throw new InvalidOperationException();
 
-        internal void UpdateProfile() => _state.UpdateProfile(Session, "updated", null);
+        internal void UpdateProfile()
+        {
+            _state.UpdateProfile(Session, "updated", null);
+        }
 
         internal void ReplaceSession()
         {
@@ -205,9 +208,15 @@ public sealed class PagedDirectoryTests
 
     private sealed class Guard(PlayerSession state) : ISessionGuard
     {
-        public bool HasActiveSession() => state.IsAuthenticated;
+        public bool HasActiveSession()
+        {
+            return state.IsAuthenticated;
+        }
 
-        public bool IsCurrent(long session) => state.IsCurrent(session);
+        public bool IsCurrent(long session)
+        {
+            return state.IsCurrent(session);
+        }
 
         public void Invalidate(long? session = null, string? messageKey = null)
         {
@@ -217,6 +226,9 @@ public sealed class PagedDirectoryTests
             }
         }
 
-        public string? TakeInvalidationMessage() => null;
+        public string? TakeInvalidationMessage()
+        {
+            return null;
+        }
     }
 }

@@ -15,7 +15,13 @@ internal sealed class MatchScoring
     public CompletedMatchPlayer GetCompletedPlayer(Guid playerId, bool isWinner)
     {
         int[] floors = _rounds.Select(round => round.Floors[playerId]).ToArray();
-        return new CompletedMatchPlayer(playerId, isWinner, floors.Sum(), floors.Max());
+        return new CompletedMatchPlayer
+        {
+            PlayerId = playerId,
+            IsWinner = isWinner,
+            FloorsBuilt = floors.Sum(),
+            HighestSkyscraper = floors.Max()
+        };
     }
 
     public void AddRound(IReadOnlyDictionary<Guid, int> floors, Guid? closedBy, long? globalClosureRevision = null)
@@ -49,7 +55,7 @@ internal sealed class MatchScoring
             {
                 RoundNumber = summaries.Count + 1,
                 ClosedByPlayerId = round.ClosedBy,
-                ClosedWithoutMoves = round.GlobalClosureRevision.HasValue,
+                IsClosedWithoutMoves = round.GlobalClosureRevision.HasValue,
                 GlobalClosureRevision = round.GlobalClosureRevision
             };
             foreach ((Guid playerId, int floors) in round.Floors)

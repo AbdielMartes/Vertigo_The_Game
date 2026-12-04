@@ -25,7 +25,7 @@ internal static class EngineMatchReads
 
     public static MatchObservation ToBoard(this MatchRecord match)
     {
-        MatchSyncUpdate update = match.ReadUpdate(match.Creation.InitialHostPlayerId, null, default)!;
+        MatchSyncUpdate update = TestValue.Require(match.ReadUpdate(match.Creation.InitialHostPlayerId, null, default));
         return MatchReads.Observe(update).Board;
     }
 }

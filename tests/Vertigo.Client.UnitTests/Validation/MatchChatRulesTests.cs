@@ -65,6 +65,33 @@ public sealed class MatchChatRulesTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("hello\tthere")]
+    [InlineData("hello\u0000")]
+    [InlineData("hello\u007f")]
+    [InlineData("hola\n")]
+    [InlineData("hola\u00a0")]
+    [InlineData("hola\u200b")]
+    [InlineData("hola\u202e")]
+    [InlineData("hola\u2066")]
+    [InlineData("K")]
+    [InlineData("Α")]
+    [InlineData("ß")]
+    [InlineData("hola\u0301\u0301")]
+    [InlineData("😀")]
+    [InlineData("<b>Hola</b>")]
+    [InlineData("{a} [b] \\ | / @ +")]
+    [InlineData("abcdefghijklmnopqrstuvwxyz12345")]
+    public void Validate_InvalidPaste_RejectsIsValid(string? draft)
+    {
+        ChatValidation result = MatchChatRules.Validate(draft);
+
+        Assert.False(result.IsValid);
+    }
+
+    [Theory]
     [InlineData(null, ServiceMessageKeys.ChatEmpty)]
     [InlineData("", ServiceMessageKeys.ChatEmpty)]
     [InlineData("   ", ServiceMessageKeys.ChatEmpty)]
@@ -84,12 +111,37 @@ public sealed class MatchChatRulesTests
     [InlineData("<b>Hola</b>", ServiceMessageKeys.ChatInvalidCharacters)]
     [InlineData("{a} [b] \\ | / @ +", ServiceMessageKeys.ChatInvalidCharacters)]
     [InlineData("abcdefghijklmnopqrstuvwxyz12345", ServiceMessageKeys.ChatTooLong)]
-    public void Validate_InvalidPaste_RejectsTheWholeInput(string? draft, string key)
+    public void Validate_InvalidPaste_MatchesMessageKey(string? draft, string key)
     {
         ChatValidation result = MatchChatRules.Validate(draft);
 
-        Assert.False(result.IsValid);
         Assert.Equal(key, result.MessageKey);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("hello\tthere")]
+    [InlineData("hello\u0000")]
+    [InlineData("hello\u007f")]
+    [InlineData("hola\n")]
+    [InlineData("hola\u00a0")]
+    [InlineData("hola\u200b")]
+    [InlineData("hola\u202e")]
+    [InlineData("hola\u2066")]
+    [InlineData("K")]
+    [InlineData("Α")]
+    [InlineData("ß")]
+    [InlineData("hola\u0301\u0301")]
+    [InlineData("😀")]
+    [InlineData("<b>Hola</b>")]
+    [InlineData("{a} [b] \\ | / @ +")]
+    [InlineData("abcdefghijklmnopqrstuvwxyz12345")]
+    public void Validate_InvalidPaste_LeavesTextEmpty(string? draft)
+    {
+        ChatValidation result = MatchChatRules.Validate(draft);
+
         Assert.Empty(result.Text);
     }
 

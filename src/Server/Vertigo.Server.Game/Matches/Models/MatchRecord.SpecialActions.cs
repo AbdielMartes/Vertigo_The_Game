@@ -16,24 +16,6 @@ internal sealed partial class MatchRecord
         return _upgradeSpecialActions;
     }
 
-    private void ResetSpecialActions()
-    {
-        _remainingRecycles.Clear();
-        _inversions.Clear();
-        if (_specialActions)
-        {
-            foreach (Guid player in _activePlayerIds)
-            {
-                _remainingRecycles.Add(player, MatchBoardLimits.RecyclesPerRound);
-            }
-
-            if (_scoring.HasCompletedRounds)
-            {
-                _inversions.UnionWith(_scoring.GetLatestRoundLeaders().Where(_activePlayerIds.Contains));
-            }
-        }
-    }
-
     public MatchPlacementResult TryRecycle(Guid playerId, MatchRecycle move, DateTimeOffset now)
     {
         MatchPlacementResult result = GetTurnRejection(playerId, move.ExpectedRevision, now)
@@ -50,6 +32,41 @@ internal sealed partial class MatchRecord
         }
 
         return result;
+    }
+
+    public MatchPlacementResult TryInvert(Guid playerId, MatchInversion move, DateTimeOffset now)
+    {
+        MatchPlacementResult result = GetTurnRejection(playerId, move.ExpectedRevision, now)
+            ?? GetInversionRejection(playerId, move) ?? MatchPlacementResult.Applied;
+        if (result == MatchPlacementResult.Applied)
+        {
+            _inversions.Remove(playerId);
+            ApplyModules(
+                playerId,
+                _piles[move.PilePosition - 1],
+                ([move.CardNumber], MatchBoardActionKind.StructuralInversion));
+            CompleteTurn(playerId, now);
+        }
+
+        return result;
+    }
+
+    private void ResetSpecialActions()
+    {
+        _remainingRecycles.Clear();
+        _inversions.Clear();
+        if (_specialActions)
+        {
+            foreach (Guid player in _activePlayerIds)
+            {
+                _remainingRecycles.Add(player, MatchBoardLimits.RecyclesPerRound);
+            }
+
+            if (_scoring.HasCompletedRounds)
+            {
+                _inversions.UnionWith(_scoring.GetLatestRoundLeaders().Where(_activePlayerIds.Contains));
+            }
+        }
     }
 
     private MatchPlacementResult? GetRecycleRejection(Guid playerId, int card)
@@ -77,23 +94,6 @@ internal sealed partial class MatchRecord
         }
 
         return rejection;
-    }
-
-    public MatchPlacementResult TryInvert(Guid playerId, MatchInversion move, DateTimeOffset now)
-    {
-        MatchPlacementResult result = GetTurnRejection(playerId, move.ExpectedRevision, now)
-            ?? GetInversionRejection(playerId, move) ?? MatchPlacementResult.Applied;
-        if (result == MatchPlacementResult.Applied)
-        {
-            _inversions.Remove(playerId);
-            ApplyModules(
-                playerId,
-                _piles[move.PilePosition - 1],
-                ([move.CardNumber], MatchBoardActionKind.StructuralInversion));
-            CompleteTurn(playerId, now);
-        }
-
-        return result;
     }
 
     private MatchPlacementResult? GetInversionRejection(Guid playerId, MatchInversion move)
@@ -181,7 +181,6 @@ internal sealed partial class MatchRecord
 
     private bool HasAvailableTurn(Guid player)
     {
-        // An occupied tower permits either placement or dismantling under the same turn rules.
         return ReadDismantleAvailability() != MatchAvailableActions.None || HasRecycleCandidate(player);
     }
 

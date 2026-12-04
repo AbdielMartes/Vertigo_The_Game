@@ -5,6 +5,7 @@ using Vertigo.Contracts.Models;
 using Vertigo.Server.Matchmaking.Chat.Services;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Chat;
 
@@ -73,7 +74,7 @@ public sealed class ChatServiceTests
         Assert.Null(directory.Message);
 
         Assert.True(Send(inMatch, service, "Bien jugado, diputado."));
-        Assert.Equal("Bien jugado, diputado.", directory.Message!.Text);
+        Assert.Equal("Bien jugado, diputado.", TestValue.Require(directory.Message).Text);
     }
 
     private static bool Send(bool inMatch, ChatService service, string text)
@@ -94,13 +95,22 @@ public sealed class ChatServiceTests
     {
         public SessionIdentity Identity { get; } = new(Guid.NewGuid(), "Ana", true);
 
-        public SessionIdentity? Resolve(string? token) => throw new NotSupportedException();
+        public SessionIdentity? Resolve(string? token)
+        {
+            throw new NotSupportedException();
+        }
 
-        public SessionIdentity Require(string? token, string operation = "") => Identity;
+        public SessionIdentity Require(string? token, string operation = "")
+        {
+            return Identity;
+        }
 
         public SessionIdentity RequireRegistered(
             string? token,
-            string operation = "") => throw new NotSupportedException();
+            string operation = "")
+        {
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class RecordingLobbyDirectory : ILobbyDirectory
@@ -113,17 +123,25 @@ public sealed class ChatServiceTests
             return true;
         }
 
-        public LobbyOverview? FindLobby(string lobbyCode) => throw new NotSupportedException();
+        public LobbyOverview? FindLobby(string lobbyCode)
+        {
+            throw new NotSupportedException();
+        }
 
         public bool IsAvailableForInvitation(string lobbyCode, Guid playerId)
         {
             throw new NotSupportedException();
         }
 
-        public bool RegisterInvitation(string lobbyCode, Guid targetPlayerId, Guid senderPlayerId) =>
+        public bool RegisterInvitation(string lobbyCode, Guid targetPlayerId, Guid senderPlayerId)
+        {
             throw new NotSupportedException();
+        }
 
-        public bool CancelInvitation(string lobbyCode, Guid targetPlayerId) => throw new NotSupportedException();
+        public bool CancelInvitation(string lobbyCode, Guid targetPlayerId)
+        {
+            throw new NotSupportedException();
+        }
 
         public List<LobbyInvitationEntry> FindPendingInvitations(Guid playerId, int take, string? afterCode)
         {

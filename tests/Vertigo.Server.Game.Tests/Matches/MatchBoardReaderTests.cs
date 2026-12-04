@@ -1,5 +1,6 @@
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.Game.Matches.Implementations;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -29,7 +30,7 @@ public sealed class MatchBoardReaderTests
         Assert.All(board.Players, p => Assert.Equal(0, p.FloorsBuilt));
         Assert.Single(board.Piles);
         Assert.All(board.Piles, pile => Assert.Equal(1, pile.CardCount));
-        Assert.All(board.Piles, pile => Assert.InRange(pile.TopCardNumber!.Value, 1, 100));
+        Assert.All(board.Piles, pile => Assert.InRange(TestValue.Require(pile.TopCardNumber), 1, 100));
         Assert.Equal(1, board.RoundNumber);
         Assert.Contains(board.CurrentTurnPlayerId, request.PlayerIds);
     }

@@ -1,13 +1,20 @@
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.DataAccess.Entities.Game;
 using Vertigo.Server.DataAccess.Entities.Identity;
-using Vertigo.Server.DataAccess.Repositories.Statistics;
+using Vertigo.Server.DataAccess.Repositories.Interfaces;
 
 namespace Vertigo.Server.PlayerManagement.Statistics;
 
-public sealed class CompletedMatchRecorder(MatchStatisticsRepository repository)
+public sealed class CompletedMatchRecorder
 {
-    public Task RecordAsync(CompletedMatch result, CancellationToken cancellationToken)
+    private readonly IMatchStatisticsRepository _repository;
+
+    public CompletedMatchRecorder(IMatchStatisticsRepository repository)
+    {
+        _repository = repository;
+    }
+
+    public void Record(CompletedMatch result, CancellationToken cancellationToken)
     {
         MatchHistory history = new()
         {
@@ -20,10 +27,10 @@ public sealed class CompletedMatchRecorder(MatchStatisticsRepository repository)
         PlayerStats[] contributions = result.Players.Select(player => new PlayerStats
         {
             PlayerId = player.PlayerId,
-            MatchesWon = player.Won ? 1 : 0,
+            MatchesWon = player.IsWinner ? 1 : 0,
             TotalFloorsBuilt = player.FloorsBuilt,
             HighestSkyscraper = player.HighestSkyscraper
         }).ToArray();
-        return repository.RecordAsync(history, contributions, cancellationToken);
+        _repository.Record(history, contributions, cancellationToken);
     }
 }

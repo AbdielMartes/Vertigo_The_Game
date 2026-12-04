@@ -1,5 +1,6 @@
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.Game.Matches.Implementations;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -106,7 +107,7 @@ public sealed class MatchPrivateHandTests
 
         Assert.NotNull(board);
         Assert.Single(board.Piles);
-        Assert.All(board.Piles, pile => Assert.InRange(pile.TopCardNumber!.Value, 1, 100));
+        Assert.All(board.Piles, pile => Assert.InRange(TestValue.Require(pile.TopCardNumber), 1, 100));
     }
 
     [Fact]

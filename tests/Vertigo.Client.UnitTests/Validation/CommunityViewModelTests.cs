@@ -14,6 +14,33 @@ namespace Vertigo.Client.UnitTests.Validation;
 public sealed class CommunityViewModelTests
 {
     [Theory]
+    [InlineData(NavigationPage.Social)]
+    [InlineData(NavigationPage.Ranking)]
+    public void OpenProfile_CommunityPage_RecordsPlayerAndOrigin(NavigationPage source)
+    {
+        Fixture fixture = new();
+        fixture.Ui.Navigation.NavigateTo(source);
+        Guid playerId = Guid.NewGuid();
+
+        fixture.Ui.OpenProfile(playerId);
+
+        Assert.Equal((playerId, source), fixture.Ui.TakeProfile());
+    }
+
+    [Fact]
+    public void TakeProfile_ConsumedTarget_DoesNotReopenTheProfile()
+    {
+        Fixture fixture = new();
+        fixture.Ui.Navigation.NavigateTo(NavigationPage.Social);
+        fixture.Ui.OpenProfile(Guid.NewGuid());
+        fixture.Ui.TakeProfile();
+
+        var target = fixture.Ui.TakeProfile();
+
+        Assert.Null(target);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
@@ -25,7 +52,7 @@ public sealed class CommunityViewModelTests
         fixture.Client.Rows = Enumerable.Range(1, count)
             .Select(index => new RankingEntry { PlayerId = Guid.NewGuid(), Username = $"Tower{index}" })
             .ToList();
-        RankingViewModel model = new(fixture.Client, fixture.Session, fixture.Ui, fixture.ProfileNavigation);
+        RankingViewModel model = new(fixture.Client, fixture.Session, fixture.Ui);
 
         await model.RefreshCommand.ExecuteAsync(null);
 
@@ -34,7 +61,7 @@ public sealed class CommunityViewModelTests
     }
 
     [Fact]
-    public async Task ConfirmUsername_RenameUsesStoredCountryAndAvatarWithoutSavingDrafts()
+    public async Task ConfirmUsername_OtherFieldsHaveDrafts_UsesStoredCountryAndAvatar()
     {
         Fixture fixture = new();
         ProfileViewModel model = fixture.Profile();
@@ -97,7 +124,7 @@ public sealed class CommunityViewModelTests
     }
 
     [Fact]
-    public async Task SaveProfile_UsesCurrentServerNameAndSelectedCountryAndAvatar()
+    public async Task SaveProfile_SelectedCountryAndAvatar_KeepsCurrentServerName()
     {
         Fixture fixture = new();
         ProfileViewModel model = fixture.Profile();
@@ -133,7 +160,6 @@ public sealed class CommunityViewModelTests
     {
         public PlayerSession Session { get; } = new(TimeProvider.System);
         public UiNavigationContext Ui { get; }
-        public ProfileNavigation ProfileNavigation { get; }
         public ClientStub Client { get; } = new();
 
         internal Fixture()
@@ -146,19 +172,32 @@ public sealed class CommunityViewModelTests
             Navigator navigation = new();
             TextLocalizer text = new();
             Ui = new(navigation, new UiServices(new ClientErrorText(text), text, new SessionGuard(Session)));
-            ProfileNavigation = new(navigation);
         }
 
-        internal ProfileViewModel Profile() => new(Session, Ui, Client, Client, ProfileNavigation);
+        internal ProfileViewModel Profile()
+        {
+            return new(new ProfileSession(Session, Client, Client), Ui);
+        }
     }
 
     private sealed class SessionGuard(PlayerSession session) : ISessionGuard
     {
-        public bool HasActiveSession() => session.IsAuthenticated;
-        public bool IsCurrent(long generation) => session.IsCurrent(generation);
-        public string? TakeInvalidationMessage() => null;
-        public void Invalidate(long? generation = null, string? messageKey = null) =>
+        public bool HasActiveSession()
+        {
+            return session.IsAuthenticated;
+        }
+        public bool IsCurrent(long generation)
+        {
+            return session.IsCurrent(generation);
+        }
+        public string? TakeInvalidationMessage()
+        {
+            return null;
+        }
+        public void Invalidate(long? generation = null, string? messageKey = null)
+        {
             throw new InvalidOperationException("Unexpected invalidation.");
+        }
     }
 
     private sealed class ClientStub : IStatisticsClient, IAccountClient
@@ -169,12 +208,18 @@ public sealed class CommunityViewModelTests
         internal string ServerUsername { get; set; } = "CurrentName";
         internal List<RankingEntry> Rows { get; set; } = [];
 
-        public ClientResult<List<RankingEntry>> GetRanking(string sessionToken) =>
-            ClientResult<List<RankingEntry>>.Success(Rows);
-        public ClientResult<PlayerMatchRecord> GetMyRecord(string sessionToken) =>
-            ClientResult<PlayerMatchRecord>.Success(_record);
-        public ClientResult<PublicPlayerProfile> GetPlayerProfile(Guid playerId, string sessionToken) =>
-            ClientResult<PublicPlayerProfile>.Success(new() { Username = ServerUsername, Record = _record });
+        public ClientResult<List<RankingEntry>> GetRanking(string sessionToken)
+        {
+            return ClientResult<List<RankingEntry>>.Success(Rows);
+        }
+        public ClientResult<PlayerMatchRecord> GetMyRecord(string sessionToken)
+        {
+            return ClientResult<PlayerMatchRecord>.Success(_record);
+        }
+        public ClientResult<PublicPlayerProfile> GetPlayerProfile(Guid playerId, string sessionToken)
+        {
+            return ClientResult<PublicPlayerProfile>.Success(new() { Username = ServerUsername, Record = _record });
+        }
 
         public ClientResult<bool> UpdateProfile(ProfileUpdate profile, string sessionToken)
         {
@@ -182,37 +227,71 @@ public sealed class CommunityViewModelTests
             return ClientResult<bool>.Success(true);
         }
 
-        public ClientResult<List<RankingEntry>> GetFriendsRanking(string sessionToken) =>
+        public ClientResult<List<RankingEntry>> GetFriendsRanking(string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<List<RankingEntry>> GetCountryRanking(string sessionToken) =>
+        }
+        public ClientResult<List<RankingEntry>> GetCountryRanking(string sessionToken)
+        {
             throw new NotSupportedException();
+        }
         public ClientResult<DirectoryPage<RankingEntry, FriendsRankingCursor>> GetFriendsRankingPage(
-            DirectoryPageRequest<FriendsRankingCursor> request, string sessionToken) =>
+            DirectoryPageRequest<FriendsRankingCursor> request, string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<AccessChallenge> BeginRegistration(AccountRegistration registration) =>
+        }
+        public ClientResult<AccessChallenge> BeginRegistration(AccountRegistration registration)
+        {
             throw new NotSupportedException();
+        }
 
-        public ClientResult<bool> ConfirmRegistration(AccessConfirmation confirmation) =>
+        public ClientResult<bool> ConfirmRegistration(AccessConfirmation confirmation)
+        {
             throw new NotSupportedException();
+        }
 
-        public ClientResult<AccountSecurityStatus> GetAccountSecurity(string token) => throw new NotSupportedException();
-
-        public ClientResult<AccountSecurityStep> BeginPasswordChange(PasswordChange change, string token) => throw new NotSupportedException();
-
-        public ClientResult<AccountSecurityStep> BeginEmailChange(EmailChange change, string token) => throw new NotSupportedException();
-
-        public ClientResult<AccountSecurityStep> ConfirmSecurityChange(AccessConfirmation confirmation, string token) => throw new NotSupportedException();
-
-        public ClientResult<AccountSecurityStep> ResendSecurityChange(Guid operationId, string token) => throw new NotSupportedException();
-
-        public ClientResult<bool> CancelSecurityChange(Guid operationId, string token) => throw new NotSupportedException();
-
-        public ClientResult<bool> RevokeDeviceTrust(string sessionToken) =>
+        public ClientResult<AccountSecurityStatus> GetAccountSecurity(string token)
+        {
             throw new NotSupportedException();
+        }
 
-        public ClientResult<bool> RegisterAccount(AccountRegistration registration) =>
+        public ClientResult<AccountSecurityStep> BeginPasswordChange(PasswordChange change, string token)
+        {
             throw new NotSupportedException();
-        public ClientResult<bool> ChangePassword(PasswordChange change, string sessionToken) =>
+        }
+
+        public ClientResult<AccountSecurityStep> BeginEmailChange(EmailChange change, string token)
+        {
             throw new NotSupportedException();
+        }
+
+        public ClientResult<AccountSecurityStep> ConfirmSecurityChange(AccessConfirmation confirmation, string token)
+        {
+            throw new NotSupportedException();
+        }
+
+        public ClientResult<AccountSecurityStep> ResendSecurityChange(Guid operationId, string token)
+        {
+            throw new NotSupportedException();
+        }
+
+        public ClientResult<bool> CancelSecurityChange(Guid operationId, string token)
+        {
+            throw new NotSupportedException();
+        }
+
+        public ClientResult<bool> RevokeDeviceTrust(string sessionToken)
+        {
+            throw new NotSupportedException();
+        }
+
+        public ClientResult<bool> RegisterAccount(AccountRegistration registration)
+        {
+            throw new NotSupportedException();
+        }
+        public ClientResult<bool> ChangePassword(PasswordChange change, string sessionToken)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

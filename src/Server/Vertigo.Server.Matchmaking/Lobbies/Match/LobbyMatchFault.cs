@@ -13,6 +13,46 @@ internal static class LobbyMatchFault
         return Create(errorCode, messageKey);
     }
 
+    public static FaultException<ServiceFault> Create(MatchDismantleResult result)
+    {
+        FaultException<ServiceFault> fault = result switch
+        {
+            MatchDismantleResult.NotYourTurn => Create(MatchPlacementResult.NotYourTurn),
+            MatchDismantleResult.InvalidPile => Create(MatchPlacementResult.InvalidPile),
+            MatchDismantleResult.StaleRevision => Create(MatchPlacementResult.StaleRevision),
+            MatchDismantleResult.TurnExpired => Create(MatchPlacementResult.TurnExpired),
+            MatchDismantleResult.EmptyPile =>
+                Create(ServiceErrorCodes.MatchEmptyTower, ServiceMessageKeys.MatchEmptyTower),
+            MatchDismantleResult.PlacementAvailable =>
+                Create(ServiceErrorCodes.MatchPlacementAvailable, ServiceMessageKeys.MatchPlacementAvailable),
+            _ => Create(MatchPlacementResult.MatchUnavailable)
+        };
+
+        return fault;
+    }
+
+    public static FaultException<ServiceFault> Create(MatchExpulsionVoteResult result)
+    {
+        (string code, string key) = result switch
+        {
+            MatchExpulsionVoteResult.InvalidVoter =>
+                (ServiceErrorCodes.MatchInvalidVoter, ServiceMessageKeys.MatchInvalidVoter),
+            MatchExpulsionVoteResult.InvalidTarget =>
+                (ServiceErrorCodes.MatchInvalidVoteTarget, ServiceMessageKeys.MatchInvalidVoteTarget),
+            MatchExpulsionVoteResult.TooFewPlayers =>
+                (ServiceErrorCodes.MatchTooFewPlayersToVote, ServiceMessageKeys.MatchTooFewPlayersToVote),
+            MatchExpulsionVoteResult.AlreadyVoted =>
+                (ServiceErrorCodes.MatchAlreadyVoted, ServiceMessageKeys.MatchAlreadyVoted),
+            MatchExpulsionVoteResult.StaleVotingRevision =>
+                (ServiceErrorCodes.MatchStaleVote, ServiceMessageKeys.MatchStaleVote),
+            MatchExpulsionVoteResult.TurnExpired =>
+                (ServiceErrorCodes.MatchTurnExpired, ServiceMessageKeys.MatchTurnExpired),
+            _ => (ServiceErrorCodes.MatchUnavailable, ServiceMessageKeys.MatchUnavailable)
+        };
+
+        return Create(code, key);
+    }
+
     private static (string Code, string Key)? GetPlacementFault(MatchPlacementResult result)
     {
         return result switch
@@ -55,46 +95,6 @@ internal static class LobbyMatchFault
                 (ServiceErrorCodes.MatchInvalidInversion, ServiceMessageKeys.MatchInvalidInversion),
             _ => (ServiceErrorCodes.MatchUnavailable, ServiceMessageKeys.MatchUnavailable)
         };
-    }
-
-    public static FaultException<ServiceFault> Create(MatchDismantleResult result)
-    {
-        FaultException<ServiceFault> fault = result switch
-        {
-            MatchDismantleResult.NotYourTurn => Create(MatchPlacementResult.NotYourTurn),
-            MatchDismantleResult.InvalidPile => Create(MatchPlacementResult.InvalidPile),
-            MatchDismantleResult.StaleRevision => Create(MatchPlacementResult.StaleRevision),
-            MatchDismantleResult.TurnExpired => Create(MatchPlacementResult.TurnExpired),
-            MatchDismantleResult.EmptyPile =>
-                Create(ServiceErrorCodes.MatchEmptyTower, ServiceMessageKeys.MatchEmptyTower),
-            MatchDismantleResult.PlacementAvailable =>
-                Create(ServiceErrorCodes.MatchPlacementAvailable, ServiceMessageKeys.MatchPlacementAvailable),
-            _ => Create(MatchPlacementResult.MatchUnavailable)
-        };
-
-        return fault;
-    }
-
-    public static FaultException<ServiceFault> Create(MatchExpulsionVoteResult result)
-    {
-        (string code, string key) = result switch
-        {
-            MatchExpulsionVoteResult.InvalidVoter =>
-                (ServiceErrorCodes.MatchInvalidVoter, ServiceMessageKeys.MatchInvalidVoter),
-            MatchExpulsionVoteResult.InvalidTarget =>
-                (ServiceErrorCodes.MatchInvalidVoteTarget, ServiceMessageKeys.MatchInvalidVoteTarget),
-            MatchExpulsionVoteResult.TooFewPlayers =>
-                (ServiceErrorCodes.MatchTooFewPlayersToVote, ServiceMessageKeys.MatchTooFewPlayersToVote),
-            MatchExpulsionVoteResult.AlreadyVoted =>
-                (ServiceErrorCodes.MatchAlreadyVoted, ServiceMessageKeys.MatchAlreadyVoted),
-            MatchExpulsionVoteResult.StaleVotingRevision =>
-                (ServiceErrorCodes.MatchStaleVote, ServiceMessageKeys.MatchStaleVote),
-            MatchExpulsionVoteResult.TurnExpired =>
-                (ServiceErrorCodes.MatchTurnExpired, ServiceMessageKeys.MatchTurnExpired),
-            _ => (ServiceErrorCodes.MatchUnavailable, ServiceMessageKeys.MatchUnavailable)
-        };
-
-        return Create(code, key);
     }
 
     private static FaultException<ServiceFault> Create(string errorCode, string messageKey)

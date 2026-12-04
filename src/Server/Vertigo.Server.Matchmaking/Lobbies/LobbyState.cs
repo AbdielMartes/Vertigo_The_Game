@@ -19,21 +19,32 @@ public sealed class LobbyState
 
     public Guid LobbyInstanceId { get; }
 
+    public IReadOnlyDictionary<Guid, LobbyMember> MatchPlayers { get; private set; } =
+        new Dictionary<Guid, LobbyMember>();
+
+    internal object ChatDispatchLock { get; } = new();
+
+    public string LobbyCode { get; }
+
+    public Guid HostPlayerId { get; private set; }
+
+    public bool IsPublic { get; }
+
+    public int MaxPlayers { get; }
+
+    public DateTimeOffset CreatedAtUtc { get; }
+
+    public LobbyStatus Status { get; private set; }
+
     public Guid MatchId => _matchId;
 
     internal bool NeedsDatabase => _connections.Any(connection => !connection.Member.IsGuest);
 
-    public IReadOnlyDictionary<Guid, LobbyMember> MatchPlayers { get; private set; } =
-        new Dictionary<Guid, LobbyMember>();
-
     public long Revision => _revision;
 
-    internal object ChatDispatchLock { get; } = new();
+    public bool IsEmpty => _connections.Count == 0;
 
-    internal long NextChatSequence()
-    {
-        return ++_chatSequence;
-    }
+    public bool IsFull => _connections.Count >= MaxPlayers;
 
     public LobbyState(LobbySettings settings, Guid? lobbyInstanceId = null)
     {
@@ -53,28 +64,17 @@ public sealed class LobbyState
         Status = LobbyStatus.Waiting;
     }
 
-    public string LobbyCode { get; }
-
-    public Guid HostPlayerId { get; private set; }
-
-    public bool IsPublic { get; }
-
-    public int MaxPlayers { get; }
-
-    public DateTimeOffset CreatedAtUtc { get; }
-
-    public LobbyStatus Status { get; private set; }
-
-    public bool IsEmpty => _connections.Count == 0;
-
-    public bool IsFull => _connections.Count >= MaxPlayers;
+    internal long NextChatSequence()
+    {
+        return ++_chatSequence;
+    }
 
     internal static bool IsValidCapacity(int capacity)
     {
         return capacity >= MinimumCapacity && capacity <= MaximumCapacity;
     }
 
-    public bool Contains(Guid playerId)
+    public bool HasMember(Guid playerId)
     {
         bool contains = _connections.Exists(connection => connection.Member.PlayerId == playerId);
 
@@ -146,8 +146,12 @@ public sealed class LobbyState
         return true;
     }
 
-    internal bool IsHostDisconnectedFrom(string sessionId) => _disconnectedPlayerIds.Contains(HostPlayerId)
-        && _connections.Exists(connection => connection.SessionId == sessionId && connection.Member.PlayerId == HostPlayerId);
+    internal bool IsHostDisconnectedFrom(string sessionId)
+    {
+        return _disconnectedPlayerIds.Contains(HostPlayerId)
+            && _connections.Exists(connection => connection.SessionId == sessionId && connection.Member.PlayerId
+                == HostPlayerId);
+    }
 
     public List<Guid> RemoveSession(string sessionId, Guid? retainedPlayerId = null)
     {
@@ -223,7 +227,7 @@ public sealed class LobbyState
 
     public bool SetReady(Guid playerId, bool isReady)
     {
-        bool canSetReady = Status == LobbyStatus.Waiting && Contains(playerId);
+        bool canSetReady = Status == LobbyStatus.Waiting && HasMember(playerId);
         if (canSetReady)
         {
             bool changed = isReady ? _readyPlayerIds.Add(playerId) : _readyPlayerIds.Remove(playerId);
@@ -301,7 +305,10 @@ public sealed class LobbyState
         return members;
     }
 
-    public bool IsDisconnected(Guid playerId) => _disconnectedPlayerIds.Contains(playerId);
+    public bool IsDisconnected(Guid playerId)
+    {
+        return _disconnectedPlayerIds.Contains(playerId);
+    }
 
     public List<ILobbyCallback> GetCallbacksExcept(Guid playerId)
     {

@@ -64,7 +64,7 @@ public sealed class PersistentDuplexChannelTests
     [Fact]
     public void GetChannel_FactoryConfigurationFails_AllowsAnotherAttempt()
     {
-        ControlledTransport transport = new() { FailConfiguration = true };
+        ControlledTransport transport = new() { HasConfigurationFailure = true };
         transport.Resume.Set();
         var channels = Create(transport);
         using TransportOperation lease = new(transport, null, 1);
@@ -72,7 +72,7 @@ public sealed class PersistentDuplexChannelTests
         Assert.Throws<InvalidOperationException>(() => channels.GetChannel(lease));
         Assert.Null(channels.ReadChannel());
         Assert.Equal(CommunicationState.Closed, transport.Factory?.State);
-        transport.FailConfiguration = false;
+        transport.HasConfigurationFailure = false;
 
         Assert.Same(channels.GetChannel(lease), channels.ReadChannel());
         Assert.Equal(2, transport.Opens);
@@ -120,15 +120,21 @@ public sealed class PersistentDuplexChannelTests
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ManualResetEventSlim Resume { get; } = new();
         public int Opens => _opens;
-        public bool FailConfiguration { get; set; }
+        public bool HasConfigurationFailure { get; set; }
         public ChannelFactory? Factory { get; private set; }
 
         public void ValidateTrustConfiguration()
         {
         }
 
-        public EndpointAddress CreateEndpoint(string servicePath) => new($"net.tcp://127.0.0.1:8081{servicePath}");
-        public NetTcpBinding CreateBinding() => new(SecurityMode.None);
+        public EndpointAddress CreateEndpoint(string servicePath)
+        {
+            return new($"net.tcp://127.0.0.1:8081{servicePath}");
+        }
+        public NetTcpBinding CreateBinding()
+        {
+            return new(SecurityMode.None);
+        }
 
         public void ConfigureFactory(ChannelFactory factory)
         {
@@ -140,7 +146,7 @@ public sealed class PersistentDuplexChannelTests
                 throw new TimeoutException();
             }
 
-            if (FailConfiguration)
+            if (HasConfigurationFailure)
             {
                 throw new InvalidOperationException("Test factory configuration failed.");
             }

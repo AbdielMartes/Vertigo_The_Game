@@ -7,10 +7,16 @@ namespace Vertigo.Server.Matchmaking.Tests.Transport;
 public sealed class ServerNetworkSettingsTests
 {
     [Fact]
-    public void Read_WithoutOverrides_UsesLoopbackAndDefaultPort()
+    public void Read_WithoutOverrides_MatchesListenAddressLoopback()
     {
         ServerNetworkSettings settings = ServerNetworkSettings.Read(new ConfigurationBuilder().Build());
         Assert.Equal(IPAddress.Loopback, settings.ListenAddress);
+    }
+
+    [Fact]
+    public void Read_WithoutOverrides_MatchesPort()
+    {
+        ServerNetworkSettings settings = ServerNetworkSettings.Read(new ConfigurationBuilder().Build());
         Assert.Equal(8081, settings.Port);
     }
 

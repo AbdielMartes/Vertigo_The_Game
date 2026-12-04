@@ -14,17 +14,17 @@ internal static class ChatComposerText
 
     internal static string Status(ITextLocalizer text, ChatValidation validation, (bool Sending, string Error) state)
     {
-        string status = state.Error;
-        if (state.Sending)
-        {
-            status = text.Get("Chat.Sending");
-        }
-        else if (string.IsNullOrEmpty(status) && !validation.IsValid
+        return state.Sending ? text.Get("Chat.Sending") : Error(text, validation, state.Error);
+    }
+
+    internal static string Error(ITextLocalizer text, ChatValidation validation, string error)
+    {
+        if (string.IsNullOrEmpty(error) && !validation.IsValid
             && validation.MessageKey != ServiceMessageKeys.ChatEmpty)
         {
-            status = text.Get(validation.MessageKey);
+            error = text.Get(validation.MessageKey);
         }
 
-        return status;
+        return error;
     }
 }

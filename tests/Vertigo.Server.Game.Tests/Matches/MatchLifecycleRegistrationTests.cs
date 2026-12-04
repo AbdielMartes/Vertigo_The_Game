@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.Game.Matches.DependencyInjection;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -31,9 +32,9 @@ public sealed class MatchLifecycleRegistrationTests
 
         Assert.Equal(new MatchDepartureResult(true, true), result);
         Assert.Null(reader.GetPrivateHand(match.MatchId, leaving));
-        var board = reader.ReadBoard(match.MatchId)!;
-        Assert.Empty(board.WinnerIds);
-        Assert.Equal(remaining, Assert.Single(board.Players).PlayerId);
+        var board = reader.ReadBoard(match.MatchId);
+        Assert.Empty(TestValue.Require(board).WinnerIds);
+        Assert.Equal(remaining, Assert.Single(TestValue.Require(board).Players).PlayerId);
     }
 
     [Fact]

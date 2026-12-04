@@ -38,10 +38,10 @@ public sealed class FriendshipNotificationService : IFriendshipNotificationServi
 
         _notifier.Subscribe(identity.PlayerId, callback, sessionId);
 
-        channel.Closed -= OnChannelClosed;
-        channel.Faulted -= OnChannelClosed;
-        channel.Closed += OnChannelClosed;
-        channel.Faulted += OnChannelClosed;
+        channel.Closed -= HandleChannelClosedOrFaulted;
+        channel.Faulted -= HandleChannelClosedOrFaulted;
+        channel.Closed += HandleChannelClosedOrFaulted;
+        channel.Faulted += HandleChannelClosedOrFaulted;
 
         return true;
     }
@@ -52,7 +52,7 @@ public sealed class FriendshipNotificationService : IFriendshipNotificationServi
         _notifier.UnsubscribeSession(sessionId);
     }
 
-    private void OnChannelClosed(object? sender, EventArgs eventArgs)
+    private void HandleChannelClosedOrFaulted(object? sender, EventArgs eventArgs)
     {
         string sessionId = (sender as IContextChannel)?.SessionId ?? string.Empty;
 

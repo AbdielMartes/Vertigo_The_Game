@@ -15,5 +15,8 @@ internal static class MatchPlayerPalette
         new ImmutableSolidColorBrush(Color.Parse("#9A4266"))
     ];
 
-    internal static IBrush At(int seat) => SeatColors[System.Math.Clamp(seat, 0, SeatColors.Length - 1)];
+    internal static IBrush At(int seat)
+    {
+        return SeatColors[System.Math.Clamp(seat, 0, SeatColors.Length - 1)];
+    }
 }

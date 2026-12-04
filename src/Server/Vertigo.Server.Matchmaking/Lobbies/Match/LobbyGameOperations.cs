@@ -3,7 +3,6 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Server.Matchmaking.Lobbies.Match;
 
-// All methods are invoked while the owning LobbyService holds its lobby lock.
 public sealed class LobbyGameOperations
 {
     private readonly LobbyMatchActivation _activation;
@@ -49,43 +48,6 @@ public sealed class LobbyGameOperations
     public IReadOnlyList<Guid> ReadChatParticipants(Guid matchId)
     {
         return _state.ReadChatParticipants(matchId);
-    }
-
-    private static void PopulateBoardMembers(MatchSyncUpdate update, IReadOnlyDictionary<Guid, LobbyMember> members)
-    {
-        if (update.RecentMoves is { } moves)
-        {
-            foreach (MatchBoardMove move in moves)
-            {
-                if (members.TryGetValue(move.PlayerId, out LobbyMember? member))
-                {
-                    move.PlayerUsername = member.Username;
-                }
-            }
-        }
-
-        if (update.Rounds is { } rounds)
-        {
-            foreach (MatchRoundPlayerScore score in rounds.SelectMany(round => round.Players))
-            {
-                if (members.TryGetValue(score.PlayerId, out LobbyMember? member))
-                {
-                    score.PlayerUsername = member.Username;
-                }
-            }
-        }
-
-        if (update.Players is { } players)
-        {
-            foreach (MatchBoardPlayer player in players)
-            {
-                if (members.TryGetValue(player.PlayerId, out LobbyMember? member))
-                {
-                    player.Username = member.Username;
-                    player.AvatarId = member.AvatarId;
-                }
-            }
-        }
     }
 
     public MatchPrivateHand? GetPrivateHand(Guid matchId, Guid playerId)
@@ -164,5 +126,42 @@ public sealed class LobbyGameOperations
     public void Disconnect(LobbyState lobby, Guid playerId)
     {
         _commands.TryDisconnect(lobby.MatchId, playerId);
+    }
+
+    private static void PopulateBoardMembers(MatchSyncUpdate update, IReadOnlyDictionary<Guid, LobbyMember> members)
+    {
+        if (update.RecentMoves is { } moves)
+        {
+            foreach (MatchBoardMove move in moves)
+            {
+                if (members.TryGetValue(move.PlayerId, out LobbyMember? member))
+                {
+                    move.PlayerUsername = member.Username;
+                }
+            }
+        }
+
+        if (update.Rounds is { } rounds)
+        {
+            foreach (MatchRoundPlayerScore score in rounds.SelectMany(round => round.Players))
+            {
+                if (members.TryGetValue(score.PlayerId, out LobbyMember? member))
+                {
+                    score.PlayerUsername = member.Username;
+                }
+            }
+        }
+
+        if (update.Players is { } players)
+        {
+            foreach (MatchBoardPlayer player in players)
+            {
+                if (members.TryGetValue(player.PlayerId, out LobbyMember? member))
+                {
+                    player.Username = member.Username;
+                    player.AvatarId = member.AvatarId;
+                }
+            }
+        }
     }
 }

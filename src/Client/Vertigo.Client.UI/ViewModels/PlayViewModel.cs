@@ -4,7 +4,6 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.ServiceModel;
 using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
@@ -21,7 +20,7 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed class PlayViewModel : ObservableObject, INavigationAware
+public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
 {
     private const int DefaultCapacity = 4;
 
@@ -42,11 +41,148 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
     private string _existingLobbyCode = string.Empty;
     private bool _isCheckingMembership;
 
-    public PlayViewModel(HomeContext context, LobbyViewModel lobby, ILobbyClient lobbies)
+    public PagedDirectory<LobbySummary, PublicLobbiesCursor> PublicLobbiesPage { get; }
+    public static IReadOnlyList<int> Capacities { get; } = Array.AsReadOnly(new[] { 2, 3, 4, 5, 6 });
+    public IAsyncRelayCommand ResumeLobbyCommand { get; }
+    public IRelayCommand BackCommand { get; }
+    public IRelayCommand PublicRoomCommand { get; }
+    public IRelayCommand PrivateRoomCommand { get; }
+    public IAsyncRelayCommand CreateCommand { get; }
+    public IAsyncRelayCommand JoinCodeCommand { get; }
+    public IAsyncRelayCommand RefreshPublicCommand { get; }
+    public IAsyncRelayCommand<LobbySummary> JoinPublicCommand { get; }
+    public ObservableCollection<LobbySummary> PublicLobbies => PublicLobbiesPage.Items;
+    public string LoadMoreText => _text.Get("Directory.LoadMore");
+    public bool IsPublicListEmpty => !PublicLobbiesPage.IsLoading && PublicLobbies.Count == 0
+        && string.IsNullOrEmpty(PublicLobbiesPage.Error);
+    public string ExistingLobbyCode
+    {
+        get
+        {
+            return _existingLobbyCode;
+        }
+        private set
+        {
+            if (SetProperty(ref _existingLobbyCode, value))
+            {
+                OnPropertyChanged(nameof(HasExistingLobby));
+            }
+        }
+    }
+    public bool HasExistingLobby => !string.IsNullOrWhiteSpace(ExistingLobbyCode);
+    public string ResumeLobbyText => _text.Get("Play.ResumeLobby");
+
+    public bool IsPublic
+    {
+        get
+        {
+            return _isPublic;
+        }
+        set
+        {
+            if (SetProperty(ref _isPublic, value))
+            {
+                OnPropertyChanged(nameof(IsPrivate));
+            }
+        }
+    }
+
+    public bool IsPrivate => !IsPublic;
+
+    public bool CanCreateLobby => _session.RegisteredGeneration.HasValue;
+    public bool ShowCreationNotice => _session.IsGuest;
+
+    public int MaxPlayers
+    {
+        get
+        {
+            return _maxPlayers;
+        }
+        set
+        {
+            SetProperty(ref _maxPlayers, value);
+        }
+    }
+
+    public string LobbyCode
+    {
+        get
+        {
+            return _lobbyCode;
+        }
+        set
+        {
+            if (SetProperty(ref _lobbyCode, value ?? string.Empty))
+            {
+                CodeError = string.Empty;
+            }
+        }
+    }
+
+    public string CodeError
+    {
+        get
+        {
+            return _codeError;
+        }
+        private set
+        {
+            SetProperty(ref _codeError, value);
+        }
+    }
+
+    public string ErrorMessage
+    {
+        get
+        {
+            return _errorMessage;
+        }
+        private set
+        {
+            if (SetProperty(ref _errorMessage, value))
+            {
+                OnPropertyChanged(nameof(HasError));
+            }
+        }
+    }
+
+    public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
+
+    public bool IsBusy
+    {
+        get
+        {
+            return _isBusy;
+        }
+        private set
+        {
+            SetProperty(ref _isBusy, value);
+        }
+    }
+
+    public string TitleText => _text.Get("Play.Title");
+    public string CreateTitleText => _text.Get("Play.CreateTitle");
+    public string CreationNotice => _text.Get(ServiceMessageKeys.LobbyRegisteredHostRequired);
+    public string PublicText => _text.Get("Play.Public");
+    public string PrivateText => _text.Get("Play.Private");
+    public string MaxPlayersText => _text.Get("Play.MaxPlayers");
+
+    public string CreateText => _text.Get("Play.Create");
+    public string JoinTitleText => _text.Get("Play.JoinTitle");
+    public string CodeText => _text.Get("Play.Code");
+    public string JoinText => _text.Get("Play.Join");
+    public string BrowseTitleText => _text.Get("Play.BrowseTitle");
+    public string RefreshText => _text.Get("Play.Refresh");
+    public string EmptyText => _text.Get("Play.Empty");
+    public string BackText => _text.Get("Navigation.Back");
+
+    internal bool HasActiveLobby => !string.IsNullOrEmpty(_lobby.LobbyCode);
+
+    public PlayViewModel(SocialNavigationContext context, LobbyViewModel lobby, ILobbyClient lobbies)
     {
         _navigation = context.Ui.Navigation;
         _guard = context.Ui.Services.SessionGuard;
-        _session = context.PlayerSession;
+        _session = context.Session;
         _text = context.Ui.Services.Text;
         _errors = context.Ui.Services.Errors;
         _lobby = lobby;
@@ -71,111 +207,6 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
         JoinPublicCommand = new AsyncRelayCommand<LobbySummary>(JoinPublicAsync);
         ResumeLobbyCommand = new AsyncRelayCommand(ResumeLobbyAsync);
     }
-
-    public PagedDirectory<LobbySummary, PublicLobbiesCursor> PublicLobbiesPage { get; }
-    public ObservableCollection<LobbySummary> PublicLobbies => PublicLobbiesPage.Items;
-    public string LoadMoreText => _text.Get("Directory.LoadMore");
-    public bool IsPublicListEmpty => !PublicLobbiesPage.IsLoading && PublicLobbies.Count == 0
-        && string.IsNullOrEmpty(PublicLobbiesPage.Error);
-    public static IReadOnlyList<int> Capacities { get; } = Array.AsReadOnly(new[] { 2, 3, 4, 5, 6 });
-    public IAsyncRelayCommand ResumeLobbyCommand { get; }
-    public string ExistingLobbyCode
-    {
-        get => _existingLobbyCode;
-        private set
-        {
-            if (SetProperty(ref _existingLobbyCode, value))
-            {
-                OnPropertyChanged(nameof(HasExistingLobby));
-            }
-        }
-    }
-    public bool HasExistingLobby => !string.IsNullOrWhiteSpace(ExistingLobbyCode);
-    public string ResumeLobbyText => _text.Get("Play.ResumeLobby");
-    public IRelayCommand BackCommand { get; }
-    public IRelayCommand PublicRoomCommand { get; }
-    public IRelayCommand PrivateRoomCommand { get; }
-    public IAsyncRelayCommand CreateCommand { get; }
-    public IAsyncRelayCommand JoinCodeCommand { get; }
-    public IAsyncRelayCommand RefreshPublicCommand { get; }
-    public IAsyncRelayCommand<LobbySummary> JoinPublicCommand { get; }
-
-    public bool IsPublic
-    {
-        get => _isPublic;
-        set
-        {
-            if (SetProperty(ref _isPublic, value))
-            {
-                OnPropertyChanged(nameof(IsPrivate));
-            }
-        }
-    }
-
-    public bool IsPrivate => !IsPublic;
-
-    public bool CanCreateLobby => _session.RegisteredGeneration.HasValue;
-    public bool ShowCreationNotice => _session.IsGuest;
-
-    public int MaxPlayers
-    {
-        get => _maxPlayers;
-        set => SetProperty(ref _maxPlayers, value);
-    }
-
-    public string LobbyCode
-    {
-        get => _lobbyCode;
-        set
-        {
-            if (SetProperty(ref _lobbyCode, value ?? string.Empty))
-            {
-                CodeError = string.Empty;
-            }
-        }
-    }
-
-    public string CodeError
-    {
-        get => _codeError;
-        private set => SetProperty(ref _codeError, value);
-    }
-
-    public string ErrorMessage
-    {
-        get => _errorMessage;
-        private set
-        {
-            if (SetProperty(ref _errorMessage, value))
-            {
-                OnPropertyChanged(nameof(HasError));
-            }
-        }
-    }
-
-    public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
-
-    public bool IsBusy
-    {
-        get => _isBusy;
-        private set => SetProperty(ref _isBusy, value);
-    }
-
-    public string TitleText => _text.Get("Play.Title");
-    public string CreateTitleText => _text.Get("Play.CreateTitle");
-    public string CreationNotice => _text.Get(ServiceMessageKeys.LobbyRegisteredHostRequired);
-    public string PublicText => _text.Get("Play.Public");
-    public string PrivateText => _text.Get("Play.Private");
-    public string MaxPlayersText => _text.Get("Play.MaxPlayers");
-
-    public string CreateText => _text.Get("Play.Create");
-    public string JoinTitleText => _text.Get("Play.JoinTitle");
-    public string CodeText => _text.Get("Play.Code");
-    public string JoinText => _text.Get("Play.Join");
-    public string BrowseTitleText => _text.Get("Play.BrowseTitle");
-    public string RefreshText => _text.Get("Play.Refresh");
-    public string EmptyText => _text.Get("Play.Empty");
-    public string BackText => _text.Get("Navigation.Back");
 
     public void OnNavigatedTo()
     {
@@ -265,7 +296,8 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
         }
         else
         {
-            bool success = await _lobby.CreateAsync((IsPublic, MaxPlayers), current, () => IsCurrent(current, generation));
+            bool success = await _lobby.CreateAsync((IsPublic, MaxPlayers), current, () => IsCurrent(current,
+                generation));
             if (IsCurrent(current, generation) && !success)
             {
                 ErrorMessage = _lobby.ErrorMessage;
@@ -372,16 +404,7 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
                 bool success = await _lobby.JoinAsync(code, current, () => IsCurrent(current, generation));
                 if (IsCurrent(current, generation) && !success)
                 {
-                    ErrorMessage = _lobby.ErrorMessage;
-                    if (_lobby.LastJoinErrorCode is ServiceErrorCodes.LobbyNotFound or ServiceErrorCodes.LobbyFull
-                        or ServiceErrorCodes.LobbyAlreadyStarted or ServiceErrorCodes.LobbyAlreadyInGame)
-                    {
-                        await PublicLobbiesPage.RefreshAsync(current.Value);
-                    }
-                    else if (_lobby.LastJoinErrorCode == ServiceErrorCodes.PlayerAlreadyInLobby)
-                    {
-                        await CheckMembershipAsync();
-                    }
+                    await RecoverFromJoinRejectionAsync(current.Value);
                 }
             }
             catch (Exception ex)
@@ -398,6 +421,23 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
                     IsBusy = false;
                 }
             }
+        }
+    }
+
+    private async Task RecoverFromJoinRejectionAsync(long session)
+    {
+        ErrorMessage = _lobby.ErrorMessage;
+        switch (_lobby.LastJoinErrorCode)
+        {
+            case ServiceErrorCodes.LobbyNotFound:
+            case ServiceErrorCodes.LobbyFull:
+            case ServiceErrorCodes.LobbyAlreadyStarted:
+            case ServiceErrorCodes.LobbyAlreadyInGame:
+                await PublicLobbiesPage.RefreshAsync(session);
+                break;
+            case ServiceErrorCodes.PlayerAlreadyInLobby:
+                await CheckMembershipAsync();
+                break;
         }
     }
 

@@ -1,5 +1,4 @@
 using Vertigo.Server.CrossCutting.Security;
-using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
 
@@ -24,8 +23,10 @@ public class SessionService
         _guests = guests;
     }
 
-    internal bool HasValidCredentials(string username, string password) =>
-        _credentials.FindVerifiedPlayer(username, password) is not null;
+    internal bool HasValidCredentials(string username, string password)
+    {
+        return _credentials.FindVerifiedPlayer(username, password) is not null;
+    }
 
     public AuthenticatedSession? ResumeSession(string sessionToken)
     {

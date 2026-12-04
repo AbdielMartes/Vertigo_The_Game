@@ -19,9 +19,9 @@ using Vertigo.Client.UI.Utilities.Settings.Interfaces;
 using Vertigo.Client.UI.Utilities.Settings.Services;
 using Vertigo.Client.UI.ViewModels;
 using Vertigo.Client.UI.ViewModels.Dependencies;
+using Vertigo.Client.UI.ViewModels.Security;
 using Vertigo.Client.UI.ViewModels.Social;
 using Vertigo.Client.UI.ViewModels.Utilities;
-using Vertigo.Client.UI.ViewModels.Security;
 using Vertigo.Client.UI.Views;
 
 namespace Vertigo.Client.UI;
@@ -42,7 +42,7 @@ public partial class App : Application
             try
             {
                 _services = BuildServices();
-                desktop.Exit += OnDesktopExit;
+                desktop.Exit += HandleDesktopExit;
                 IUserSettingsStore settingsStore = _services.GetRequiredService<IUserSettingsStore>();
                 UiLanguage.Apply(settingsStore.Load().Language);
                 desktop.MainWindow = new MainWindow
@@ -74,7 +74,7 @@ public partial class App : Application
         registrations.AddSingleton<IClientErrorText, ClientErrorText>();
         registrations.AddSingleton<ISessionGuard, SessionGuard>();
         registrations.AddTransient<UiServices>();
-        registrations.AddTransient<UiNavigationContext>();
+        registrations.AddSingleton<UiNavigationContext>();
         registrations.AddTransient(provider => new AccessContext(provider.GetRequiredService<ISessionCoordinator>(),
             provider.GetRequiredService<UiNavigationContext>(), provider.GetRequiredService<PlayerSession>())
         {
@@ -91,15 +91,22 @@ public partial class App : Application
         registrations.AddSingleton<IUserSettingsStore, JsonUserSettingsStore>();
         registrations.AddSingleton<SecurityClientSession>();
         registrations.AddSingleton<AccountSecurityViewModel>();
-        registrations.AddSingleton(provider => new SettingsViewModel(provider.GetRequiredService<Vertigo.Client.Core.Navigation.INavigator>(),
+        registrations.AddSingleton(provider => new SettingsViewModel(provider
+            .GetRequiredService<Vertigo.Client.Core.Navigation.INavigator>(),
             provider.GetRequiredService<IUserSettingsStore>(), provider.GetRequiredService<ITextLocalizer>())
         {
             Security = provider.GetRequiredService<AccountSecurityViewModel>()
         });
-        registrations.AddSingleton<ProfileNavigation>();
+        registrations.AddSingleton<ProfileSession>();
         registrations.AddSingleton<ProfileViewModel>();
         registrations.AddSingleton<RankingViewModel>();
-        registrations.AddTransient<MainScreensContext>();
+        registrations.AddTransient(provider => new MainScreensContext
+        {
+            Lobby = provider.GetRequiredService<LobbyViewModel>(),
+            Settings = provider.GetRequiredService<SettingsViewModel>(),
+            Profile = provider.GetRequiredService<ProfileViewModel>(),
+            Ranking = provider.GetRequiredService<RankingViewModel>()
+        });
         registrations.AddTransient<MainContext>();
         registrations.AddSingleton<AccessViewModel>();
         registrations.AddSingleton<PlayViewModel>();
@@ -142,7 +149,7 @@ public partial class App : Application
         Dispatcher.UIThread.Post(() => desktop.Shutdown(StartupFailure));
     }
 
-    private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs eventArgs)
+    private void HandleDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs eventArgs)
     {
         _services?.Dispose();
         _services = null;

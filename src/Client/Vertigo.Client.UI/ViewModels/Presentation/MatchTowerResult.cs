@@ -8,6 +8,11 @@ public sealed class MatchTowerResult
     private const double DrawingHeight = 108;
     private const double MinimumVisibleHeight = 8;
 
+    public int BuiltFloors { get; }
+    public int BonusFloors { get; }
+    public int TotalFloors { get; }
+    public IReadOnlyList<MatchTowerSegment> Segments { get; }
+
     internal MatchTowerResult((int Built, int Bonus, int Total) floors, int tallest, bool includeBonusInDrawing)
     {
         BuiltFloors = floors.Built;
@@ -34,9 +39,4 @@ public sealed class MatchTowerResult
         return floors <= 0 ? 0 : Math.Clamp(DrawingHeight * floors / Math.Max(1, tallest),
             MinimumVisibleHeight, DrawingHeight);
     }
-
-    public int BuiltFloors { get; }
-    public int BonusFloors { get; }
-    public int TotalFloors { get; }
-    public IReadOnlyList<MatchTowerSegment> Segments { get; }
 }

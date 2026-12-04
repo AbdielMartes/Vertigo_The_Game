@@ -1,13 +1,15 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
-using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Access.Security;
+using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Verification;
 
 namespace Vertigo.Server.DataAccess.Access;
 
 public sealed class VerifiedAccessRepository
 {
+
+    private const int CleanupBatchSize = 1000;
     private readonly DbContextOptions<VertigoDatabaseContext> _options;
     private readonly TimeProvider _clock;
     private readonly EmailVerificationRepository _verification;
@@ -20,12 +22,16 @@ public sealed class VerifiedAccessRepository
         _verification = verification;
     }
 
-    public DateTimeOffset GetUtcNow() => _clock.GetUtcNow();
+    public DateTimeOffset GetUtcNow()
+    {
+        return _clock.GetUtcNow();
+    }
 
-    public T Atomically<T>(Func<VertigoDatabaseContext, T> operation, IsolationLevel level = IsolationLevel.ReadCommitted) =>
-        _verification.WithLock(operation, level);
-
-    private const int CleanupBatchSize = 1000;
+    public T Atomically<T>(Func<VerifiedAccessTransaction, T> operation,
+        IsolationLevel level = IsolationLevel.ReadCommitted)
+    {
+        return _verification.WithLock(database => operation(new VerifiedAccessTransaction(database)), level);
+    }
 
     public PendingAccess? FindPending(Guid operationId)
     {

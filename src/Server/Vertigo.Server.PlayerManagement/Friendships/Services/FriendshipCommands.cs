@@ -72,7 +72,7 @@ public sealed class FriendshipCommands
             throw CreateFault(ServiceErrorCodes.FriendRequestNotFound, ServiceMessageKeys.FriendRequestNotFound);
         }
 
-        if (request.Accept)
+        if (request.IsAccepted)
         {
             isResponded = AcceptFriendRequest(request);
         }

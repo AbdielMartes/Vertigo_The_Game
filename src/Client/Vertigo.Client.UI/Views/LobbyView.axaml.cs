@@ -28,6 +28,25 @@ public partial class LobbyView : UserControl
         ChatScroll.FollowEnd(lstLobbyChat, scrLobbyChat);
     }
 
+    internal static async Task<bool> TryCopyAsync(string code, Func<string, Task>? writeText)
+    {
+        bool copied = false;
+        try
+        {
+            if (writeText is not null)
+            {
+                await writeText(code);
+                copied = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            ClientDiagnostics.Log.UnexpectedFailure(nameof(TryCopyAsync), ex.GetType().Name, ex.HResult);
+        }
+
+        return copied;
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _clipboardFeedbackVersion++;
@@ -36,14 +55,11 @@ public partial class LobbyView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnLobbySizeChanged(object? sender, SizeChangedEventArgs args)
+    private void HandleLobbySizeChanged(object? sender, SizeChangedEventArgs eventArgs)
     {
-        bool wide = args.NewSize.Width >= WidePanelsWidth;
-        bool compactHeader = args.NewSize.Width < CompactHeaderWidth;
-        gridLobbyHeader.RowDefinitions = new RowDefinitions(compactHeader ? "Auto,Auto" : "Auto");
-        Grid.SetRow(wrpLobbyTools, compactHeader ? 1 : 0);
-        Grid.SetColumn(wrpLobbyTools, compactHeader ? 0 : 1);
-        Grid.SetColumnSpan(wrpLobbyTools, compactHeader ? 2 : 1);
+        bool wide = eventArgs.NewSize.Width >= WidePanelsWidth;
+        bool compactHeader = eventArgs.NewSize.Width < CompactHeaderWidth;
+        LayoutLobbyHeader(compactHeader);
         gridLobbyPanels.ColumnDefinitions = new ColumnDefinitions(wide ? "1.1*,*,1.4*" : "*");
         gridLobbyPanels.RowDefinitions = new RowDefinitions(wide ? "Auto" : "Auto,Auto,Auto");
         Grid.SetColumn(brdPreparation, wide ? 1 : 0);
@@ -51,11 +67,19 @@ public partial class LobbyView : UserControl
         Grid.SetColumn(brdLobbyChat, wide ? 2 : 0);
         Grid.SetRow(brdLobbyChat, wide ? 0 : 2);
         double chatMaximumHeight = wide ? ChatViewportWideMaximumHeight : ChatViewportCompactMaximumHeight;
-        brdLobbyChat.Height = Math.Clamp(args.NewSize.Height - ChatViewportVerticalMargins,
+        brdLobbyChat.Height = Math.Clamp(eventArgs.NewSize.Height - ChatViewportVerticalMargins,
             ChatViewportMinimumHeight, chatMaximumHeight);
     }
 
-    private async void OnCopyCode(object? sender, RoutedEventArgs args)
+    private void LayoutLobbyHeader(bool compactHeader)
+    {
+        gridLobbyHeader.RowDefinitions = new RowDefinitions(compactHeader ? "Auto,Auto" : "Auto");
+        Grid.SetRow(wrpLobbyTools, compactHeader ? 1 : 0);
+        Grid.SetColumn(wrpLobbyTools, compactHeader ? 0 : 1);
+        Grid.SetColumnSpan(wrpLobbyTools, compactHeader ? 2 : 1);
+    }
+
+    private async void HandleCopyCodeClick(object? sender, RoutedEventArgs eventArgs)
     {
         if (DataContext is LobbyViewModel room && room.LobbyCode.Length > 0 && btnCopyLobbyCode.IsEnabled)
         {
@@ -79,24 +103,5 @@ public partial class LobbyView : UserControl
                 }
             }
         }
-    }
-
-    internal static async Task<bool> TryCopyAsync(string code, Func<string, Task>? writeText)
-    {
-        bool copied = false;
-        try
-        {
-            if (writeText is not null)
-            {
-                await writeText(code);
-                copied = true;
-            }
-        }
-        catch (Exception ex)
-        {
-            ClientDiagnostics.Log.UnexpectedFailure(nameof(TryCopyAsync), ex.GetType().Name, ex.HResult);
-        }
-
-        return copied;
     }
 }

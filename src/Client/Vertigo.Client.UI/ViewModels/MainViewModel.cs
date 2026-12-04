@@ -7,36 +7,13 @@ using Vertigo.Client.UI.ViewModels.Lifecycle;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed class MainViewModel : ViewModelBase, IDisposable
+public sealed partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly INavigator _navigation;
     private readonly PlayerSession _playerSession;
     private readonly HomeViewModel _home;
     private bool _disposed;
     private NavigationPage _previousPage;
-
-    public MainViewModel(INavigator navigation, AccessViewModel access, MainContext context)
-    {
-        _navigation = navigation;
-        _playerSession = context.SocialContext.PlayerSession;
-        Access = access;
-        Home = context.Home;
-        Play = context.Home.Play;
-        Lobby = context.Lobby;
-        Match = context.Lobby.Match;
-        Social = context.SocialContext.Social;
-        Settings = context.Settings;
-        Profile = context.Profile;
-        Ranking = context.Screens.Ranking;
-        _home = context.Home;
-        _previousPage = _navigation.CurrentPage;
-        _navigation.PageChanged += OnPageChanged;
-        if (_playerSession.IsAuthenticated)
-        {
-            _navigation.NavigateTo(NavigationPage.Home);
-        }
-        else Access.OnNavigatedTo();
-    }
 
     public AccessViewModel Access { get; }
     public HomeViewModel Home { get; }
@@ -69,23 +46,59 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _ => Access
     };
 
+    public MainViewModel(INavigator navigation, AccessViewModel access, MainContext context)
+    {
+        _navigation = navigation;
+        _playerSession = context.SocialContext.PlayerSession;
+        Access = access;
+        Home = context.Home;
+        Play = context.Home.Play;
+        Lobby = context.Lobby;
+        Match = context.Lobby.Match;
+        Social = context.SocialContext.Social;
+        Settings = context.Settings;
+        Profile = context.Profile;
+        Ranking = context.Screens.Ranking;
+        _home = context.Home;
+        _previousPage = _navigation.CurrentPage;
+        _navigation.PageChanged += HandleNavigatorPageChanged;
+        if (_playerSession.IsAuthenticated)
+        {
+            _navigation.NavigateTo(NavigationPage.Home);
+        }
+        else
+        {
+            Access.OnNavigatedTo();
+        }
+    }
 
-    private void OnPageChanged(object? sender, NavigationPage page)
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        _disposed = true;
+        _navigation.PageChanged -= HandleNavigatorPageChanged;
+    }
+
+
+    private void HandleNavigatorPageChanged(object? sender, NavigationPage eventArgs)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => OnPageChanged(sender, page));
+            Dispatcher.UIThread.Post(() => HandleNavigatorPageChanged(sender, eventArgs));
             return;
         }
         if (!_disposed)
         {
-            if (page != NavigationPage.Access && !_playerSession.IsAuthenticated)
+            if (eventArgs != NavigationPage.Access && !_playerSession.IsAuthenticated)
             {
                 _navigation.NavigateTo(NavigationPage.Access);
             }
             else
             {
-                ActivatePage(page);
+                ActivatePage(eventArgs);
             }
         }
     }
@@ -127,15 +140,5 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             NavigationPage.Ranking => Ranking,
             _ => null
         };
-    }
-
-    public void Dispose()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-        _disposed = true;
-        _navigation.PageChanged -= OnPageChanged;
     }
 }

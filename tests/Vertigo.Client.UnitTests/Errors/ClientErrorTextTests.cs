@@ -54,7 +54,7 @@ public sealed class ClientErrorTextTests
     }
 
     [Fact]
-    public void FromResult_Timeout_ReturnsLocalizedMessage()
+    public void FromResult_Timeout_RejectsIsNullOrWhiteSpace()
     {
         ClientErrorText errors = new(new TextLocalizer());
         ClientResult<bool> failed = ClientResult<bool>.TechnicalFailure(FailureKind.Timeout);
@@ -62,6 +62,16 @@ public sealed class ClientErrorTextTests
         string message = errors.FromResult(failed, "Error.Unknown");
 
         Assert.False(string.IsNullOrWhiteSpace(message));
+    }
+
+    [Fact]
+    public void FromResult_Timeout_ChangesMessage()
+    {
+        ClientErrorText errors = new(new TextLocalizer());
+        ClientResult<bool> failed = ClientResult<bool>.TechnicalFailure(FailureKind.Timeout);
+
+        string message = errors.FromResult(failed, "Error.Unknown");
+
         Assert.NotEqual("Error.Timeout", message);
     }
 

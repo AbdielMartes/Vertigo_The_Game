@@ -61,6 +61,20 @@ public sealed class SmtpEmailSenderTests
     }
 
     [Fact]
+    public void Send_ClosedLocalPort_ReportsConnectionFailure()
+    {
+        using TcpListener listener = new(IPAddress.Loopback, IPEndPoint.MinPort);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        SmtpEmailSender sender = new(CreateSettings(port), true, NullLogger<SmtpEmailSender>.Instance);
+
+        Exception? error = Record.Exception(() => sender.Send(CreateMessage()));
+
+        Assert.Equal(EmailDeliveryFailure.Connection, (error as EmailDeliveryException)?.Failure);
+    }
+
+    [Fact]
     public void Send_NoGreetingBeforeDeadline_ReportsTimeout()
     {
         using TcpListener listener = new(IPAddress.Loopback, IPEndPoint.MinPort);

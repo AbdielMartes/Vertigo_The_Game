@@ -2,12 +2,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:playviews="using:Vertigo.Client.UI.Views"
              xmlns:playvm="using:Vertigo.Client.UI.ViewModels"
-             x:Class="Vertigo.Client.UI.App"
              xmlns:local="using:Vertigo.Client.UI"
-             RequestedThemeVariant="Light"
              xmlns:homevm="using:Vertigo.Client.UI.ViewModels"
-             xmlns:homeviews="using:Vertigo.Client.UI.Views">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
+             xmlns:homeviews="using:Vertigo.Client.UI.Views"
+             x:Class="Vertigo.Client.UI.App"
+             RequestedThemeVariant="Light">
 
     <Application.Resources>
         <ResourceDictionary>
@@ -19,10 +18,10 @@
 
     <Application.DataTemplates>
         <DataTemplate DataType="{x:Type playvm:PlayViewModel}">
-            <playviews:PlayView />
+            <playviews:PlayView/>
         </DataTemplate>
         <DataTemplate DataType="{x:Type homevm:HomeViewModel}">
-            <homeviews:HomeView />
+            <homeviews:HomeView/>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type homevm:SocialViewModel}">
@@ -48,11 +47,11 @@
             <homeviews:MatchView/>
         </DataTemplate>
 
-        <local:ViewLocator />
+        <local:ViewLocator/>
     </Application.DataTemplates>
 
     <Application.Styles>
-        <FluentTheme />
+        <FluentTheme/>
         <StyleInclude Source="avares://Vertigo.Client.UI/Themes/VertigoTheme.axaml"/>
     </Application.Styles>
 </Application>

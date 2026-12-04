@@ -60,7 +60,10 @@ public interface ILobbyClient : IDisposable
 
     void Disconnect();
 
-    void Disconnect(long generation) => Disconnect();
+    void Disconnect(long generation)
+    {
+        Disconnect();
+    }
 
     DirectoryPage<LobbySummary, PublicLobbiesCursor> GetPublicLobbiesPage(
         DirectoryPageRequest<PublicLobbiesCursor> request, string sessionToken);

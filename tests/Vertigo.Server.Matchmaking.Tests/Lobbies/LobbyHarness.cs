@@ -21,9 +21,9 @@ using Vertigo.Contracts.Endpoints;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
-using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.CrossCutting.Email.Interfaces;
 using Vertigo.Server.CrossCutting.Email.Templates;
+using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.CrossCutting.Security.Implementations;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.DataAccess.Contexts;
@@ -31,10 +31,9 @@ using Vertigo.Server.DataAccess.Entities.Enums;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Repositories.Implementations;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
-using Vertigo.Server.DataAccess.Repositories.Statistics;
 using Vertigo.Server.Game.Matches.DependencyInjection;
-using Vertigo.Server.Host.Transport;
 using Vertigo.Server.Host.Email.Configuration;
+using Vertigo.Server.Host.Transport;
 using Vertigo.Server.Matchmaking.Chat.Services;
 using Vertigo.Server.Matchmaking.Invitations.Services;
 using Vertigo.Server.Matchmaking.Lobbies.Match;
@@ -75,7 +74,8 @@ internal sealed class LobbyHarness : IAsyncDisposable
     public ILobbyService Channel { get; }
     public IServiceProvider Services => _host.Services;
     public ICollection<string> ListeningAddresses => Services.GetRequiredService<IServer>()
-        .Features.Get<IServerAddressesFeature>()!.Addresses;
+        .Features.Get<IServerAddressesFeature>()?.Addresses
+        ?? throw new InvalidOperationException("The test host did not expose its bound addresses.");
     public RecordingLogger Log => Services.GetRequiredService<RecordingLogger>();
     public IGuestSessionRegistry Guests => Services.GetRequiredService<IGuestSessionRegistry>();
 
@@ -97,51 +97,54 @@ internal sealed class LobbyHarness : IAsyncDisposable
 
     public static Task<LobbyHarness> StartWithCertificateAsync(string certificateCase)
     {
-        return StartAsync(null, null, (null, null, certificateCase, null));
+        return StartAsync((null, null), (null, null, certificateCase, null));
     }
 
     public static Task<LobbyHarness> StartAsync(SqliteConnection? retained = null,
         RecoveryDirectory? recovery = null, TimeProvider? clock = null)
     {
-        return StartAsync(retained, recovery, (clock, null, TestCertificates.Valid, null));
+        return StartAsync((retained, recovery), (clock, null, TestCertificates.Valid, null));
     }
 
     public static Task<LobbyHarness> StartWithTechnicalLogAsync(Serilog.ILogger logger)
     {
-        return StartAsync(null, null, (null, logger, TestCertificates.Valid, null));
+        return StartAsync((null, null), (null, logger, TestCertificates.Valid, null));
     }
 
     public static Task<LobbyHarness> StartWithBindingAsync(Action<CoreWCF.NetTcpBinding> configureBinding)
     {
-        return StartAsync(null, null, (null, null, TestCertificates.Valid, configureBinding));
+        return StartAsync((null, null), (null, null, TestCertificates.Valid, configureBinding));
     }
 
     internal static Task<LobbyHarness> StartDirectoryAsync(DbCommandInterceptor interceptor, string? connection = null)
     {
         string? sql = connection ?? Environment.GetEnvironmentVariable("VERTIGO_DIRECTORY_TEST_SQL");
-        return StartAsync(null, null, (null, null, TestCertificates.Valid, null), (sql, interceptor, null));
+        return StartAsync((null, null), (null, null, TestCertificates.Valid, null), (sql, interceptor, null));
     }
 
     internal static Task<LobbyHarness> StartVerifiedAccessAsync(string connection,
         (TimeProvider Clock, byte[]? HmacKey) security, IEmailSender sender)
     {
-        return StartAsync(null, null, (security.Clock, null, TestCertificates.Valid, null), (connection, null, services =>
+        return StartAsync((null, null), (security.Clock, null, TestCertificates.Valid, null),
+            (connection, null, services =>
         {
             services.AddSingleton(sender);
             services.AddSingleton<EmailTemplates>();
             string key = Convert.ToBase64String(security.HmacKey ?? RandomNumberGenerator.GetBytes(32));
-            services.AddEmailVerification(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            services.AddEmailVerification(new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?>
             {
                 ["Email:Verification:HmacKey"] = key
             }).Build());
         }));
     }
 
-    private static async Task<LobbyHarness> StartAsync(SqliteConnection? retained, RecoveryDirectory? recovery,
+    private static async Task<LobbyHarness> StartAsync((SqliteConnection? Retained, RecoveryDirectory? Recovery) store,
         (TimeProvider? Clock, Serilog.ILogger? TechnicalLog, string CertificateCase,
             Action<CoreWCF.NetTcpBinding>? ConfigureBinding) options,
         (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory = null)
     {
+        (SqliteConnection? retained, RecoveryDirectory? recovery) = store;
         int port = FindAvailablePort();
         SqliteConnection connection = retained ?? new("Data Source=:memory:");
         if (retained is null)
@@ -257,7 +260,8 @@ internal sealed class LobbyHarness : IAsyncDisposable
         services.AddSingleton<IFriendshipNotifier, FriendshipNotifier>();
         services.AddTransient(provider => new FriendshipQueries(provider.GetRequiredService<IPlayerRepository>(),
             provider.GetRequiredService<IFriendshipRepository>(),
-            (provider.GetRequiredService<IBlockedPlayerRepository>(), provider.GetRequiredService<IFriendshipNotifier>())));
+            (provider.GetRequiredService<IBlockedPlayerRepository>(), provider.GetRequiredService<IFriendshipNotifier>(
+                ))));
         services.AddTransient<FriendshipCommands>();
         services.AddTransient<FriendshipService>();
         services.AddTransient<BlockedPlayerService>();
@@ -274,14 +278,20 @@ internal sealed class LobbyHarness : IAsyncDisposable
         services.AddSingleton<ChatLanguageFilter>();
         services.AddScoped<ChatServiceDependencies>();
         services.AddTransient<ChatService>();
-        services.AddScoped<MatchStatisticsRepository>();
+        services.AddScoped<IMatchStatisticsRepository, MatchStatisticsRepository>();
         services.AddScoped<CompletedMatchRecorder>();
         services.AddTransient<StatisticsService>();
     }
 
-    public string SeedRegisteredSession(DateTime expiration, bool revoked) => SeedRegisteredPlayer(expiration, revoked).Token;
+    public string SeedRegisteredSession(DateTime expiration, bool revoked)
+    {
+        return SeedRegisteredPlayer(expiration, revoked).Token;
+    }
 
-    internal AuthenticatedSession RegisterPlayer() => SeedRegisteredPlayer(DateTime.UtcNow.AddHours(1), false);
+    internal AuthenticatedSession RegisterPlayer()
+    {
+        return SeedRegisteredPlayer(DateTime.UtcNow.AddHours(1), false);
+    }
 
     private AuthenticatedSession SeedRegisteredPlayer(DateTime expiration, bool revoked)
     {
@@ -332,7 +342,10 @@ internal sealed class LobbyHarness : IAsyncDisposable
         database.SaveChanges();
     }
 
-    internal Task StopAsync() => _host.StopAsync();
+    internal Task StopAsync()
+    {
+        return _host.StopAsync();
+    }
 
     public async ValueTask DisposeAsync()
     {

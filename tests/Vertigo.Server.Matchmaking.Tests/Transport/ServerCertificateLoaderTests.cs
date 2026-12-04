@@ -1,6 +1,7 @@
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Configuration;
 using Vertigo.Server.Host.Transport;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Transport;
 
@@ -13,11 +14,11 @@ public sealed class ServerCertificateLoaderTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Load_WithPortablePath_LoadsServerPrivateKey(bool useRelativePath)
+    public void Load_WithPortablePath_ConfirmsHasPrivateKey(bool useRelativePath)
     {
         using TestCertificates material = new();
         string original = material.SavePfx(TestPassword);
-        string pfx = Path.Combine(Path.GetDirectoryName(original)!, "certificado Vértigo.pfx");
+        string pfx = Path.Combine(TestValue.Require(Path.GetDirectoryName(original)), "certificado Vértigo.pfx");
         File.Move(original, pfx);
         string configuredPath = useRelativePath ? Path.GetRelativePath(AppContext.BaseDirectory, pfx) : pfx;
         IConfiguration configuration = Configure(configuredPath, TestPassword);
@@ -25,6 +26,22 @@ public sealed class ServerCertificateLoaderTests
         using X509Certificate2 loaded = ServerCertificateLoader.Load(configuration);
 
         Assert.True(loaded.HasPrivateKey);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Load_WithPortablePath_MatchesThumbprintThumbprint(bool useRelativePath)
+    {
+        using TestCertificates material = new();
+        string original = material.SavePfx(TestPassword);
+        string pfx = Path.Combine(TestValue.Require(Path.GetDirectoryName(original)), "certificado Vértigo.pfx");
+        File.Move(original, pfx);
+        string configuredPath = useRelativePath ? Path.GetRelativePath(AppContext.BaseDirectory, pfx) : pfx;
+        IConfiguration configuration = Configure(configuredPath, TestPassword);
+
+        using X509Certificate2 loaded = ServerCertificateLoader.Load(configuration);
+
         Assert.Equal(material.ServerCertificate.Thumbprint, loaded.Thumbprint);
     }
 

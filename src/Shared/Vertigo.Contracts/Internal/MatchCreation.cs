@@ -1,6 +1,5 @@
 namespace Vertigo.Contracts.Internal;
 
-// The original request, allocated match identity and start time also form the journal header.
 public sealed record MatchCreation
 {
     private IReadOnlyList<Guid> _playerIds = Array.Empty<Guid>();
@@ -15,8 +14,14 @@ public sealed record MatchCreation
 
     public required IReadOnlyList<Guid> PlayerIds
     {
-        get => _playerIds;
-        init => _playerIds = Array.AsReadOnly(value.ToArray());
+        get
+        {
+            return _playerIds;
+        }
+        init
+        {
+            _playerIds = Array.AsReadOnly(value.ToArray());
+        }
     }
 
     public required DateTime CreatedAtUtc { get; init; }

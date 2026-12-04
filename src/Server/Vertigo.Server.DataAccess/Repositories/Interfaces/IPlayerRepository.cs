@@ -7,8 +7,8 @@ public interface IPlayerRepository
     Player? GetPlayerById(Guid playerId);
     Player? GetPlayerByUsername(string username);
     Player? GetPlayerByEmail(string email);
-    bool UsernameExists(string username);
-    bool EmailExists(string email);
+    bool HasUsername(string username);
+    bool HasEmail(string email);
     bool CreatePlayer(Player player);
     List<Player> SearchPlayersByUsername(string searchTerm, Guid excludedPlayerId, int maximumResults);
     bool UpdatePasswordAndRevokeSessions(Guid playerId, string passwordHash, string passwordSalt);

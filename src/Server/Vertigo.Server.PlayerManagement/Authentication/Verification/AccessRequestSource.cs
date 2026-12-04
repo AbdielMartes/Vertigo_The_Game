@@ -8,7 +8,7 @@ internal static class AccessRequestSource
 {
     internal static IPAddress Read()
     {
-        var properties = OperationContext.Current?.IncomingMessageProperties;
+        MessageProperties? properties = OperationContext.Current?.IncomingMessageProperties;
         return properties is not null
             && properties.TryGetValue(RemoteEndpointMessageProperty.Name, out object? value)
             && value is RemoteEndpointMessageProperty endpoint

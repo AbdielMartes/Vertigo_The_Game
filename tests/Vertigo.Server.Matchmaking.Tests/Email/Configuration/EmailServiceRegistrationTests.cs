@@ -11,7 +11,7 @@ namespace Vertigo.Server.Matchmaking.Tests.Email.Configuration;
 public sealed class EmailServiceRegistrationTests
 {
     [Fact]
-    public void AddEmailServices_WithoutSmtpSection_LeavesOnlyTheTemplatesAvailable()
+    public void AddEmailServices_WithoutSmtpSection_LeavesGetServiceUnset()
     {
         HostApplicationBuilder builder = CreateBuilder(Environments.Production, hasSmtp: false);
 
@@ -19,6 +19,16 @@ public sealed class EmailServiceRegistrationTests
         using ServiceProvider provider = builder.Services.BuildServiceProvider();
 
         Assert.Null(provider.GetService<IEmailSender>());
+    }
+
+    [Fact]
+    public void AddEmailServices_WithoutSmtpSection_SetsGetService()
+    {
+        HostApplicationBuilder builder = CreateBuilder(Environments.Production, hasSmtp: false);
+
+        builder.Services.AddEmailServices(builder.Configuration, builder.Environment);
+        using ServiceProvider provider = builder.Services.BuildServiceProvider();
+
         Assert.NotNull(provider.GetService<EmailTemplates>());
     }
 

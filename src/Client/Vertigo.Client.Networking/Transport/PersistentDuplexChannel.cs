@@ -36,8 +36,8 @@ internal sealed class PersistentDuplexChannel<TService, TCallback>
     {
         Entry? entry = Volatile.Read(ref _current);
         return entry is not null && ReferenceEquals(entry.Callback, origin)
-            && (entry.Generation is null || _transport is ActiveServerConnection active
-                && active.IsCurrent(entry.Generation));
+            && (entry.Generation is null || (_transport is ActiveServerConnection active
+                && active.IsCurrent(entry.Generation)));
     }
 
     public TResult Invoke<TResult>(TransportOperation lease, Func<TService, TResult> operation, string name)
@@ -133,7 +133,7 @@ internal sealed class PersistentDuplexChannel<TService, TCallback>
                 Volatile.Write(ref _current, null);
                 if (_opening is not null)
                 {
-                    _opening.Cancelled = true;
+                    _opening.IsCancelled = true;
                 }
 
                 detached = true;
@@ -165,7 +165,7 @@ internal sealed class PersistentDuplexChannel<TService, TCallback>
             lock (_gate)
             {
                 ValidateLease(lease);
-                if (reservation.Cancelled)
+                if (reservation.IsCancelled)
                 {
                     throw new ClientTransportConfigurationException("The duplex channel was replaced while opening.");
                 }
@@ -239,10 +239,10 @@ internal sealed class PersistentDuplexChannel<TService, TCallback>
     private void TrackTermination(ICommunicationObject channel, TCallback callback)
     {
         int ended = 0;
-        channel.Faulted += OnEnded;
-        channel.Closed += OnEnded;
+        channel.Faulted += HandleChannelClosedOrFaulted;
+        channel.Closed += HandleChannelClosedOrFaulted;
 
-        void OnEnded(object? sender, EventArgs e)
+        void HandleChannelClosedOrFaulted(object? sender, EventArgs e)
         {
             if (Interlocked.Exchange(ref ended, 1) == 0 && IsCurrentOrigin(callback))
             {
@@ -272,6 +272,6 @@ internal sealed class PersistentDuplexChannel<TService, TCallback>
     private sealed class Opening(long? generation)
     {
         public long? Generation { get; } = generation;
-        public bool Cancelled { get; set; }
+        public bool IsCancelled { get; set; }
     }
 }

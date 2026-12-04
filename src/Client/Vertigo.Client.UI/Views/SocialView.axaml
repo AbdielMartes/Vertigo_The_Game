@@ -9,7 +9,7 @@
              x:Class="Vertigo.Client.UI.Views.SocialView"
              x:DataType="vm:SocialViewModel"
              x:CompileBindings="True"
-             SizeChanged="OnSocialSizeChanged">
+             SizeChanged="HandleSocialSizeChanged">
     <UserControl.Resources>
         <resources:AvatarImageConverter x:Key="AvatarImage"/>
     </UserControl.Resources>
@@ -17,9 +17,9 @@
         <Grid RowDefinitions="Auto,*">
             <Border Classes="home-header">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Space12}">
-                    <Button Classes="vertigo-button neutral icon-button"
-                            AutomationProperties.Name="{Binding BackText}"
+                    <Button AutomationProperties.Name="{Binding BackText}"
                             ToolTip.Tip="{Binding BackText}"
+                            Classes="vertigo-button neutral icon-button"
                             Command="{Binding BackCommand}">
                         <Path Classes="vertigo-icon" Data="{StaticResource IconBack}"/>
                     </Button>
@@ -34,8 +34,8 @@
                     <StackPanel IsVisible="{Binding ErrorMessage,
                                     Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                                 Spacing="{DynamicResource Space8}">
-                        <ContentControl Classes="vertigo-message"
-                                        AutomationProperties.LiveSetting="Polite">
+                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                        Classes="vertigo-message">
                             <TextBlock Classes="vertigo-message-text" Text="{Binding ErrorMessage}"/>
                         </ContentControl>
                         <Button Classes="vertigo-button neutral"
@@ -58,11 +58,11 @@
                                 <Border Classes="vertigo-card">
                                     <StackPanel Spacing="{DynamicResource Space8}">
                                         <TextBlock Classes="vertigo-section" Text="{Binding FriendsTabText}"/>
-                                        <ListBox Classes="vertigo-list"
+                                        <ListBox ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 Classes="vertigo-list"
                                                  MaxHeight="310"
                                                  ItemsSource="{Binding Friends.FriendsByPresence}"
-                                                 SelectedItem="{Binding SelectedFriend, Mode=TwoWay}"
-                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                                 SelectedItem="{Binding SelectedFriend, Mode=TwoWay}">
                                             <ListBox.ItemTemplate>
                                                 <DataTemplate x:DataType="models:FriendEntry">
                                                     <Grid ColumnDefinitions="Auto,*"
@@ -73,16 +73,29 @@
                                       Converter={StaticResource AvatarImage}}"/>
                                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                             <TextBlock TextWrapping="Wrap" Text="{Binding Username}"/>
-                                                            <Panel IsVisible="{Binding IsOnline, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
-                                                                <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding IsOnline}">
-                                                                    <Ellipse Width="7" Height="7" Fill="{DynamicResource ColorSuccess}" VerticalAlignment="Center"/>
+                                                            <Panel IsVisible="{Binding IsOnline,
+                                                                Converter={x:Static conv:ObjectConverters.IsNotNull}}">
+                                                                <StackPanel
+                                                                    IsVisible="{Binding IsOnline}"
+                                                                    Orientation="Horizontal"
+                                                                    Spacing="5">
+                                                                    <Ellipse Width="7" Height="7"
+                                                                             Fill="{DynamicResource ColorSuccess}"
+                                                                             VerticalAlignment="Center"/>
                                                                     <TextBlock Classes="vertigo-secondary"
-                                                                               Text="{Binding $parent[ListBox].((vm:SocialViewModel)DataContext).Friends.OnlineText}"/>
+                                                                               Text="{Binding
+                                              $parent[ListBox].((vm:SocialViewModel)DataContext).Friends.OnlineText}"/>
                                                                 </StackPanel>
-                                                                <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding !IsOnline}">
-                                                                    <Ellipse Width="7" Height="7" Fill="{DynamicResource ColorTextMuted}" VerticalAlignment="Center"/>
+                                                                <StackPanel
+                                                                    IsVisible="{Binding !IsOnline}"
+                                                                    Orientation="Horizontal"
+                                                                    Spacing="5">
+                                                                    <Ellipse Width="7" Height="7"
+                                                                             Fill="{DynamicResource ColorTextMuted}"
+                                                                             VerticalAlignment="Center"/>
                                                                     <TextBlock Classes="vertigo-secondary"
-                                                                               Text="{Binding $parent[ListBox].((vm:SocialViewModel)DataContext).Friends.OfflineText}"/>
+                                                                               Text="{Binding
+                                             $parent[ListBox].((vm:SocialViewModel)DataContext).Friends.OfflineText}"/>
                                                                 </StackPanel>
                                                             </Panel>
                                                         </StackPanel>
@@ -94,10 +107,10 @@
                                                 IsVisible="{Binding Friends.FriendsPage.HasMore}"
                                                 Command="{Binding Friends.FriendsPage.LoadMoreCommand}"
                                                 Content="{Binding LoadMoreText}"/>
-                                        <ContentControl Classes="vertigo-message"
+                                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                        Classes="vertigo-message"
                                                         IsVisible="{Binding Friends.FriendsPage.Error,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                        AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                             <TextBlock Classes="vertigo-message-text"
                                                 Text="{Binding Friends.FriendsPage.Error}"/>
                                         </ContentControl>
@@ -126,64 +139,65 @@
                                                     CommandParameter="{Binding SelectedFriend.PlayerId}"
                                                     Content="{Binding BlockText}"/>
                                         </WrapPanel>
-                                        <ContentControl Classes="vertigo-message"
+                                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                        Classes="vertigo-message"
                                                         IsVisible="{Binding Friends.ErrorMessage,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                        AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                             <TextBlock Classes="vertigo-message-text"
                                                 Text="{Binding Friends.ErrorMessage}"/>
                                         </ContentControl>
-                                        <ContentControl Classes="vertigo-message"
+                                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                        Classes="vertigo-message"
                                                         IsVisible="{Binding BlockError,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                        AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                             <TextBlock Classes="vertigo-message-text" Text="{Binding BlockError}"/>
                                         </ContentControl>
                                     </StackPanel>
                                 </Border>
-                                <Border x:Name="brdSearch" Grid.Column="1" VerticalAlignment="Top"
-                                    Classes="vertigo-card">
+                                <Border x:Name="brdSearch" Grid.Column="1" Classes="vertigo-card"
+                                    VerticalAlignment="Top">
                                     <StackPanel Spacing="{DynamicResource Space8}">
                                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Space8}">
-                                            <controls:LimitedTextBox Classes="vertigo-input"
-                                                     AutomationProperties.Name="{Binding SearchText}"
+                                            <controls:LimitedTextBox AutomationProperties.Name="{Binding SearchText}"
+                                                     Classes="vertigo-input"
                                                      PlaceholderText="{Binding SearchHintText}"
-                                                     Text="{Binding Friends.SearchTerm, Mode=TwoWay}"
-                                                     MaxLength="{x:Static validation:RegistrationRules.UsernameMaximumLength}">
+                                                     MaxLength="{x:Static
+                                validation:RegistrationRules.UsernameMaximumLength}"
+                                                     Text="{Binding Friends.SearchTerm, Mode=TwoWay}">
                                                 <TextBox.KeyBindings>
                                                     <KeyBinding Gesture="Enter"
                                                         Command="{Binding Friends.SearchCommand}"/>
                                                 </TextBox.KeyBindings>
                                             </controls:LimitedTextBox>
-                                            <Button Grid.Column="1" Classes="vertigo-button access-primary"
-                                                    AutomationProperties.Name="{Binding SearchText}"
+                                            <Button Grid.Column="1" AutomationProperties.Name="{Binding SearchText}"
                                                     ToolTip.Tip="{Binding SearchText}"
+                                                    Classes="vertigo-button access-primary"
                                                     Command="{Binding Friends.SearchCommand}">
                                                 <Path Classes="vertigo-icon"
                                                       Stroke="{DynamicResource ColorTextOnDark}"
                                                       Data="{StaticResource IconSearch}"/>
                                             </Button>
                                         </Grid>
-                                        <ContentControl Classes="vertigo-message status"
+                                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                        Classes="vertigo-message status"
                                                         IsVisible="{Binding Friends.SearchStatus,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                        AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                             <TextBlock Classes="vertigo-message-text"
                                                 Text="{Binding Friends.SearchStatus}"/>
                                         </ContentControl>
-                                        <ContentControl Classes="vertigo-message"
+                                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                        Classes="vertigo-message"
                                                         IsVisible="{Binding Friends.SearchError,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                        AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                             <TextBlock Classes="vertigo-message-text"
                                                 Text="{Binding Friends.SearchError}"/>
                                         </ContentControl>
-                                        <ListBox Classes="vertigo-list"
+                                        <ListBox ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 Classes="vertigo-list"
                                                  IsVisible="{Binding Friends.HasSearchResults}"
                                                  MaxHeight="310"
                                                  ItemsSource="{Binding Friends.SearchResults}"
-                                                 SelectedItem="{Binding SelectedSearch, Mode=TwoWay}"
-                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                                 SelectedItem="{Binding SelectedSearch, Mode=TwoWay}">
                                             <ListBox.ItemTemplate>
                                                 <DataTemplate x:DataType="models:PlayerSearchEntry">
                                                     <Grid ColumnDefinitions="Auto,*"
@@ -237,11 +251,11 @@
                             </TabItem.Header>
                             <Border Classes="vertigo-card">
                                 <StackPanel Spacing="{DynamicResource Space8}">
-                                    <ListBox Classes="vertigo-list"
+                                    <ListBox ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             Classes="vertigo-list"
                                              MaxHeight="310"
                                              ItemsSource="{Binding Friends.PendingRequests}"
-                                             SelectedItem="{Binding SelectedRequest, Mode=TwoWay}"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                             SelectedItem="{Binding SelectedRequest, Mode=TwoWay}">
                                         <ListBox.ItemTemplate>
                                             <DataTemplate x:DataType="models:FriendshipInvitationEntry">
                                                 <Grid ColumnDefinitions="Auto,*"
@@ -261,10 +275,10 @@
                                             IsVisible="{Binding Friends.RequestsPage.HasMore}"
                                             Command="{Binding Friends.RequestsPage.LoadMoreCommand}"
                                             Content="{Binding LoadMoreText}"/>
-                                    <ContentControl Classes="vertigo-message"
+                                    <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                    Classes="vertigo-message"
                                                     IsVisible="{Binding Friends.RequestsPage.Error,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                    AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock Classes="vertigo-message-text"
                                             Text="{Binding Friends.RequestsPage.Error}"/>
                                     </ContentControl>
@@ -273,10 +287,10 @@
                                       Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                                             Command="{Binding Friends.ReloadRequestsCommand}"
                                             Content="{Binding RefreshText}"/>
-                                    <ContentControl Classes="vertigo-message"
+                                    <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                    Classes="vertigo-message"
                                                     IsVisible="{Binding Friends.RequestError,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                    AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock Classes="vertigo-message-text"
                                             Text="{Binding Friends.RequestError}"/>
                                     </ContentControl>
@@ -309,11 +323,11 @@
                             </TabItem.Header>
                             <Border Classes="vertigo-card">
                                 <StackPanel Spacing="{DynamicResource Space8}">
-                                    <ListBox Classes="vertigo-list"
+                                    <ListBox ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             Classes="vertigo-list"
                                              MaxHeight="310"
                                              ItemsSource="{Binding Invitations.PendingInvitations}"
-                                             SelectedItem="{Binding SelectedInvitation, Mode=TwoWay}"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                             SelectedItem="{Binding SelectedInvitation, Mode=TwoWay}">
                                         <ListBox.ItemTemplate>
                                             <DataTemplate x:DataType="models:LobbyInvitationEntry">
                                                 <Grid ColumnDefinitions="Auto,*"
@@ -334,10 +348,10 @@
                                             IsVisible="{Binding Invitations.InvitationsPage.HasMore}"
                                             Command="{Binding Invitations.InvitationsPage.LoadMoreCommand}"
                                             Content="{Binding LoadMoreText}"/>
-                                    <ContentControl Classes="vertigo-message"
+                                    <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                    Classes="vertigo-message"
                                                     IsVisible="{Binding Invitations.InvitationsPage.Error,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                    AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock Classes="vertigo-message-text"
                                             Text="{Binding Invitations.InvitationsPage.Error}"/>
                                     </ContentControl>
@@ -346,10 +360,10 @@
                                       Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                                             Command="{Binding Invitations.RefreshCommand}"
                                             Content="{Binding RefreshText}"/>
-                                    <ContentControl Classes="vertigo-message"
+                                    <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                    Classes="vertigo-message"
                                                     IsVisible="{Binding Invitations.ErrorMessage,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                    AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock Classes="vertigo-message-text"
                                             Text="{Binding Invitations.ErrorMessage}"/>
                                     </ContentControl>
@@ -387,11 +401,11 @@
                             </TabItem.Header>
                             <Border Classes="vertigo-card">
                                 <StackPanel Spacing="{DynamicResource Space8}">
-                                    <ListBox Classes="vertigo-list"
+                                    <ListBox ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             Classes="vertigo-list"
                                              MaxHeight="310"
                                              ItemsSource="{Binding Blocked.BlockedPlayers}"
-                                             SelectedItem="{Binding SelectedBlocked, Mode=TwoWay}"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                             SelectedItem="{Binding SelectedBlocked, Mode=TwoWay}">
                                         <ListBox.ItemTemplate>
                                             <DataTemplate x:DataType="models:BlockedPlayerSummary">
                                                 <Grid ColumnDefinitions="Auto,*"
@@ -411,10 +425,10 @@
                                             IsVisible="{Binding Blocked.PlayersPage.HasMore}"
                                             Command="{Binding Blocked.PlayersPage.LoadMoreCommand}"
                                             Content="{Binding LoadMoreText}"/>
-                                    <ContentControl Classes="vertigo-message"
+                                    <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                    Classes="vertigo-message"
                                                     IsVisible="{Binding Blocked.PlayersPage.Error,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                    AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock Classes="vertigo-message-text"
                                             Text="{Binding Blocked.PlayersPage.Error}"/>
                                     </ContentControl>
@@ -423,10 +437,10 @@
                                       Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                                             Command="{Binding Blocked.RefreshCommand}"
                                             Content="{Binding RefreshText}"/>
-                                    <ContentControl Classes="vertigo-message"
+                                    <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                    Classes="vertigo-message"
                                                     IsVisible="{Binding Blocked.ErrorMessage,
-                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                                    AutomationProperties.LiveSetting="Polite">
+                                      Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                         <TextBlock Classes="vertigo-message-text"
                                             Text="{Binding Blocked.ErrorMessage}"/>
                                     </ContentControl>

@@ -21,15 +21,15 @@ public sealed class LobbyDisconnectionTests
 
         Assert.Equal(new[] { host }, disconnected);
         Assert.Equal(host, lobby.HostPlayerId);
-        Assert.True(lobby.Contains(host));
-        Assert.True(lobby.Contains(other));
+        Assert.True(lobby.HasMember(host));
+        Assert.True(lobby.HasMember(other));
         Assert.Equal(revision + 1, lobby.Revision);
         Assert.Contains(host, lobby.ToPreparation().DisconnectedPlayerIds);
         Assert.False(lobby.ToPreparation().IsSuspended);
     }
 
     [Fact]
-    public void DisconnectSession_AllMembers_SetsSuspendedFlag()
+    public void DisconnectSession_AllMembers_ConfirmsIsSuspended()
     {
         Guid host = Guid.NewGuid();
         Guid other = Guid.NewGuid();
@@ -41,6 +41,20 @@ public sealed class LobbyDisconnectionTests
         lobby.DisconnectSession("b");
 
         Assert.True(lobby.ToPreparation().IsSuspended);
+    }
+
+    [Fact]
+    public void DisconnectSession_AllMembers_MatchesDisconnectedPlayerIds()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "a");
+        Add(lobby, other, "b");
+        lobby.StartMatch(Guid.NewGuid());
+        lobby.DisconnectSession("a");
+        lobby.DisconnectSession("b");
+
         Assert.Equal(2, lobby.ToPreparation().DisconnectedPlayerIds.Count);
     }
 
@@ -93,8 +107,8 @@ public sealed class LobbyDisconnectionTests
         Assert.Empty(lobby.DisconnectSession("first"));
         Assert.Equal(revision, lobby.Revision);
         Assert.Equal(host, lobby.HostPlayerId);
-        Assert.True(lobby.Contains(host));
-        Assert.True(lobby.Contains(other));
+        Assert.True(lobby.HasMember(host));
+        Assert.True(lobby.HasMember(other));
     }
 
     private static LobbyState NewLobby(Guid host)

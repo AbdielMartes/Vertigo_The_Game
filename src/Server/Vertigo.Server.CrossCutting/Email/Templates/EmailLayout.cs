@@ -24,8 +24,10 @@ internal static class EmailLayout
             <p style="margin:0;font-size:22px;line-height:28px"><strong>{WebUtility.HtmlEncode(Brand)}</strong></p>
             </td></tr>
             <tr><td style="padding:24px 20px;font-size:16px;line-height:24px">
-            <p style="margin:0 0 8px;color:#24784B;font-size:14px;line-height:20px"><strong>{WebUtility.HtmlEncode(header.Label)}</strong></p>
-            <h1 style="margin:0 0 12px;color:#102743;font-size:24px;line-height:30px">{WebUtility.HtmlEncode(header.Title)}</h1>
+            <p style="margin:0 0 8px;color:#24784B;font-size:14px;line-height:20px"><strong>{WebUtility.HtmlEncode(
+                header.Label)}</strong></p>
+            <h1 style="margin:0 0 12px;color:#102743;font-size:24px;line-height:30px">{WebUtility.HtmlEncode(
+                header.Title)}</h1>
             {body}
             </td></tr>
             <tr><td style="padding:12px 20px;background:#EAF2FC;color:#152D48;font-size:13px;line-height:19px">
@@ -47,7 +49,8 @@ internal static class EmailLayout
             <table role="presentation" width="100%" style="margin:18px 0 0;border-collapse:collapse;background:#EAF2FC">
             <tr><td align="center" style="padding:14px 10px;color:#102743;border:1px solid #C4D4E3">
             <p style="margin:0;font-size:14px;line-height:20px">{WebUtility.HtmlEncode(proof.Label)}</p>
-            <p style="margin:4px 0 0;font-size:36px;line-height:42px"><strong>{WebUtility.HtmlEncode(proof.Code)}</strong></p>
+            <p style="margin:4px 0 0;font-size:36px;line-height:42px"><strong>{WebUtility.HtmlEncode(
+                proof.Code)}</strong></p>
             </td></tr></table>
             {duration}
             <p style="margin:14px 0 0;padding:10px 12px;border-left:3px solid #38A169;background:#E9F7EF;color:#152D48">

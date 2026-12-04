@@ -5,14 +5,9 @@ namespace Vertigo.Contracts.Models;
 [DataContract]
 public sealed class MatchSyncUpdate
 {
-    public Guid MatchId => Cursor?.MatchId ?? Guid.Empty;
-
-    public Guid PlayerId => Cursor?.PlayerId ?? Guid.Empty;
 
     [DataMember(EmitDefaultValue = false)]
     public long? BaseRevision { get; set; }
-
-    public long Revision => Cursor?.Revision ?? 0;
 
     [DataMember(EmitDefaultValue = false)]
     public DateTimeOffset? ServerTimeUtc { get; set; }
@@ -49,4 +44,9 @@ public sealed class MatchSyncUpdate
 
     [DataMember(EmitDefaultValue = false)]
     public MatchPrivateHand? Hand { get; set; }
+    public Guid MatchId => Cursor?.MatchId ?? Guid.Empty;
+
+    public Guid PlayerId => Cursor?.PlayerId ?? Guid.Empty;
+
+    public long Revision => Cursor?.Revision ?? 0;
 }

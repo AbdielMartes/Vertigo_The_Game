@@ -25,7 +25,8 @@ string? secondCode = null;
 int exitCode = 0;
 try
 {
-    string hostToken = SmokeVerifiedAccess.CreateRegistered(first.GetRequiredService<ISessionCoordinator>(), first.GetRequiredService<IAccountClient>()).Token;
+    string hostToken = SmokeVerifiedAccess.CreateRegistered(first.GetRequiredService<ISessionCoordinator>(), first
+        .GetRequiredService<IAccountClient>()).Token;
     string guestToken = CreateGuest(second);
     Guid hostId = first.GetRequiredService<PlayerSession>().PlayerId
         ?? throw SmokeDiagnostic.Assertion("Session missing.");
@@ -154,8 +155,10 @@ try
     LogoutQuietly(first);
     LogoutQuietly(second);
 
-    hostToken = SmokeVerifiedAccess.CreateRegistered(first.GetRequiredService<ISessionCoordinator>(), first.GetRequiredService<IAccountClient>()).Token;
-    guestToken = SmokeVerifiedAccess.CreateRegistered(second.GetRequiredService<ISessionCoordinator>(), second.GetRequiredService<IAccountClient>()).Token;
+    hostToken = SmokeVerifiedAccess.CreateRegistered(first.GetRequiredService<ISessionCoordinator>(), first
+        .GetRequiredService<IAccountClient>()).Token;
+    guestToken = SmokeVerifiedAccess.CreateRegistered(second.GetRequiredService<ISessionCoordinator>(), second
+        .GetRequiredService<IAccountClient>()).Token;
     guestId = second.GetRequiredService<PlayerSession>().PlayerId
         ?? throw SmokeDiagnostic.Assertion("Session missing.");
 
@@ -213,6 +216,5 @@ static void LogoutQuietly(ServiceProvider provider)
     }
     catch (CommunicationException)
     {
-        // Cleanup is best-effort when the server has disconnected.
     }
 }

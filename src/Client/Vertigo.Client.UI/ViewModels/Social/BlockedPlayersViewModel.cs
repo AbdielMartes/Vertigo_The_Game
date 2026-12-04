@@ -11,10 +11,27 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels.Social;
 
-public sealed class BlockedPlayersViewModel : SocialViewModelBase
+public sealed partial class BlockedPlayersViewModel : SocialViewModelBase
 {
     private readonly IBlockedPlayerClient _client;
     private Guid _selectedPlayerId;
+
+    public PagedDirectory<BlockedPlayerSummary, BlockedPlayersCursor> PlayersPage { get; }
+    public IAsyncRelayCommand RefreshCommand { get; }
+    public IAsyncRelayCommand BlockCommand { get; }
+    public IAsyncRelayCommand UnblockCommand { get; }
+    public ObservableCollection<BlockedPlayerSummary> BlockedPlayers => PlayersPage.Items;
+    public Guid SelectedPlayerId
+    {
+        get
+        {
+            return _selectedPlayerId;
+        }
+        set
+        {
+            SetProperty(ref _selectedPlayerId, value);
+        }
+    }
 
     public BlockedPlayersViewModel(IBlockedPlayerClient client, SocialOperation operation, ITextLocalizer text)
         : base(operation, text)
@@ -31,22 +48,32 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
         UnblockCommand = new AsyncRelayCommand(UnblockAsync);
     }
 
-    public PagedDirectory<BlockedPlayerSummary, BlockedPlayersCursor> PlayersPage { get; }
-    public ObservableCollection<BlockedPlayerSummary> BlockedPlayers => PlayersPage.Items;
-    public Guid SelectedPlayerId { get => _selectedPlayerId; set => SetProperty(ref _selectedPlayerId, value); }
-    public IAsyncRelayCommand RefreshCommand { get; }
-    public IAsyncRelayCommand BlockCommand { get; }
-    public IAsyncRelayCommand UnblockCommand { get; }
-
     public Task RefreshAsync()
     {
         return Operation.GetRegisteredGeneration() is { } session
             ? PlayersPage.RefreshAsync(session) : Task.CompletedTask;
     }
+    internal Task BlockPlayerAsync(Guid playerId, Action<string> report)
+    {
+        return ChangeAsync(playerId, true, report);
+    }
 
-    private Task BlockAsync() => ChangeAsync(SelectedPlayerId, true);
-    internal Task BlockPlayerAsync(Guid playerId, Action<string> report) => ChangeAsync(playerId, true, report);
-    private Task UnblockAsync() => ChangeAsync(SelectedPlayerId, false);
+    public void Reset()
+    {
+        IsBusy = false;
+        SelectedPlayerId = Guid.Empty;
+        PlayersPage.Reset();
+        ClearError();
+    }
+
+    private Task BlockAsync()
+    {
+        return ChangeAsync(SelectedPlayerId, true);
+    }
+    private Task UnblockAsync()
+    {
+        return ChangeAsync(SelectedPlayerId, false);
+    }
 
     private async Task ChangeAsync(Guid playerId, bool block, Action<string>? report = null)
     {
@@ -65,8 +92,9 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
                     return;
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                SocialOperation.RecordUnexpected(ex, nameof(ChangeAsync));
                 if (Operation.IsCurrent(session))
                 {
                     report(Text.Get("Social.BlockFailed"));
@@ -93,13 +121,5 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
         }
 
         return canApply;
-    }
-
-    public void Reset()
-    {
-        IsBusy = false;
-        SelectedPlayerId = Guid.Empty;
-        PlayersPage.Reset();
-        ClearError();
     }
 }

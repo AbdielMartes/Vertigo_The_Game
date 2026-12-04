@@ -14,13 +14,15 @@ public partial class PlayView : UserControl
         {
             if (args.Property == IsVisibleProperty)
             {
-                // Wait until Avalonia finishes applying inherited bindings to the grid's children.
                 Dispatcher.UIThread.Post(() => UpdateActionsLayout(Bounds.Width), DispatcherPriority.Loaded);
             }
         };
     }
 
-    private void OnPlaySizeChanged(object? sender, SizeChangedEventArgs args) => UpdateActionsLayout(args.NewSize.Width);
+    private void HandlePlaySizeChanged(object? sender, SizeChangedEventArgs eventArgs)
+    {
+        UpdateActionsLayout(eventArgs.NewSize.Width);
+    }
 
     private void UpdateActionsLayout(double width)
     {

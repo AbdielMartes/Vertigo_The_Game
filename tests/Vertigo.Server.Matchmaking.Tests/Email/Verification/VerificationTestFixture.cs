@@ -31,16 +31,19 @@ internal sealed class VerificationTestFixture : IDisposable
         _lab.Prepare();
     }
 
-    internal EmailVerificationService Open(IEmailSender? sender = null) =>
-        new(Repository, _codes, new EmailVerificationDelivery(sender ?? Mail, new EmailTemplates(), _policy));
+    internal EmailVerificationService Open(IEmailSender? sender = null)
+    {
+        return new(Repository, _codes, new EmailVerificationDelivery(sender ?? Mail, new EmailTemplates(), _policy));
+    }
 
     internal EmailVerificationScope Bind(EmailVerificationIntent intent)
     {
-        Assert.True(_codes.TryBind(intent, out EmailVerificationScope scope));
-        return scope;
+        Assert.True(_codes.TryBind(intent, out EmailVerificationScope? scope));
+        return Assert.IsType<EmailVerificationScope>(scope);
     }
 
-    internal static EmailVerificationIntent Start(EmailVerificationPurpose purpose = EmailVerificationPurpose.Registration)
+    internal static EmailVerificationIntent Start(
+        EmailVerificationPurpose purpose = EmailVerificationPurpose.Registration)
     {
         return new EmailVerificationIntent(purpose, Guid.NewGuid(), $"verify-{Guid.NewGuid():N}@example.test")
         {
@@ -58,7 +61,10 @@ internal sealed class VerificationTestFixture : IDisposable
         return match.Value;
     }
 
-    internal string LastCode() => ReadCode(Mail.Messages[^1].Content.PlainText);
+    internal string LastCode()
+    {
+        return ReadCode(Mail.Messages[^1].Content.PlainText);
+    }
 
     internal static Guid SentId(EmailVerificationResult result)
     {
@@ -66,9 +72,15 @@ internal sealed class VerificationTestFixture : IDisposable
         return Assert.IsType<Guid>(result.ChallengeId);
     }
 
-    internal void Execute(string sql) => _lab.Execute(sql);
+    internal void Execute(string sql)
+    {
+        _lab.Execute(sql);
+    }
 
-    public void Dispose() => _lab.Dispose();
+    public void Dispose()
+    {
+        _lab.Dispose();
+    }
 }
 
 internal sealed class VerificationTestClock : TimeProvider
@@ -80,7 +92,13 @@ internal sealed class VerificationTestClock : TimeProvider
         _ticks = (now ?? new DateTimeOffset(2026, 1, 1, 1, 0, 0, TimeSpan.Zero)).UtcTicks;
     }
 
-    public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+    public override DateTimeOffset GetUtcNow()
+    {
+        return new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+    }
 
-    internal void Advance(TimeSpan elapsed) => Interlocked.Add(ref _ticks, elapsed.Ticks);
+    internal void Advance(TimeSpan elapsed)
+    {
+        Interlocked.Add(ref _ticks, elapsed.Ticks);
+    }
 }

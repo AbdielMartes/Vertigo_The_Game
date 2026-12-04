@@ -3,10 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading.Tasks;
 using Avalonia.Threading;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Networking.Callbacks;
-using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Utilities;
@@ -14,18 +12,9 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels.Social;
 
-public sealed class HomeNotificationsViewModel : ObservableObject, IDisposable
+public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposable
 {
-    private enum LoadState
-    {
-        Idle,
-        Loading,
-        Ready,
-        Failed,
-        Stale
-    }
 
-    private readonly IFriendshipNotificationClient _client;
     private readonly SocialNotificationSubscription _subscription;
     private readonly PendingSocialNotifications _pending;
     private readonly SocialNavigationContext _context;
@@ -36,20 +25,7 @@ public sealed class HomeNotificationsViewModel : ObservableObject, IDisposable
     private bool _isRefreshing;
     private LoadState _state;
 
-    public HomeNotificationsViewModel(IFriendshipNotificationClient client, SocialNotificationSubscription subscription,
-        PendingSocialNotifications pending, SocialNavigationContext context)
-    {
-        _client = client;
-        _subscription = subscription;
-        _pending = pending;
-        _context = context;
-        RefreshCommand = new AsyncRelayCommand(RefreshAsync);
-        _client.FriendRequestReceived += OnFriendRequest;
-        _client.FriendshipEstablished += OnFriendship;
-        _client.LobbyInvitationReceived += OnInvitation;
-        _client.LobbyInvitationWithdrawn += OnInvitationWithdrawn;
-        _client.ConnectionLost += OnConnectionLost;
-    }
+    public IAsyncRelayCommand RefreshCommand { get; }
 
     public IReadOnlyList<HomeNotification> Items => _items;
     public int Count => _items.Count;
@@ -67,7 +43,19 @@ public sealed class HomeNotificationsViewModel : ObservableObject, IDisposable
         _ => "Home.NotificationsLoading"
     });
 
-    public IAsyncRelayCommand RefreshCommand { get; }
+    public HomeNotificationsViewModel(SocialNotificationSubscription subscription,
+        PendingSocialNotifications pending, SocialNavigationContext context)
+    {
+        _subscription = subscription;
+        _pending = pending;
+        _context = context;
+        RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+        _subscription.FriendRequestReceived += HandleSubscriptionFriendRequestReceived;
+        _subscription.FriendshipEstablished += HandleSubscriptionFriendshipEstablished;
+        _subscription.LobbyInvitationReceived += HandleSubscriptionLobbyInvitationReceived;
+        _subscription.LobbyInvitationWithdrawn += HandleSubscriptionLobbyInvitationWithdrawn;
+        _subscription.ConnectionLost += HandleSubscriptionConnectionLost;
+    }
 
     internal Task ActivateAsync()
     {
@@ -100,6 +88,16 @@ public sealed class HomeNotificationsViewModel : ObservableObject, IDisposable
         }
 
         return work;
+    }
+
+    public void Dispose()
+    {
+        Deactivate();
+        _subscription.FriendRequestReceived -= HandleSubscriptionFriendRequestReceived;
+        _subscription.FriendshipEstablished -= HandleSubscriptionFriendshipEstablished;
+        _subscription.LobbyInvitationReceived -= HandleSubscriptionLobbyInvitationReceived;
+        _subscription.LobbyInvitationWithdrawn -= HandleSubscriptionLobbyInvitationWithdrawn;
+        _subscription.ConnectionLost -= HandleSubscriptionConnectionLost;
     }
 
     private async Task DrainAsync()
@@ -140,11 +138,12 @@ public sealed class HomeNotificationsViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
+            SocialOperation.RecordUnexpected(ex, nameof(ReadAsync));
             if (IsCurrent(generation, revision))
             {
-                if (_context.Services.Errors.IsUnauthorized(ex))
+                if (_context.Ui.Services.Errors.IsUnauthorized(ex))
                 {
-                    _context.Services.SessionGuard.Invalidate(generation);
+                    _context.Ui.Services.SessionGuard.Invalidate(generation);
                 }
                 else
                 {
@@ -156,9 +155,9 @@ public sealed class HomeNotificationsViewModel : ObservableObject, IDisposable
 
     private void ApplyResult(long generation, ClientResult<List<HomeNotification>> result)
     {
-        if (_context.Services.Errors.IsUnauthorized(result))
+        if (_context.Ui.Services.Errors.IsUnauthorized(result))
         {
-            _context.Services.SessionGuard.Invalidate(generation);
+            _context.Ui.Services.SessionGuard.Invalidate(generation);
         }
         else if (result.IsSuccess && result.Value is { } items)
         {
@@ -190,25 +189,25 @@ public sealed class HomeNotificationsViewModel : ObservableObject, IDisposable
 
     private string Text(string key)
     {
-        return _context.Services.Text.Get(key);
+        return _context.Ui.Services.Text.Get(key);
     }
 
-    private void OnFriendRequest(object? sender, FriendshipInvitationEntry entry)
+    private void HandleSubscriptionFriendRequestReceived(object? sender, FriendshipInvitationEntry eventArgs)
     {
         RequestUpdate(sender);
     }
 
-    private void OnFriendship(object? sender, FriendEntry entry)
+    private void HandleSubscriptionFriendshipEstablished(object? sender, FriendEntry eventArgs)
     {
         RequestUpdate(sender);
     }
 
-    private void OnInvitation(object? sender, LobbyInvitationEntry entry)
+    private void HandleSubscriptionLobbyInvitationReceived(object? sender, LobbyInvitationEntry eventArgs)
     {
         RequestUpdate(sender);
     }
 
-    private void OnInvitationWithdrawn(object? sender, string code)
+    private void HandleSubscriptionLobbyInvitationWithdrawn(object? sender, string eventArgs)
     {
         RequestUpdate(sender);
     }
@@ -229,7 +228,7 @@ public sealed class HomeNotificationsViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnConnectionLost(object? sender, EventArgs args)
+    private void HandleSubscriptionConnectionLost(object? sender, EventArgs eventArgs)
     {
         if (sender is FriendshipCallbackHandler { SessionGeneration: long generation })
         {
@@ -245,14 +244,12 @@ public sealed class HomeNotificationsViewModel : ObservableObject, IDisposable
             Present(LoadState.Stale);
         }
     }
-
-    public void Dispose()
+    private enum LoadState
     {
-        Deactivate();
-        _client.FriendRequestReceived -= OnFriendRequest;
-        _client.FriendshipEstablished -= OnFriendship;
-        _client.LobbyInvitationReceived -= OnInvitation;
-        _client.LobbyInvitationWithdrawn -= OnInvitationWithdrawn;
-        _client.ConnectionLost -= OnConnectionLost;
+        Idle,
+        Loading,
+        Ready,
+        Failed,
+        Stale
     }
 }

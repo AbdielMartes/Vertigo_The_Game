@@ -36,7 +36,8 @@ internal sealed class MigrationDatabase : IDisposable
     {
         using VertigoDatabaseContext database = Open();
         database.Database.EnsureCreated();
-        Execute("DROP TABLE dbo.PendingSecurityChanges, dbo.TrustedDevices, dbo.PendingAccess, dbo.EmailVerificationChallenges;");
+        Execute("DROP TABLE dbo.PendingSecurityChanges, dbo.TrustedDevices, dbo.PendingAccess, "
+            + "dbo.EmailVerificationChallenges;");
         Execute("""
             EXEC sys.sp_rename N'dbo.UQ_Players_Username', N'AK_Players_Username', N'OBJECT';
             EXEC sys.sp_rename N'dbo.UQ_Players_Email', N'AK_Players_Email', N'OBJECT';

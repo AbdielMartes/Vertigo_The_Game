@@ -165,7 +165,6 @@ public sealed class ServerSelectionNetTcpTests
         catch (IOException ex) when (ex.InnerException is SocketException
             { SocketErrorCode: SocketError.ConnectionReset })
         {
-            // Abort may reset the connection instead of sending an orderly EOF.
         }
     }
 
@@ -204,20 +203,31 @@ public sealed class ServerSelectionNetTcpTests
 
     private sealed class OtherService(IClientNetTcpTransport transport) : IClientNetTcpTransport
     {
-        public NetTcpBinding CreateBinding() => transport.CreateBinding();
+        public NetTcpBinding CreateBinding()
+        {
+            return transport.CreateBinding();
+        }
 
-        public EndpointAddress CreateEndpoint(string servicePath) =>
-            transport.CreateEndpoint(ServiceEndpoints.StatisticsServicePath);
+        public EndpointAddress CreateEndpoint(string servicePath)
+        {
+            return transport.CreateEndpoint(ServiceEndpoints.StatisticsServicePath);
+        }
 
-        public void ConfigureFactory(ChannelFactory factory) => transport.ConfigureFactory(factory);
+        public void ConfigureFactory(ChannelFactory factory)
+        {
+            transport.ConfigureFactory(factory);
+        }
 
-        public void ValidateTrustConfiguration() => transport.ValidateTrustConfiguration();
+        public void ValidateTrustConfiguration()
+        {
+            transport.ValidateTrustConfiguration();
+        }
     }
 
     private static async Task VerifyPlayerJoinedAsync(LobbyClient lobby, LobbyHarness host, string room)
     {
         TaskCompletionSource<Guid> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        lobby.PlayerJoined += OnPlayerJoined;
+        lobby.PlayerJoined += HandleLobbyPlayerJoined;
         try
         {
             var guest = host.Guests.Create();
@@ -227,10 +237,10 @@ public sealed class ServerSelectionNetTcpTests
         }
         finally
         {
-            lobby.PlayerJoined -= OnPlayerJoined;
+            lobby.PlayerJoined -= HandleLobbyPlayerJoined;
         }
 
-        void OnPlayerJoined(object? sender, LobbyMember player)
+        void HandleLobbyPlayerJoined(object? sender, LobbyMember player)
         {
             received.TrySetResult(player.PlayerId);
         }

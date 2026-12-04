@@ -6,9 +6,10 @@ using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Crypto.Operators;
 using Org.BouncyCastle.Security;
 using Org.BouncyCastle.X509;
+using PkixCertificate = Org.BouncyCastle.X509.X509Certificate;
 using Vertigo.Server.Host.Email.Configuration;
 using Vertigo.Server.Host.Email.Transport;
-using PkixCertificate = Org.BouncyCastle.X509.X509Certificate;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Email.Transport;
 
@@ -23,7 +24,7 @@ public sealed class GmailCertificateRevocationTests
     [InlineData("other-platform", false)]
     [InlineData("other-provider", false)]
     [InlineData("implicit-tls", false)]
-    public void AppliesTo_OnlyNativeMacGmailStartTls(string scenario, bool expected)
+    public void AppliesTo_PlatformHostPortAndSecurity_OnlyEnablesMacGmailStartTls(string scenario, bool expected)
     {
         SmtpSettings settings = new()
         {
@@ -32,7 +33,7 @@ public sealed class GmailCertificateRevocationTests
             Security = scenario == "implicit-tls" ? SmtpTransportSecurity.TlsOnConnect : SmtpTransportSecurity.StartTls
         };
 
-        Assert.Equal(expected, GmailCertificateRevocation.AppliesTo(settings, scenario != "other-platform"));
+        Assert.Equal(expected, GmailCertificateRevocation.IsApplicable(settings, scenario != "other-platform"));
     }
 
     [Theory]
@@ -50,14 +51,15 @@ public sealed class GmailCertificateRevocationTests
         X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.NotValidForUsage, false)]
     [InlineData(SslPolicyErrors.RemoteCertificateChainErrors | SslPolicyErrors.RemoteCertificateNameMismatch,
         X509ChainStatusFlags.RevocationStatusUnknown, false)]
-    public void NeedsSupplement_OnlyAnIndeterminateRevocationIsEligible(SslPolicyErrors errors,
+    public void NeedsSupplement_CertificateValidationErrors_OnlyAllowsIndeterminateRevocation(SslPolicyErrors errors,
         X509ChainStatusFlags status, bool expected)
     {
-        Assert.Equal(expected, GmailCertificateRevocation.NeedsSupplement(errors, [new X509ChainStatus { Status = status }]));
+        Assert.Equal(expected, GmailCertificateRevocation.IsSupplementRequired(errors,
+            [new X509ChainStatus { Status = status }]));
     }
 
     [Fact]
-    public void MatchesPeer_RequiresGmailNameAndTheCertificateFromTheChain()
+    public void MatchesPeer_NameAndChainLeaf_RequiresBothToMatch()
     {
         using CertificateFixture fixture = new();
         using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
@@ -66,14 +68,14 @@ public sealed class GmailCertificateRevocationTests
         using X509Chain wrong = fixture.BuildChain(wrongName);
         using X509Chain renewedChain = fixture.BuildChain(renewed);
 
-        Assert.True(GmailCertificateRevocation.MatchesPeer(fixture.Leaf, actual));
-        Assert.False(GmailCertificateRevocation.MatchesPeer(renewed, actual));
-        Assert.False(GmailCertificateRevocation.MatchesPeer(wrongName, wrong));
-        Assert.True(GmailCertificateRevocation.MatchesPeer(renewed, renewedChain));
+        Assert.True(GmailCertificateRevocation.IsMatchingPeer(fixture.Leaf, actual));
+        Assert.False(GmailCertificateRevocation.IsMatchingPeer(renewed, actual));
+        Assert.False(GmailCertificateRevocation.IsMatchingPeer(wrongName, wrong));
+        Assert.True(GmailCertificateRevocation.IsMatchingPeer(renewed, renewedChain));
     }
 
     [Fact]
-    public void VerifyPath_AcceptsScopedEvidenceAndNormalRenewal()
+    public void VerifyPath_ScopedEvidenceAndNormalRenewal_ReturnsTrue()
     {
         using CertificateFixture fixture = new();
         using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
@@ -95,27 +97,34 @@ public sealed class GmailCertificateRevocationTests
     [InlineData("not-yet-valid-crl")]
     [InlineData("missing-crl")]
     [InlineData("untrusted-anchor")]
-    public void VerifyPath_RejectsInvalidOrInsufficientEvidence(string scenario)
+    public void VerifyPath_InvalidOrInsufficientEvidence_ReturnsFalse(string scenario)
     {
         using CertificateFixture fixture = new();
         using X509Certificate2 expired = fixture.IssueLeaf("smtp.gmail.com", expired: true);
+        X509Crl[] lists = BuildRevocationEvidence(fixture, scenario);
+        PkixCertificate[] path = fixture.Path(scenario == "expired-certificate" ? expired : null,
+            scenario == "untrusted-anchor" ? fixture.OtherRoot : null);
+
+        Assert.False(GmailCertificateRevocation.VerifyPath(path, lists, Now.UtcDateTime));
+    }
+
+    private static X509Crl[] BuildRevocationEvidence(CertificateFixture fixture, string scenario)
+    {
         X509Crl intermediate = scenario == "revoked-intermediate"
             ? MakeList(fixture.Root, fixture.Intermediate) : MakeList(fixture.Root);
-        X509Crl[] lists = scenario switch
+        return scenario switch
         {
             "missing-crl" => [intermediate],
             "revoked-leaf" => [MakeList(fixture.Intermediate, fixture.Leaf), intermediate],
-            "expired-crl" => [MakeList(fixture.Intermediate, dates: (Now.AddHours(-1), Now.AddMinutes(-1))), intermediate],
-            "not-yet-valid-crl" => [MakeList(fixture.Intermediate, dates: (Now.AddMinutes(1), Now.AddDays(1))), intermediate],
+            "expired-crl" => [MakeList(fixture.Intermediate, dates: (Now.AddHours(-1), Now.AddMinutes(-1))),
+                intermediate],
+            "not-yet-valid-crl" => [MakeList(fixture.Intermediate, dates: (Now.AddMinutes(1), Now.AddDays(1))),
+                intermediate],
             "wrong-crl-issuer" => [MakeList(fixture.OtherRoot), intermediate],
             "wrong-crl-signature" => [fixture.PartitionedList(LeafCrl, wrongSignature: true), intermediate],
             "wrong-partition" => [fixture.PartitionedList("http://c.pki.goog/sample/other.crl"), intermediate],
             _ => [fixture.PartitionedList(LeafCrl), intermediate]
         };
-        PkixCertificate[] path = fixture.Path(scenario == "expired-certificate" ? expired : null,
-            scenario == "untrusted-anchor" ? fixture.OtherRoot : null);
-
-        Assert.False(GmailCertificateRevocation.VerifyPath(path, lists, Now.UtcDateTime));
     }
 
     [Theory]
@@ -125,7 +134,7 @@ public sealed class GmailCertificateRevocationTests
     [InlineData("http://127.0.0.1/sample/list.crl", false)]
     [InlineData("http://name@c.pki.goog/sample/list.crl", false)]
     [InlineData("http://c.pki.goog/sample/list.crl?external=1", false)]
-    public void IsAllowed_RestrictsCrlOrigins(string location, bool expected)
+    public void IsAllowed_CrlLocations_AcceptsOnlyPermittedOrigins(string location, bool expected)
     {
         Assert.Equal(expected, GoogleCrlDownload.IsAllowed(new Uri(location)));
     }
@@ -140,7 +149,7 @@ public sealed class GmailCertificateRevocationTests
     [InlineData("::ffff:127.0.0.1", false)]
     [InlineData("fd00::1", false)]
     [InlineData("2002:7f00:1::1", false)]
-    public void IsPublicAddress_RejectsPrivateAndTransitionDestinations(string address, bool expected)
+    public void IsPublicAddress_PrivateAndTransitionDestinations_ReturnsFalse(string address, bool expected)
     {
         Assert.Equal(expected, GoogleCrlDownload.IsPublicAddress(IPAddress.Parse(address)));
     }
@@ -148,14 +157,15 @@ public sealed class GmailCertificateRevocationTests
     [Theory]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.Redirect)]
-    public async Task ReadAsync_UnavailableOrRedirectedListIsRejected(HttpStatusCode result)
+    public async Task ReadAsync_UnavailableOrRedirectedList_RejectsEvidence(HttpStatusCode result)
     {
         using HttpClient client = new(new Handler(_ => Task.FromResult(new HttpResponseMessage(result))));
-        await Assert.ThrowsAsync<IOException>(() => GoogleCrlDownload.ReadAsync(client, new Uri(LeafCrl), CancellationToken.None));
+        await Assert.ThrowsAsync<IOException>(() => GoogleCrlDownload.ReadAsync(client, new Uri(LeafCrl),
+            CancellationToken.None));
     }
 
     [Fact]
-    public async Task ReadAsync_NetworkFailureAndTimeoutAreNotTreatedAsRevocationEvidence()
+    public async Task ReadAsync_NetworkFailureAndTimeout_RejectsEvidence()
     {
         using HttpClient failure = new(new Handler(_ => throw new HttpRequestException()));
         using HttpClient slow = new(new Handler(async token =>
@@ -172,13 +182,14 @@ public sealed class GmailCertificateRevocationTests
     }
 
     [Fact]
-    public async Task ReadAsync_RejectsOversizedEvidence()
+    public async Task ReadAsync_OversizedEvidence_RejectsDownload()
     {
         using HttpClient client = new(new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new ByteArrayContent(new byte[2 * 1024 * 1024 + 1])
         })));
-        await Assert.ThrowsAsync<IOException>(() => GoogleCrlDownload.ReadAsync(client, new Uri(LeafCrl), CancellationToken.None));
+        await Assert.ThrowsAsync<IOException>(() => GoogleCrlDownload.ReadAsync(client, new Uri(LeafCrl),
+            CancellationToken.None));
     }
 
     private static X509Crl MakeList(X509Certificate2 issuer, X509Certificate2? revoked = null,
@@ -203,7 +214,8 @@ public sealed class GmailCertificateRevocationTests
             _response = response;
         }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+            CancellationToken cancellationToken)
         {
             return _response(cancellationToken);
         }
@@ -220,8 +232,10 @@ public sealed class GmailCertificateRevocationTests
         {
             using RSA key = RSA.Create(2048);
             CertificateRequest request = CreateRequest("CN=Test intermediate", key, true);
-            request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([IntermediateCrl]));
-            using X509Certificate2 issued = request.Create(Root, Now.AddDays(-3), Now.AddDays(5), RandomNumberGenerator.GetBytes(12));
+            request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(
+                [IntermediateCrl]));
+            using X509Certificate2 issued = request.Create(Root, Now.AddDays(-3), Now.AddDays(5), RandomNumberGenerator
+                .GetBytes(12));
             Intermediate = issued.CopyWithPrivateKey(key);
             Leaf = IssueLeaf("smtp.gmail.com");
         }
@@ -233,7 +247,8 @@ public sealed class GmailCertificateRevocationTests
             SubjectAlternativeNameBuilder names = new();
             names.AddDnsName(host);
             request.CertificateExtensions.Add(names.Build());
-            request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([LeafCrl]));
+            request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(
+                [LeafCrl]));
             return request.Create(Intermediate, Now.AddDays(-2), expired ? Now.AddHours(-1) : Now.AddDays(2),
                 RandomNumberGenerator.GetBytes(12));
         }
@@ -262,11 +277,13 @@ public sealed class GmailCertificateRevocationTests
             generator.SetIssuerDN(Path()[1].SubjectDN);
             generator.SetThisUpdate(Now.AddHours(-1).UtcDateTime);
             generator.SetNextUpdate(Now.AddDays(1).UtcDateTime);
-            DistributionPointName point = new(new GeneralNames(new GeneralName(GeneralName.UniformResourceIdentifier, location)));
+            DistributionPointName point = new(new GeneralNames(new GeneralName(GeneralName.UniformResourceIdentifier,
+                location)));
             generator.AddExtension(X509Extensions.IssuingDistributionPoint, true,
                 new IssuingDistributionPoint(point, true, false, null, false, false));
-            using RSA key = (wrongSignature ? OtherRoot : Intermediate).GetRSAPrivateKey()!;
-            return generator.Generate(new Asn1SignatureFactory("SHA256WITHRSA", DotNetUtilities.GetRsaKeyPair(key).Private));
+            using RSA key = TestValue.Require((wrongSignature ? OtherRoot : Intermediate).GetRSAPrivateKey());
+            return generator.Generate(new Asn1SignatureFactory("SHA256WITHRSA", DotNetUtilities.GetRsaKeyPair(
+                key).Private));
         }
 
         private static X509Certificate2 CreateRoot(string name)
@@ -280,7 +297,8 @@ public sealed class GmailCertificateRevocationTests
             CertificateRequest request = new(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             request.CertificateExtensions.Add(new X509BasicConstraintsExtension(authority, false, 0, true));
             request.CertificateExtensions.Add(new X509KeyUsageExtension(authority
-                ? X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign : X509KeyUsageFlags.DigitalSignature, true));
+                ? X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign : X509KeyUsageFlags.DigitalSignature,
+                    true));
             return request;
         }
 

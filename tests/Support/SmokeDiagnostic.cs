@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.ServiceModel;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
@@ -33,7 +34,7 @@ internal static class SmokeDiagnostic
         return KnownValue(PublicCodes, code);
     }
 
-    public static void Require(bool condition, string message)
+    public static void Require([DoesNotReturnIf(false)] bool condition, string message)
     {
         if (!condition)
         {

@@ -6,7 +6,7 @@ namespace Vertigo.Server.Game.Tests.Matches;
 public sealed class InMemoryMatchSessionStarterTests
 {
     [Fact]
-    public void Start_ValidRequest_CreatesMatchingSession()
+    public void Start_ValidRequest_ChangesMatchId()
     {
         InMemoryMatchSessionStarter starter = new(TimeProvider.System);
         MatchStartRequest request = CreateRequest();
@@ -14,7 +14,27 @@ public sealed class InMemoryMatchSessionStarterTests
         MatchCreation result = starter.Start(request);
 
         Assert.NotEqual(Guid.Empty, result.MatchId);
+    }
+
+    [Fact]
+    public void Start_ValidRequest_MatchesLobbyInstanceIdLobbyInstanceId()
+    {
+        InMemoryMatchSessionStarter starter = new(TimeProvider.System);
+        MatchStartRequest request = CreateRequest();
+
+        MatchCreation result = starter.Start(request);
+
         Assert.Equal(request.LobbyInstanceId, result.LobbyInstanceId);
+    }
+
+    [Fact]
+    public void Start_ValidRequest_MatchesPlayerIdsPlayerIds()
+    {
+        InMemoryMatchSessionStarter starter = new(TimeProvider.System);
+        MatchStartRequest request = CreateRequest();
+
+        MatchCreation result = starter.Start(request);
+
         Assert.Equal(request.PlayerIds, result.PlayerIds);
     }
 

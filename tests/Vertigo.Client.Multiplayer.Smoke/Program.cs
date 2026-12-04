@@ -24,7 +24,8 @@ Guid guestId = Guid.Empty;
 int exitCode = 0;
 try
 {
-    hostToken = SmokeVerifiedAccess.CreateRegistered(first.GetRequiredService<ISessionCoordinator>(), first.GetRequiredService<IAccountClient>()).Token;
+    hostToken = SmokeVerifiedAccess.CreateRegistered(first.GetRequiredService<ISessionCoordinator>(), first
+        .GetRequiredService<IAccountClient>()).Token;
     guestToken = CreateGuestToken(second);
     guestId = second.GetRequiredService<Vertigo.Client.Core.Sessions.PlayerSession>()
         .PlayerId
@@ -124,8 +125,7 @@ static void LogoutQuietly(ServiceProvider provider)
     {
         provider.GetRequiredService<ISessionCoordinator>().Logout();
     }
-    catch (Exception)
+    catch (Exception ex) when (ex is System.ServiceModel.CommunicationException or TimeoutException)
     {
-        // Best-effort cleanup after a failed smoke test.
     }
 }

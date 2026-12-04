@@ -3,8 +3,8 @@ using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
-using Vertigo.Server.PlayerManagement.Authentication.Verification;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Server.PlayerManagement.Authentication.Verification;
 
 namespace Vertigo.Server.PlayerManagement.Authentication.Services;
 
@@ -59,7 +59,7 @@ public class AuthenticationService : IAuthService
             }
             return step;
         }
-        catch (FaultException<ServiceFault> fault) when (fault.Detail.ErrorCode == ServiceErrorCodes.InvalidCredentials)
+        catch (FaultException<ServiceFault> ex) when (ex.Detail.ErrorCode == ServiceErrorCodes.InvalidCredentials)
         {
             LogAuthenticationResult(false, null);
             throw;
@@ -73,12 +73,15 @@ public class AuthenticationService : IAuthService
         return step;
     }
 
-    public AccessChallenge ResendAccess(Guid operationId) =>
-        RequireAccess().Resend(operationId, AccessRequestSource.Read());
+    public AccessChallenge ResendAccess(Guid operationId)
+    {
+        return RequireAccess().Resend(operationId, AccessRequestSource.Read());
+    }
 
-    public bool CancelAccess(Guid operationId) => RequireAccess().Cancel(operationId);
-
-    private VerifiedAccessService RequireAccess() => _access ?? throw AccessFaults.Required();
+    public bool CancelAccess(Guid operationId)
+    {
+        return RequireAccess().Cancel(operationId);
+    }
 
     public UserSession ResumeSession(string token)
     {
@@ -101,6 +104,24 @@ public class AuthenticationService : IAuthService
         return logout is not null && _authentication.Logout(logout.SessionToken);
     }
 
+    internal static UserSession ConvertSession(AuthenticatedSession session)
+    {
+        return new UserSession
+        {
+            PlayerId = session.PlayerId,
+            Username = session.Username,
+            AvatarId = session.AvatarId,
+            Token = session.Token,
+            ExpiresAt = session.ExpiresAt,
+            IsGuest = session.IsGuest
+        };
+    }
+
+    private VerifiedAccessService RequireAccess()
+    {
+        return _access ?? throw AccessFaults.Required();
+    }
+
     private void LogAuthenticationResult(bool isSucceeded, Guid? playerId)
     {
         EventId eventId = isSucceeded ? AuthenticationSucceededEvent : AuthenticationFailedEvent;
@@ -114,19 +135,6 @@ public class AuthenticationService : IAuthService
         {
             _logger.LogInformation(eventId, "Authentication {Result}. PlayerId: {PlayerId}", result, playerId);
         }
-    }
-
-    internal static UserSession ConvertSession(AuthenticatedSession session)
-    {
-        return new UserSession
-        {
-            PlayerId = session.PlayerId,
-            Username = session.Username,
-            AvatarId = session.AvatarId,
-            Token = session.Token,
-            ExpiresAt = session.ExpiresAt,
-            IsGuest = session.IsGuest
-        };
     }
 
     private static FaultException<ServiceFault> CreateFault(string errorCode, string messageKey)

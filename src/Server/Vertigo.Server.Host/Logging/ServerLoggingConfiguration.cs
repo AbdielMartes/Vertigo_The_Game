@@ -12,6 +12,8 @@ namespace Vertigo.Server.Host.Logging;
 
 internal static class ServerLoggingConfiguration
 {
+    private const UnixFileMode PrivateDirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+        | UnixFileMode.UserExecute;
     private static int _diagnosticCount;
 
     public static Logger CreateLogger(IConfiguration configuration, IHostEnvironment environment)
@@ -81,7 +83,6 @@ internal static class ServerLoggingConfiguration
         return (technicalAvailable, securityAvailable);
     }
 
-    // Console fallback and the startup-only path share one stderr sink so event 2501 is emitted once.
     private static void ConfigureTechnicalConsole(
         LoggerConfiguration configuration, bool includeRoutineEvents, LogEventLevel minimumLevel)
     {
@@ -157,7 +158,15 @@ internal static class ServerLoggingConfiguration
 
         try
         {
-            Directory.CreateDirectory(directory);
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(directory);
+            }
+            else
+            {
+                Directory.CreateDirectory(directory, PrivateDirectoryMode);
+                File.SetUnixFileMode(directory, PrivateDirectoryMode);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
                                    or NotSupportedException)

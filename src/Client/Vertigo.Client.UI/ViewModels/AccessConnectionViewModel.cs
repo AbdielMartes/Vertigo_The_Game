@@ -2,8 +2,8 @@ using System;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Utilities.Settings.Interfaces;
@@ -14,7 +14,7 @@ using Vertigo.Contracts.Endpoints;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
+public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposable
 {
     private readonly IUserSettingsStore _store;
     private readonly PreLoginConnection _connection;
@@ -40,26 +40,6 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
     private string? _errorKey;
     private FailureKind _failure;
 
-    public AccessConnectionViewModel(IUserSettingsStore store, PreLoginConnection connection, UiServices ui)
-    {
-        _store = store;
-        _connection = connection;
-        _ui = ui;
-        UserSettings settings = store.Load();
-        _host = _externalHost ?? settings.ServerHost ?? string.Empty;
-        _port = _externalPort ?? (settings.ServerPort ?? ServiceEndpoints.TcpPort)
-            .ToString(CultureInfo.InvariantCulture);
-        HasSavedHost = settings.ServerHost is not null;
-        _savedHost = _host;
-        _savedPort = _port;
-        _language = _savedLanguage = settings.Language;
-        ConnectCommand = new AsyncRelayCommand(CheckCandidateAsync, () => !_isChecking);
-        CancelCheckCommand = new RelayCommand(CancelCheck, () => IsChecking);
-        UseLocalCommand = new RelayCommand(UseLocal, () => !HostExternallyManaged || !PortExternallyManaged);
-        SaveCommand = new AsyncRelayCommand(SaveAsync, CanSave);
-        ChooseLanguageCommand = new RelayCommand<string>(ChooseLanguage);
-    }
-
     public event EventHandler? LanguageChanged;
     public event EventHandler? DestinationChanged;
     public event EventHandler? ConnectionSaved;
@@ -69,10 +49,14 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
     public IRelayCommand CancelCheckCommand { get; }
     public IRelayCommand UseLocalCommand { get; }
     public IRelayCommand<string> ChooseLanguageCommand { get; }
+    private bool HasSavedHost { get; }
 
     public string Host
     {
-        get => _host;
+        get
+        {
+            return _host;
+        }
         set
         {
             if (!HostExternallyManaged && SetProperty(ref _host, value))
@@ -84,7 +68,10 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
 
     public string Port
     {
-        get => _port;
+        get
+        {
+            return _port;
+        }
         set
         {
             if (!PortExternallyManaged && SetProperty(ref _port, value))
@@ -112,7 +99,6 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
     public bool HostExternallyManaged => _externalHost is not null;
     public bool PortExternallyManaged => _externalPort is not null;
     public bool IsExternallyManaged => HostExternallyManaged || PortExternallyManaged;
-    private bool HasSavedHost { get; }
 
     public string SettingsText => _ui.Text.Get("Settings.Title");
     public string LanguageText => _ui.Text.Get("Settings.Language");
@@ -161,15 +147,24 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
 
     public string ErrorText => _errorKey is { } key ? _ui.Text.Get(key) : ResolveConnectionError();
 
-    private string ResolveConnectionError()
+    public AccessConnectionViewModel(IUserSettingsStore store, PreLoginConnection connection, UiServices ui)
     {
-        string error = FormatFailure(_failure);
-        if (_failure == FailureKind.None)
-        {
-            error = _activeErrorKey is { } key ? _ui.Text.Get(key) : FormatFailure(_activeFailure);
-        }
-
-        return error;
+        _store = store;
+        _connection = connection;
+        _ui = ui;
+        UserSettings settings = store.Load();
+        _host = _externalHost ?? settings.ServerHost ?? string.Empty;
+        _port = _externalPort ?? (settings.ServerPort ?? ServiceEndpoints.TcpPort)
+            .ToString(CultureInfo.InvariantCulture);
+        HasSavedHost = settings.ServerHost is not null;
+        _savedHost = Host;
+        _savedPort = Port;
+        _language = _savedLanguage = settings.Language;
+        ConnectCommand = new AsyncRelayCommand(CheckCandidateAsync, () => !_isChecking);
+        CancelCheckCommand = new RelayCommand(CancelCheck, () => IsChecking);
+        UseLocalCommand = new RelayCommand(UseLocal, () => !HostExternallyManaged || !PortExternallyManaged);
+        SaveCommand = new AsyncRelayCommand(SaveAsync, CanSave);
+        ChooseLanguageCommand = new RelayCommand<string>(ChooseLanguage);
     }
 
     public async Task InitializeAsync()
@@ -182,6 +177,53 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
                 await CheckSavedDestinationAsync();
             }
         }
+    }
+
+    public void Dispose()
+    {
+        _revision++;
+        CancelInitialProbe();
+        if (_draftProbe is { } pending)
+        {
+            _ = pending.CancelAsync();
+        }
+    }
+
+    internal TransportOperation? TryReserveAccess()
+    {
+        return CanAuthenticate ? _connection.TryReserveAccess() : null;
+    }
+
+    internal void ObserveAccessResult<T>(ClientResult<T> result, TransportOperation reservation)
+    {
+        if (!result.IsSuccess && CanInvalidate(result.Failure))
+        {
+            _connection.InvalidateVerification(reservation);
+            _activeFailure = result.Failure;
+            _activeErrorKey = null;
+            RefreshErrors();
+        }
+    }
+
+    public void DiscardEdits()
+    {
+        InvalidateCandidate();
+        Host = _savedHost;
+        Port = _savedPort;
+        _language = _savedLanguage;
+        NotifyLanguageSelection();
+        SetError(null);
+    }
+
+    private string ResolveConnectionError()
+    {
+        string error = FormatFailure(_failure);
+        if (_failure == FailureKind.None)
+        {
+            error = _activeErrorKey is { } key ? _ui.Text.Get(key) : FormatFailure(_activeFailure);
+        }
+
+        return error;
     }
 
     private async Task CheckSavedDestinationAsync()
@@ -218,13 +260,12 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested)
         {
-            // A newer choice owns the status.
         }
         catch (Exception ex)
         {
             if (ReferenceEquals(_initialProbe, pending))
             {
-                _activeFailure = CommunicationFailureClassifier.Classify(ex);
+                _activeFailure = DescribeFailure(ex, nameof(ActivateSavedDestinationAsync));
             }
         }
         finally
@@ -262,32 +303,6 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
         SetError(null);
     }
 
-    public void Dispose()
-    {
-        _revision++;
-        CancelInitialProbe();
-        if (_draftProbe is { } pending)
-        {
-            _ = pending.CancelAsync();
-        }
-    }
-
-    internal TransportOperation? TryReserveAccess()
-    {
-        return CanAuthenticate ? _connection.TryReserveAccess() : null;
-    }
-
-    internal void ObserveAccessResult<T>(ClientResult<T> result, TransportOperation reservation)
-    {
-        if (!result.IsSuccess && CanInvalidate(result.Failure))
-        {
-            _connection.InvalidateVerification(reservation);
-            _activeFailure = result.Failure;
-            _activeErrorKey = null;
-            RefreshErrors();
-        }
-    }
-
     private string FormatFailure(FailureKind failure)
     {
         return failure == FailureKind.None ? string.Empty
@@ -316,16 +331,6 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
         }
         OnPropertyChanged(nameof(IsCandidateVerified));
         SaveCommand.NotifyCanExecuteChanged();
-    }
-
-    public void DiscardEdits()
-    {
-        InvalidateCandidate();
-        Host = _savedHost;
-        Port = _savedPort;
-        _language = _savedLanguage;
-        NotifyLanguageSelection();
-        SetError(null);
     }
 
     private async Task CheckCandidateAsync()
@@ -367,13 +372,12 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested)
         {
-            // The canceled result belongs to an obsolete draft.
         }
         catch (Exception ex)
         {
             if (revision == _revision)
             {
-                SetError(null, CommunicationFailureClassifier.Classify(ex));
+                SetError(null, DescribeFailure(ex, nameof(ProbeCandidateAsync)));
             }
         }
         finally
@@ -440,13 +444,12 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested)
         {
-            // A canceled draft must not replace the saved destination.
         }
         catch (Exception ex)
         {
             if (revision == _revision)
             {
-                SetError(null, CommunicationFailureClassifier.Classify(ex));
+                SetError(null, DescribeFailure(ex, nameof(SaveDestinationAsync)));
             }
         }
         finally
@@ -573,4 +576,16 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(ActiveText));
     }
+    private static FailureKind DescribeFailure(Exception ex, string operation)
+    {
+        FailureKind failure = CommunicationFailureClassifier.Classify(ex);
+        if (failure == FailureKind.Unexpected)
+        {
+            Exception cause = ex.GetBaseException();
+            ClientDiagnostics.Log.UnexpectedFailure(operation, cause.GetType().Name, cause.HResult);
+        }
+
+        return failure;
+    }
+
 }

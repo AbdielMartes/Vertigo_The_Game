@@ -7,6 +7,7 @@ namespace Vertigo.Registration;
 
 public static class RegistrationRules
 {
+    private const string AllowedPasswordSymbols = "!@#$%&*?_+-.";
     public const int UsernameMinimumLength = 3;
     public const int UsernameMaximumLength = 20;
     public const int EmailMaximumLength = 70;
@@ -128,8 +129,6 @@ public static class RegistrationRules
             || IsSpecialPasswordCharacter(character);
         return isAllowed;
     }
-
-    private const string AllowedPasswordSymbols = "!@#$%&*?_+-.";
 
     private static bool IsValidEmail(string email)
     {

@@ -14,9 +14,9 @@ public sealed class LimitedTextBoxTests
     [InlineData(RegistrationRules.EmailMaximumLength, false)]
     [InlineData(RegistrationRules.PasswordMaximumLength, true)]
     [InlineData(VerificationCodeRules.Length, true)]
-    public async Task TypingAndPaste_RespectLimitAndSelection(int maximum, bool strict)
+    public async Task TypingAndPaste_SelectionNearLimit_RespectLimitAndSelection(int maximum, bool strict)
     {
-        LimitedTextBox editor = new() { MaxLength = maximum, RejectOversizedPaste = strict };
+        LimitedTextBox editor = new() { MaxLength = maximum, IsOversizedPasteRejected = strict };
         string initial = new('a', maximum - 1);
         Type(editor, initial);
         Type(editor, "b");
@@ -37,7 +37,9 @@ public sealed class LimitedTextBoxTests
     [InlineData("áZ", "aáb")]
     [InlineData("a\u0301Z", "ab")]
     [InlineData("😀Z", "ab")]
-    public async Task PasteInMiddle_KeepsSuffixAndWholeTextElements(string clipboard, string expected)
+    public async Task PasteInMiddle_MulticodePointText_KeepsSuffixAndWholeTextElements(
+        string clipboard,
+        string expected)
     {
         LimitedTextBox editor = new() { MaxLength = 3, Text = "ab", CaretIndex = 1 };
 
@@ -47,7 +49,7 @@ public sealed class LimitedTextBoxTests
     }
 
     [Fact]
-    public async Task PasteInMiddle_CanUndoAndRedoReplacement()
+    public async Task PasteInMiddle_Replacement_CanUndoAndRedo()
     {
         LimitedTextBox editor = new() { MaxLength = 4, Text = "abcd", SelectionStart = 1, SelectionEnd = 3 };
         await PasteAsync(editor, "éX");
@@ -60,9 +62,9 @@ public sealed class LimitedTextBoxTests
     }
 
     [Fact]
-    public async Task VerificationPaste_KeepsLeadingZerosAndRejectsOverlongOrMultilineText()
+    public async Task VerificationPaste_LeadingZeroesAndInvalidInputs_KeepsZeroesAndRejectsInvalidText()
     {
-        LimitedTextBox editor = new() { MaxLength = VerificationCodeRules.Length, RejectOversizedPaste = true };
+        LimitedTextBox editor = new() { MaxLength = VerificationCodeRules.Length, IsOversizedPasteRejected = true };
         await PasteAsync(editor, "00001");
         Type(editor, "2");
         Assert.Equal("000012", editor.Text);
@@ -73,7 +75,7 @@ public sealed class LimitedTextBoxTests
     }
 
     [Fact]
-    public async Task ChatEditor_UsesNormalizedLengthAndKeepsScrollingAvailable()
+    public async Task ChatEditor_NormalizedInputAndOverflow_MatchesText()
     {
         ChatTextBox editor = new();
         string almostFull = new('a', MatchChatRules.MaximumLength - 1);
@@ -82,13 +84,39 @@ public sealed class LimitedTextBoxTests
         Type(editor, "Y");
 
         Assert.Equal(almostFull + "n\u0303", editor.Text);
+    }
+
+    [Fact]
+    public async Task ChatEditor_NormalizedInputAndOverflow_MatchesValidateMaximumLength()
+    {
+        ChatTextBox editor = new();
+        string almostFull = new('a', MatchChatRules.MaximumLength - 1);
+        Type(editor, almostFull);
+        await PasteAsync(editor, "n\u0303X");
+        Type(editor, "Y");
+
         Assert.Equal(MatchChatRules.MaximumLength, MatchChatRules.Validate(editor.Text).Length);
+    }
+
+    [Fact]
+    public async Task ChatEditor_NormalizedInputAndOverflow_MatchesGetHorizontalScrollBarVisibilityHidden()
+    {
+        ChatTextBox editor = new();
+        string almostFull = new('a', MatchChatRules.MaximumLength - 1);
+        Type(editor, almostFull);
+        await PasteAsync(editor, "n\u0303X");
+        Type(editor, "Y");
+
         Assert.Equal(ScrollBarVisibility.Hidden, ScrollViewer.GetHorizontalScrollBarVisibility(editor));
     }
 
-    private static void Type(TextBox editor, string text) =>
+    private static void Type(TextBox editor, string text)
+    {
         editor.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = text });
+    }
 
-    private static Task PasteAsync(LimitedTextBox editor, string text) =>
-        editor.PasteAsync(() => Task.FromResult<string?>(text));
+    private static Task PasteAsync(LimitedTextBox editor, string text)
+    {
+        return editor.PasteAsync(() => Task.FromResult<string?>(text));
+    }
 }

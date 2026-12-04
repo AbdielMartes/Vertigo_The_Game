@@ -7,23 +7,23 @@ internal sealed class MatchExpulsionBallot(long id, bool allowsLegacySupport)
     private readonly HashSet<Guid> _voters = new();
 
     public long Id { get; } = id;
-    public bool AllowsLegacySupport { get; } = allowsLegacySupport;
+    public bool HasLegacySupport { get; } = allowsLegacySupport;
     public int AcceptedCount { get; private set; }
-    public int RejectedCount => _voters.Count - AcceptedCount;
     public bool IsRejected { get; private set; }
+    public int RejectedCount => _voters.Count - AcceptedCount;
 
     public bool HasVoted(Guid voterId)
     {
         return _voters.Contains(voterId);
     }
 
-    public bool TryRecord(Guid voterId, bool accepts, int eligibleVoters, int votesRequired)
+    public bool TryRecord(Guid voterId, bool accepts, int maximumRejections)
     {
         bool recorded = _voters.Add(voterId);
         if (recorded)
         {
             AcceptedCount += accepts ? 1 : 0;
-            IsRejected = eligibleVoters - RejectedCount < votesRequired;
+            IsRejected = RejectedCount > maximumRejections;
         }
 
         return recorded;

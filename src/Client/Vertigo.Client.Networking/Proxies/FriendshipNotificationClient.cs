@@ -20,26 +20,50 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
 
     public event EventHandler<FriendshipInvitationEntry>? FriendRequestReceived
     {
-        add => _friendRequestReceived += value;
-        remove => _friendRequestReceived -= value;
+        add
+        {
+            _friendRequestReceived += value;
+        }
+        remove
+        {
+            _friendRequestReceived -= value;
+        }
     }
 
     public event EventHandler<FriendEntry>? FriendshipEstablished
     {
-        add => _friendshipEstablished += value;
-        remove => _friendshipEstablished -= value;
+        add
+        {
+            _friendshipEstablished += value;
+        }
+        remove
+        {
+            _friendshipEstablished -= value;
+        }
     }
 
     public event EventHandler<LobbyInvitationEntry>? LobbyInvitationReceived
     {
-        add => _lobbyInvitationReceived += value;
-        remove => _lobbyInvitationReceived -= value;
+        add
+        {
+            _lobbyInvitationReceived += value;
+        }
+        remove
+        {
+            _lobbyInvitationReceived -= value;
+        }
     }
 
     public event EventHandler<string>? LobbyInvitationWithdrawn
     {
-        add => _lobbyInvitationWithdrawn += value;
-        remove => _lobbyInvitationWithdrawn -= value;
+        add
+        {
+            _lobbyInvitationWithdrawn += value;
+        }
+        remove
+        {
+            _lobbyInvitationWithdrawn -= value;
+        }
     }
 
     public event EventHandler? ConnectionLost;
@@ -47,7 +71,8 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
     public FriendshipNotificationClient(IClientTransportSource transport)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
-        _channels = new(_transport, (ServiceEndpoints.FriendshipNotificationServicePath, CreateCallback, OnConnectionLost));
+        _channels = new(_transport,
+            (ServiceEndpoints.FriendshipNotificationServicePath, CreateCallback, OnConnectionLost));
     }
 
     public bool Subscribe(string sessionToken)
@@ -81,13 +106,14 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
         }
     }
 
-    public void Disconnect() => DisconnectGeneration(null);
-
-    public void Disconnect(long generation) => DisconnectGeneration(generation);
-
-    private void DisconnectGeneration(long? generation)
+    public void Disconnect()
     {
-        _channels.Disconnect(generation);
+        DisconnectGeneration(null);
+    }
+
+    public void Disconnect(long generation)
+    {
+        DisconnectGeneration(generation);
     }
 
     public void Dispose()
@@ -95,45 +121,50 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
         _channels.Shutdown();
     }
 
+    private void DisconnectGeneration(long? generation)
+    {
+        _channels.Disconnect(generation);
+    }
+
     private FriendshipCallbackHandler CreateCallback(long? generation)
     {
         FriendshipCallbackHandler handler = new(generation);
-        handler.FriendRequestReceived += OnFriendRequestReceived;
-        handler.FriendshipEstablished += OnFriendshipEstablished;
-        handler.LobbyInvitationReceived += OnLobbyInvitationReceived;
-        handler.LobbyInvitationWithdrawn += OnLobbyInvitationWithdrawn;
+        handler.FriendRequestReceived += HandleCallbackFriendRequestReceived;
+        handler.FriendshipEstablished += HandleCallbackFriendshipEstablished;
+        handler.LobbyInvitationReceived += HandleCallbackLobbyInvitationReceived;
+        handler.LobbyInvitationWithdrawn += HandleCallbackLobbyInvitationWithdrawn;
         return handler;
     }
 
-    private void OnFriendRequestReceived(object? sender, FriendshipInvitationEntry notification)
+    private void HandleCallbackFriendRequestReceived(object? sender, FriendshipInvitationEntry eventArgs)
     {
         if (sender is FriendshipCallbackHandler origin && IsCurrentOrigin(origin))
         {
-            _friendRequestReceived?.Invoke(origin, notification);
+            _friendRequestReceived?.Invoke(origin, eventArgs);
         }
     }
 
-    private void OnFriendshipEstablished(object? sender, FriendEntry notification)
+    private void HandleCallbackFriendshipEstablished(object? sender, FriendEntry eventArgs)
     {
         if (sender is FriendshipCallbackHandler origin && IsCurrentOrigin(origin))
         {
-            _friendshipEstablished?.Invoke(origin, notification);
+            _friendshipEstablished?.Invoke(origin, eventArgs);
         }
     }
 
-    private void OnLobbyInvitationReceived(object? sender, LobbyInvitationEntry notification)
+    private void HandleCallbackLobbyInvitationReceived(object? sender, LobbyInvitationEntry eventArgs)
     {
         if (sender is FriendshipCallbackHandler origin && IsCurrentOrigin(origin))
         {
-            _lobbyInvitationReceived?.Invoke(origin, notification);
+            _lobbyInvitationReceived?.Invoke(origin, eventArgs);
         }
     }
 
-    private void OnLobbyInvitationWithdrawn(object? sender, string notification)
+    private void HandleCallbackLobbyInvitationWithdrawn(object? sender, string eventArgs)
     {
         if (sender is FriendshipCallbackHandler origin && IsCurrentOrigin(origin))
         {
-            _lobbyInvitationWithdrawn?.Invoke(origin, notification);
+            _lobbyInvitationWithdrawn?.Invoke(origin, eventArgs);
         }
     }
 

@@ -51,14 +51,6 @@ public sealed class FriendshipQueries
         return DirectoryPages.Create(entries, request.Size, CreateFriendsCursor);
     }
 
-    private static PlayerDirectoryCursor CreateFriendsCursor(FriendEntry friend)
-    {
-        return new PlayerDirectoryCursor
-        {
-            Kind = PlayerDirectoryKind.Friends, Username = friend.Username, PlayerId = friend.PlayerId
-        };
-    }
-
     internal List<PlayerSearchEntry> SearchPlayersForPlayer(PlayerSearch request)
     {
         List<PlayerSearchEntry> entries = new List<PlayerSearchEntry>();
@@ -104,20 +96,6 @@ public sealed class FriendshipQueries
         return DirectoryPages.Create(ReadPendingRequests(playerId, query), request.Size, CreatePendingCursor);
     }
 
-    private List<FriendshipInvitationEntry> ReadPendingRequests(Guid playerId, PlayerNamePageQuery query)
-    {
-        return _friendshipRepository.GetPendingRequestSendersPage(playerId, query)
-            .Select(CreateRequestEntry).ToList();
-    }
-
-    private static PlayerDirectoryCursor CreatePendingCursor(FriendshipInvitationEntry entry)
-    {
-        return new PlayerDirectoryCursor
-        {
-            Kind = PlayerDirectoryKind.PendingRequests, Username = entry.SenderUsername, PlayerId = entry.SenderId
-        };
-    }
-
     internal Player FindRegisteredPlayer(Guid playerId)
     {
         Player? player = _playerRepository.GetPlayerById(playerId);
@@ -139,6 +117,38 @@ public sealed class FriendshipQueries
         {
             throw CreateFault(ServiceErrorCodes.FriendshipBlocked, ServiceMessageKeys.FriendshipBlocked);
         }
+    }
+
+    internal static FriendEntry CreateFriendEntry(Player player)
+    {
+        return new FriendEntry
+        {
+            PlayerId = player.PlayerId,
+            Username = player.Username,
+            AvatarId = player.AvatarId
+        };
+    }
+
+    private static PlayerDirectoryCursor CreateFriendsCursor(FriendEntry friend)
+    {
+        return new PlayerDirectoryCursor
+        {
+            Kind = PlayerDirectoryKind.Friends, Username = friend.Username, PlayerId = friend.PlayerId
+        };
+    }
+
+    private List<FriendshipInvitationEntry> ReadPendingRequests(Guid playerId, PlayerNamePageQuery query)
+    {
+        return _friendshipRepository.GetPendingRequestSendersPage(playerId, query)
+            .Select(CreateRequestEntry).ToList();
+    }
+
+    private static PlayerDirectoryCursor CreatePendingCursor(FriendshipInvitationEntry entry)
+    {
+        return new PlayerDirectoryCursor
+        {
+            Kind = PlayerDirectoryKind.PendingRequests, Username = entry.SenderUsername, PlayerId = entry.SenderId
+        };
     }
 
     private static PlayerRelation ResolveRelation(
@@ -213,16 +223,6 @@ public sealed class FriendshipQueries
             Username = friend.Username,
             AvatarId = friend.AvatarId,
             IsOnline = _notifier.IsOnline(friend.PlayerId)
-        };
-    }
-
-    internal static FriendEntry CreateFriendEntry(Player player)
-    {
-        return new FriendEntry
-        {
-            PlayerId = player.PlayerId,
-            Username = player.Username,
-            AvatarId = player.AvatarId
         };
     }
 

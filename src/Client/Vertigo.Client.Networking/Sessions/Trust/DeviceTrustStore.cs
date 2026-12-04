@@ -9,13 +9,16 @@ public sealed class DeviceTrustStore
 {
     private readonly IDeviceVault? _vault;
 
+    public bool IsAvailable => Run(vault => vault.IsAvailable());
+
     public DeviceTrustStore() : this(SelectVault())
     {
     }
 
-    internal DeviceTrustStore(IDeviceVault? vault) => _vault = vault;
-
-    public bool IsAvailable => Run(vault => vault.IsAvailable());
+    internal DeviceTrustStore(IDeviceVault? vault)
+    {
+        _vault = vault;
+    }
 
     public string? Read(ServerDestination server, string username)
     {
@@ -44,23 +47,45 @@ public sealed class DeviceTrustStore
         return Run(vault => vault.Save(key, username + "\n" + credential));
     }
 
-    public void Forget(ServerDestination server) => Run(vault => vault.Remove(ServerKey(server)));
+    public void Forget(ServerDestination server)
+    {
+        Run(vault => vault.Remove(ServerKey(server)));
+    }
 
-    private static IDeviceVault? SelectVault() => OperatingSystem.IsMacOS() ? new MacDeviceVault()
-        : OperatingSystem.IsWindows() ? new WindowsDeviceVault() : null;
+    private static IDeviceVault? SelectVault()
+    {
+        IDeviceVault? vault = null;
+        if (OperatingSystem.IsMacOS())
+        {
+            vault = new MacDeviceVault();
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            vault = new WindowsDeviceVault();
+        }
 
-    private static string ServerKey(ServerDestination server) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(server.ToString())));
+        return vault;
+    }
+
+    private static string ServerKey(ServerDestination server)
+    {
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(server.ToString())));
+    }
 
     private T? Run<T>(Func<IDeviceVault, T> operation)
     {
+        T? result = default;
         try
         {
-            return _vault is null ? default : operation(_vault);
+            if (_vault is not null)
+            {
+                result = operation(_vault);
+            }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or ExternalException)
         {
-            return default;
         }
+
+        return result;
     }
 }

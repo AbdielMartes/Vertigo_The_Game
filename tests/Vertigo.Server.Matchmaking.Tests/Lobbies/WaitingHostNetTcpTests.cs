@@ -1,11 +1,12 @@
 using System.ServiceModel;
+using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Contracts.Endpoints;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
-using Microsoft.Extensions.DependencyInjection;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 
@@ -17,7 +18,7 @@ public sealed class WaitingHostNetTcpTests
     [InlineData(true, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public async Task HostLeaves_TransfersToLongestPresentRegisteredPlayer(bool isPublic, bool includeGuest)
+    public async Task HostLeaves_MultipleRegisteredPlayers_TransfersToLongestPresent(bool isPublic, bool includeGuest)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         var host = server.RegisterPlayer();
@@ -39,7 +40,7 @@ public sealed class WaitingHostNetTcpTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task HostLeavesOnlyGuest_ClosesRoomNotifiesAndInvalidatesInvitation(bool isPublic)
+    public async Task HostLeaves_OnlyGuestRemains_ClosesRoomNotifiesAndInvalidatesInvitation(bool isPublic)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         var host = server.RegisterPlayer();
@@ -77,7 +78,7 @@ public sealed class WaitingHostNetTcpTests
     }
 
     [Fact]
-    public async Task HostLeavesEmptyRoom_RemovesCode()
+    public async Task HostLeaves_NoPlayersRemain_RemovesCode()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         string guest = server.Guests.Create().Token;
@@ -91,7 +92,7 @@ public sealed class WaitingHostNetTcpTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CreateLobby_RequiresRegisteredSessionAndLeavesNoRoomOnRejection(bool isPublic)
+    public async Task CreateLobby_RegisteredOrGuestSession_RejectsGuestWithoutCreatingRoom(bool isPublic)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ILobbyService channel = server.Channel;
@@ -112,7 +113,7 @@ public sealed class WaitingHostNetTcpTests
     }
 
     [Fact]
-    public async Task GuestUsesPublicDirectoryAndAccessCode_ThenStartsWithRegisteredHost()
+    public async Task JoinLobby_GuestUsesDirectoryOrCode_StartsWithRegisteredHost()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ILobbyService channel = server.Channel;
@@ -132,13 +133,14 @@ public sealed class WaitingHostNetTcpTests
     }
 
     [Fact]
-    public async Task HostDisconnects_KeepsRoomUntilReconnectOrGraceExpires()
+    public async Task HostDisconnects_DuringReconnectGrace_KeepsRoomUntilGraceExpires()
     {
         WaitingClock clock = new();
         await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         var host = server.RegisterPlayer();
         var guest = server.Guests.Create();
-        using DuplexChannelFactory<ILobbyService> factory = server.CreateDuplexFactory<ILobbyService>(new LobbyCallbackHandler());
+        using DuplexChannelFactory<ILobbyService> factory = server.CreateDuplexFactory<ILobbyService>(
+            new LobbyCallbackHandler());
         ILobbyService connection = factory.CreateChannel();
         string code = connection.CreateLobby(true, 3, host.Token);
         server.Channel.JoinLobby(code, guest.Token);
@@ -184,9 +186,15 @@ public sealed class WaitingHostNetTcpTests
         private readonly SemaphoreSlim _scheduled = new(0);
         private ManualTimer? _current;
 
-        internal Task WaitForTimerAsync() => _scheduled.WaitAsync().WaitAsync(CallbackTimeout);
+        internal Task WaitForTimerAsync()
+        {
+            return _scheduled.WaitAsync().WaitAsync(CallbackTimeout);
+        }
 
-        internal void Expire() => _current!.Fire();
+        internal void Expire()
+        {
+            TestValue.Require(_current).Fire();
+        }
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
@@ -197,10 +205,19 @@ public sealed class WaitingHostNetTcpTests
 
         private sealed class ManualTimer(TimerCallback callback, object? state) : ITimer
         {
-            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                return true;
+            }
             public void Dispose() { }
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-            internal void Fire() => callback(state);
+            public ValueTask DisposeAsync()
+            {
+                return ValueTask.CompletedTask;
+            }
+            internal void Fire()
+            {
+                callback(state);
+            }
         }
     }
 }

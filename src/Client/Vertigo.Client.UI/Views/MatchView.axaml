@@ -5,9 +5,9 @@
              xmlns:views="using:Vertigo.Client.UI.Views"
              xmlns:rows="using:Vertigo.Client.UI.ViewModels.Presentation"
              x:Class="Vertigo.Client.UI.Views.MatchView"
-             x:Name="matchView"
              x:DataType="vm:MatchViewModel"
-             x:CompileBindings="True">
+             x:CompileBindings="True"
+             x:Name="matchView">
     <UserControl.Resources>
         <x:Double x:Key="ExpulsionPromptWidth">315</x:Double>
         <Thickness x:Key="ExpulsionPromptClearance">0,0,327,0</Thickness>
@@ -147,8 +147,8 @@
     </UserControl.Styles>
     <Grid x:Name="grdMatchViewport" ClipToBounds="True">
         <Border IsHitTestVisible="False" Background="{DynamicResource ColorMatchBackdrop}"/>
-        <Viewbox Height="260" Stretch="Fill" VerticalAlignment="Bottom"
-                 IsHitTestVisible="False" Opacity="0.55">
+        <Viewbox IsHitTestVisible="False" Height="260" Stretch="Fill"
+                 VerticalAlignment="Bottom" Opacity="0.55">
             <Canvas Width="1200" Height="218">
                 <Path Fill="{DynamicResource ColorBoardSkylineFar}"
                       Data="M 0,218 V 158 H 72 V 118 H 156 V 158 H 212 V 77 H 282 V 153 H 354 V 123 H 424 V 161 H 513
@@ -178,9 +178,9 @@
                             M 884,80 H 944 M 884,91 H 944 M 884,102 H 944 M 884,113 H 944 M 884,124 H 944"/>
             </Canvas>
         </Viewbox>
-        <ScrollViewer x:Name="scrMatch" HorizontalScrollBarVisibility="Auto"
-                      VerticalScrollBarVisibility="Auto"
-                      IsEnabled="{Binding !IsExitConfirmationOpen}">
+        <ScrollViewer x:Name="scrMatch" IsEnabled="{Binding !IsExitConfirmationOpen}"
+                      HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Auto">
             <Border MinWidth="760"
                     MinHeight="600"
                     Width="{Binding #grdMatchViewport.Bounds.Width}"
@@ -191,18 +191,22 @@
                             Padding="14,10">
                         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
                             <StackPanel Spacing="4">
-                                <TextBlock Text="{Binding TitleText}" Classes="vertigo-section match-header-ink"/>
+                                <TextBlock Classes="vertigo-section match-header-ink" Text="{Binding TitleText}"/>
                                 <Button Classes="vertigo-button access-secondary match-compact"
                                         IsVisible="{Binding Results.ShowRoundSummary}" HorizontalAlignment="Left"
-                                        Content="{Binding Results.HeaderText}" Command="{Binding ToggleRoundSummaryCommand}"/>
+                                        Command="{Binding ToggleRoundSummaryCommand}"
+                                        Content="{Binding Results.HeaderText}"/>
                             </StackPanel>
                             <WrapPanel Grid.Column="1" ItemSpacing="10" LineSpacing="6" VerticalAlignment="Center">
-                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7"
-                                      IsVisible="{Binding !!OwnPlayer}">
+                                <Grid IsVisible="{Binding !!OwnPlayer}" ColumnDefinitions="Auto,*"
+                                      ColumnSpacing="7">
                                     <Image Width="32" Height="32" Source="{Binding OwnPlayer.Avatar}"/>
                                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock Classes="vertigo-label match-header-ink" Text="{Binding OwnPlayer.Username}"
-                                                   MaxWidth="132" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock
+                                            Classes="vertigo-label match-header-ink"
+                                            MaxWidth="132"
+                                            TextTrimming="CharacterEllipsis"
+                                            Text="{Binding OwnPlayer.Username}"/>
                                         <StackPanel Orientation="Horizontal" Spacing="5">
                                             <Path Classes="vertigo-icon" Data="{StaticResource IconUser}"
                                                   Stroke="{DynamicResource ColorTextOnAccent}"/>
@@ -217,23 +221,26 @@
                                                 <TextBlock Classes="vertigo-secondary" Text="{Binding RoundText}"/>
                                                 <TextBlock Classes="vertigo-secondary" Text="{Binding RoundLabel}"/>
                                             </StackPanel>
-                                            <TextBlock Classes="vertigo-label" Text="{Binding CurrentTurnLabel}" MaxWidth="170"
-                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Classes="vertigo-label" MaxWidth="170"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding CurrentTurnLabel}"/>
                                         </StackPanel>
-                                        <TextBlock Grid.Column="1" Classes="vertigo-label" Text="{Binding TurnSecondsLabel}"
-                                                   VerticalAlignment="Center" IsVisible="{Binding HasTurnCountdown}"/>
+                                        <TextBlock Grid.Column="1" Classes="vertigo-label"
+                                                   IsVisible="{Binding HasTurnCountdown}"
+                                                   VerticalAlignment="Center" Text="{Binding TurnSecondsLabel}"/>
                                     </Grid>
                                 </Border>
                             </WrapPanel>
                             <Button Grid.Column="2" Classes="vertigo-button access-secondary" TabIndex="0"
-                                    VerticalAlignment="Center" Content="{Binding ExitText}" Command="{Binding RequestExitCommand}"/>
+                                    VerticalAlignment="Center" Command="{Binding RequestExitCommand}"
+                                    Content="{Binding ExitText}"/>
                         </Grid>
                     </Border>
                     <StackPanel Grid.Row="1" Classes="match-notices"
                                 Classes.expulsion-open="{Binding HasExpulsionPrompts}" Spacing="6">
-                        <ContentControl Classes="vertigo-message compact"
-                                        IsVisible="{Binding NeedsReconnect}"
-                                        AutomationProperties.LiveSetting="Polite">
+                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                        Classes="vertigo-message compact"
+                                        IsVisible="{Binding NeedsReconnect}">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock Classes="vertigo-message-text" FontWeight="SemiBold"
@@ -242,53 +249,58 @@
                                     <TextBlock Classes="vertigo-message-text" Text="{Binding ConnectionStatus}"/>
                                 </StackPanel>
                                 <Button Grid.Column="1" Classes="vertigo-button primary match-compact"
-                                        Content="{Binding ReconnectText}" Command="{Binding ReconnectCommand}"/>
+                                        Command="{Binding ReconnectCommand}" Content="{Binding ReconnectText}"/>
                             </Grid>
                         </ContentControl>
-                        <ContentControl Classes="vertigo-message compact"
-                                        IsVisible="{Binding MatchUnavailable}"
-                                        AutomationProperties.LiveSetting="Polite">
+                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                        Classes="vertigo-message compact"
+                                        IsVisible="{Binding MatchUnavailable}">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                 <TextBlock Classes="vertigo-message-text" Text="{Binding MatchUnavailableText}"/>
                                 <Button Grid.Column="1" Classes="vertigo-button primary match-compact"
-                                        Content="{Binding ReturnToMenuText}" Command="{Binding ReturnToMenuCommand}"/>
+                                        Command="{Binding ReturnToMenuCommand}" Content="{Binding ReturnToMenuText}"/>
                             </Grid>
                         </ContentControl>
-                        <ContentControl Classes="vertigo-message compact"
-                                        IsVisible="{Binding WasExpelledByVote}"
-                                        AutomationProperties.LiveSetting="Assertive">
+                        <ContentControl AutomationProperties.LiveSetting="Assertive"
+                                        Classes="vertigo-message compact"
+                                        IsVisible="{Binding WasExpelledByVote}">
                             <TextBlock Classes="vertigo-message-text" Text="{Binding ExpelledByVoteText}"/>
                         </ContentControl>
-                        <ContentControl Classes="vertigo-message info compact"
-                                        IsVisible="{Binding HasPresenceNotice}"
-                                        AutomationProperties.LiveSetting="Polite">
+                        <ContentControl AutomationProperties.LiveSetting="Polite"
+                                        Classes="vertigo-message info compact"
+                                        IsVisible="{Binding HasPresenceNotice}">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                 <TextBlock Classes="vertigo-message-text" Text="{Binding PresenceNotice}"/>
                                 <Button Grid.Column="1" Classes="vertigo-button primary match-compact"
                                         IsVisible="{Binding ShowConfirmPresence}"
-                                        Content="{Binding ConfirmPresenceText}"
-                                        Command="{Binding ConfirmPresenceCommand}"/>
+                                        Command="{Binding ConfirmPresenceCommand}"
+                                        Content="{Binding ConfirmPresenceText}"/>
                             </Grid>
                         </ContentControl>
-                        <Border Background="{DynamicResource ColorMatchInversionSurface}" CornerRadius="5"
-                                Padding="10,6" IsVisible="{Binding Results.ShowAutomaticRoundPreview}"
-                                AutomationProperties.LiveSetting="Polite" IsHitTestVisible="False">
+                        <Border
+                            AutomationProperties.LiveSetting="Polite"
+                            IsVisible="{Binding Results.ShowAutomaticRoundPreview}"
+                            IsHitTestVisible="False"
+                            Background="{DynamicResource ColorMatchInversionSurface}"
+                            CornerRadius="5"
+                            Padding="10,6">
                             <StackPanel Spacing="2">
-                                <TextBlock Text="{Binding Results.HeaderText}" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource ColorMatchInversionText}"/>
+                                <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ColorMatchInversionText}"
+                                           Text="{Binding Results.HeaderText}"/>
                                 <TextBlock
-                                    Text="{Binding Results.RoundRewardTitle}"
                                     IsVisible="{Binding Results.ShowRoundReward}"
-                                           Foreground="{DynamicResource ColorMatchInversionText}"/>
+                                    Foreground="{DynamicResource ColorMatchInversionText}"
+                                           Text="{Binding Results.RoundRewardTitle}"/>
                                 <TextBlock
-                                    Text="{Binding Results.GlobalClosureDetail}"
                                     IsVisible="{Binding Results.ShowGlobalClosure}"
-                                           TextWrapping="Wrap" Foreground="{DynamicResource ColorMatchInversionText}"/>
+                                    TextWrapping="Wrap"
+                                    Foreground="{DynamicResource ColorMatchInversionText}"
+                                    Text="{Binding Results.GlobalClosureDetail}"/>
                             </StackPanel>
                         </Border>
-                        <ContentControl Classes="vertigo-message compact"
-                                        IsVisible="{Binding HasError}"
-                                        AutomationProperties.LiveSetting="Assertive">
+                        <ContentControl AutomationProperties.LiveSetting="Assertive"
+                                        Classes="vertigo-message compact"
+                                        IsVisible="{Binding HasError}">
                             <TextBlock Classes="vertigo-message-text" Text="{Binding ErrorMessage}"/>
                         </ContentControl>
                     </StackPanel>
@@ -296,18 +308,22 @@
                     <Grid Grid.Row="2" ColumnDefinitions="174,*,238" ColumnSpacing="12" MinHeight="164">
                         <Border Classes="match-panel" IsVisible="{Binding !Results.HasFinalResult}" Padding="10">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
-                                <TextBlock Text="{Binding PlayersText}" FontSize="17" FontWeight="Bold"/>
-                                <ListBox Classes="match-participants" ItemsSource="{Binding Players}" Grid.Row="1" TabIndex="1"
-                                         SelectedItem="{Binding SelectedPlayer, Mode=TwoWay}"
-                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         AutomationProperties.Name="{Binding PlayersText}">
+                                <TextBlock FontSize="17" FontWeight="Bold" Text="{Binding PlayersText}"/>
+                                <ListBox
+                                    Grid.Row="1"
+                                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                    AutomationProperties.Name="{Binding PlayersText}"
+                                    Classes="match-participants"
+                                    ItemsSource="{Binding Players}"
+                                    TabIndex="1"
+                                    SelectedItem="{Binding SelectedPlayer, Mode=TwoWay}">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate x:DataType="rows:MatchPlayerRow">
-                                            <Border Classes="match-player" Padding="6,8"
-                                                    Classes.self-player="{Binding IsMe}"
+                                            <Border Classes="match-player" Classes.self-player="{Binding IsMe}"
                                                     Classes.unavailable="{Binding IsUnavailable}"
-                                                    Classes.active-turn="{Binding IsCurrentTurn}">
+                                                    Classes.active-turn="{Binding IsCurrentTurn}"
+                                                    Padding="6,8">
                                                 <StackPanel Spacing="5">
                                                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                                                         <Image Width="24" Height="24" Source="{Binding Avatar}"/>
@@ -319,23 +335,36 @@
                                                     </Grid>
                                                     <WrapPanel ItemSpacing="6" LineSpacing="4">
                                                         <StackPanel Orientation="Horizontal" Spacing="4">
-                                                            <Border Width="5" Height="13" CornerRadius="2" Background="{Binding SeatBrush}"/>
-                                                            <TextBlock Text="{Binding FloorsBuilt}" Classes="vertigo-label"/>
-                                                        </StackPanel>
-                                                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsMe}">
-                                                            <Path Classes="vertigo-icon" Data="{StaticResource IconUser}"/>
-                                                            <TextBlock Classes="vertigo-secondary"
-                                                                       Text="{Binding #matchView.((vm:MatchViewModel)DataContext).OwnPlayerText}"/>
-                                                        </StackPanel>
-                                                        <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsCurrentTurn}">
-                                                            <Path Classes="vertigo-icon" Data="{StaticResource IconPlay}"/>
+                                                            <Border Width="5" Height="13" CornerRadius="2"
+                                                                    Background="{Binding SeatBrush}"/>
                                                             <TextBlock Classes="vertigo-label"
-                                                                       Text="{Binding #matchView.((vm:MatchViewModel)DataContext).ActivePlayerText}"/>
+                                                                       Text="{Binding FloorsBuilt}"/>
+                                                        </StackPanel>
+                                                        <StackPanel IsVisible="{Binding IsMe}" Orientation="Horizontal"
+                                                                    Spacing="4">
+                                                            <Path Classes="vertigo-icon"
+                                                                  Data="{StaticResource IconUser}"/>
+                                                            <TextBlock Classes="vertigo-secondary"
+                                                                       Text="{Binding
+                                                          #matchView.((vm:MatchViewModel)DataContext).OwnPlayerText}"/>
+                                                        </StackPanel>
+                                                        <StackPanel
+                                                            IsVisible="{Binding IsCurrentTurn}"
+                                                            Orientation="Horizontal"
+                                                            Spacing="4">
+                                                            <Path Classes="vertigo-icon"
+                                                                  Data="{StaticResource IconPlay}"/>
+                                                            <TextBlock Classes="vertigo-label"
+                                                                       Text="{Binding
+                                                       #matchView.((vm:MatchViewModel)DataContext).ActivePlayerText}"/>
                                                         </StackPanel>
                                                     </WrapPanel>
-                                                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasStatus}">
-                                                        <Path Classes="vertigo-icon" Data="{StaticResource IconWarning}"/>
-                                                        <TextBlock Classes="vertigo-secondary" Text="{Binding StatusText}" TextWrapping="Wrap"/>
+                                                    <StackPanel IsVisible="{Binding HasStatus}" Orientation="Horizontal"
+                                                                Spacing="4">
+                                                        <Path Classes="vertigo-icon"
+                                                              Data="{StaticResource IconWarning}"/>
+                                                        <TextBlock Classes="vertigo-secondary"
+                                                                   TextWrapping="Wrap" Text="{Binding StatusText}"/>
                                                     </StackPanel>
                                                 </StackPanel>
                                             </Border>
@@ -343,14 +372,18 @@
                                     </ListBox.ItemTemplate>
                                 </ListBox>
                                 <StackPanel Grid.Row="2" Spacing="6">
-                                    <Button Classes="vertigo-button neutral match-compact" TabIndex="1"
-                                            IsVisible="{Binding SelectedPlayer.HasVoteButton, FallbackValue=False}"
-                                            Content="{Binding SelectedPlayer.VoteText}"
-                                            Command="{Binding SelectedPlayer.VoteCommand}"/>
-                                    <Button Classes="vertigo-button neutral match-compact" TabIndex="1"
-                                            IsVisible="{Binding HasHiddenExpulsionPrompts}"
-                                            Content="{Binding ShowExpulsionPromptsText}"
-                                            Command="{Binding ShowExpulsionPromptsCommand}"/>
+                                    <Button
+                                        Classes="vertigo-button neutral match-compact"
+                                        IsVisible="{Binding SelectedPlayer.HasVoteButton, FallbackValue=False}"
+                                        TabIndex="1"
+                                        Command="{Binding SelectedPlayer.VoteCommand}"
+                                        Content="{Binding SelectedPlayer.VoteText}"/>
+                                    <Button
+                                        Classes="vertigo-button neutral match-compact"
+                                        IsVisible="{Binding HasHiddenExpulsionPrompts}"
+                                        TabIndex="1"
+                                        Command="{Binding ShowExpulsionPromptsCommand}"
+                                        Content="{Binding ShowExpulsionPromptsText}"/>
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -367,7 +400,7 @@
                                 </LinearGradientBrush>
                             </Border.Background>
                             <Grid>
-                                <Viewbox Stretch="Fill" Opacity="0.25" IsHitTestVisible="False">
+                                <Viewbox IsHitTestVisible="False" Stretch="Fill" Opacity="0.25">
                                     <Canvas Width="440" Height="400">
                                         <Path Stroke="{DynamicResource ColorBoardGrid}" StrokeThickness="1"
                                               Data="M 0,40 H 440 M 0,80 H 440 M 0,120 H 440 M 0,160 H 440 M 0,200 H 440
@@ -381,24 +414,28 @@
                                 </Viewbox>
                                 <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                        <TextBlock Text="{Binding BoardText}" FontSize="18" FontWeight="Bold"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource ColorBoardHeading}"/>
+                                        <TextBlock FontSize="18" FontWeight="Bold" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource ColorBoardHeading}"
+                                                   Text="{Binding BoardText}"/>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
-                                            <TextBlock Text="{Binding BoardCapacityText}"
-                                                       Foreground="{DynamicResource ColorBoardHint}"/>
-                                            <TextBlock Text="{Binding DeckResourceText}"
-                                                       IsVisible="{Binding ShowDeckResource}"
-                                                       Foreground="{DynamicResource ColorBoardHint}"/>
+                                            <TextBlock Foreground="{DynamicResource ColorBoardHint}"
+                                                       Text="{Binding BoardCapacityText}"/>
+                                            <TextBlock IsVisible="{Binding ShowDeckResource}"
+                                                       Foreground="{DynamicResource ColorBoardHint}"
+                                                       Text="{Binding DeckResourceText}"/>
                                         </StackPanel>
                                     </Grid>
-                                    <ListBox x:Name="lstMatchPiles" Grid.Row="1" Classes="module-picker"
-                                             ItemsSource="{Binding Piles}"
-                                             SelectedItem="{Binding SelectedPile, Mode=TwoWay}"
-                                             SelectionMode="Single" TabIndex="6"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                             ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                             AutomationProperties.Name="{Binding BoardText}">
+                                    <ListBox
+                                        x:Name="lstMatchPiles"
+                                        Grid.Row="1"
+                                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                        AutomationProperties.Name="{Binding BoardText}"
+                                        Classes="module-picker"
+                                        ItemsSource="{Binding Piles}"
+                                        SelectedItem="{Binding SelectedPile, Mode=TwoWay}"
+                                        SelectionMode="Single"
+                                        TabIndex="6">
                                         <ListBox.ItemsPanel>
                                             <ItemsPanelTemplate>
                                                 <UniformGrid
@@ -409,47 +446,61 @@
                                         </ListBox.ItemsPanel>
                                         <ListBox.ItemTemplate>
                                             <DataTemplate x:DataType="rows:MatchPileRow">
-                                                <StackPanel Spacing="3" HorizontalAlignment="Center"
-                                                            ToolTip.Tip="{Binding CompatibilityText}">
-                                                    <TextBlock Text="{Binding Label}" HorizontalAlignment="Center"
-                                                               Foreground="{DynamicResource ColorTowerLabel}"
-                                                               FontFamily="{DynamicResource FontMono}"/>
+                                                <StackPanel ToolTip.Tip="{Binding CompatibilityText}" Spacing="3"
+                                                            HorizontalAlignment="Center">
+                                                    <TextBlock
+                                                        HorizontalAlignment="Center"
+                                                        Foreground="{DynamicResource ColorTowerLabel}"
+                                                        FontFamily="{DynamicResource FontMono}"
+                                                        Text="{Binding Label}"/>
                                                     <Border Classes="module-face tower-card"
                                                             Classes.empty="{Binding IsEmpty}"
                                                             Classes.compatible="{Binding IsCompatible}"
                                                             Classes.plan-target="{Binding IsPlanCompatible}"
                                                             Classes.dismantle-target="{Binding CanDismantle}"
-                                                            Classes.inversion-target="{Binding #grdMatchViewport.((vm:MatchViewModel)DataContext).IsInverting}">
+                                                            Classes.inversion-target="{Binding
+                                                      #grdMatchViewport.((vm:MatchViewModel)DataContext).IsInverting}">
                                                         <Grid>
                                                             <Path Width="40" Height="21" Stretch="Uniform"
                                                                   VerticalAlignment="Bottom" Margin="0,0,0,5"
                                                                   Stroke="{DynamicResource ColorTowerCardIllustration}"
                                                                   Opacity="0.55"
-                                                                  Data="M 3,34 H 59 M 8,30 V 21 H 19 V 30 M 22,30 V 13 H 37 V 30 M 41,30 V 6 H 54 V 30"/>
+                                                                  Data="M 3,34 H 59 M 8,30 V 21 H 19 V 30 M 22,30
+                                                                      V 13 H 37 V 30 M 41,30 V 6 H 54 V 30"/>
                                                             <TextBlock
                                                                 Classes="module-number"
-                                                                Text="{Binding TopCardText}"
-                                                                       FontSize="24" Margin="0,0,0,10"/>
+                                                                FontSize="24"
+                                                                       Margin="0,0,0,10" Text="{Binding TopCardText}"/>
                                                             <Path
+                                                                IsVisible="{Binding IsCompatible}"
                                                                 Width="12"
                                                                 Height="10"
                                                                 Stretch="Uniform"
-                                                                Margin="0,4,4,0"
-                                                                  HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                                  IsVisible="{Binding IsCompatible}"
+                                                                  Margin="0,4,4,0" HorizontalAlignment="Right"
+                                                                  VerticalAlignment="Top"
                                                                   Stroke="{DynamicResource ColorMatchCompatible}"
                                                                   StrokeThickness="2"
                                                                   Data="{StaticResource IconReady}"/>
-                                                            <Path Classes="vertigo-icon" Width="13" Height="13"
-                                                                  Data="{StaticResource IconMasterPlan}" Margin="4"
-                                                                  HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                                  Stroke="{DynamicResource ColorAccentPressed}"
-                                                                  IsVisible="{Binding IsPlanCompatible}"/>
-                                                            <Path Classes="vertigo-icon" Width="13" Height="13"
-                                                                  Data="{StaticResource IconWarning}" Margin="4"
-                                                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                                                  Stroke="{DynamicResource ColorError}"
-                                                                  IsVisible="{Binding CanDismantle}"/>
+                                                            <Path
+                                                                Classes="vertigo-icon"
+                                                                IsVisible="{Binding IsPlanCompatible}"
+                                                                Width="13"
+                                                                Height="13"
+                                                                Data="{StaticResource IconMasterPlan}"
+                                                                Margin="4"
+                                                                HorizontalAlignment="Left"
+                                                                VerticalAlignment="Top"
+                                                                Stroke="{DynamicResource ColorAccentPressed}"/>
+                                                            <Path
+                                                                Classes="vertigo-icon"
+                                                                IsVisible="{Binding CanDismantle}"
+                                                                Width="13"
+                                                                Height="13"
+                                                                Data="{StaticResource IconWarning}"
+                                                                Margin="4"
+                                                                HorizontalAlignment="Right"
+                                                                VerticalAlignment="Bottom"
+                                                                Stroke="{DynamicResource ColorError}"/>
                                                         </Grid>
                                                     </Border>
                                                     <StackPanel
@@ -459,30 +510,32 @@
                                                         <Path Width="12" Height="10" Stretch="Uniform"
                                                               Stroke="{DynamicResource ColorTowerCountIcon}"
                                                               StrokeThickness="1.4"
-                                                              Data="M 2,3 L 8,0 L 14,3 L 8,6 Z M 2,7 L 8,10 L 14,7 M 2,11 L 8,14 L 14,11"/>
-                                                        <TextBlock Text="{Binding Count}"
-                                                                   Foreground="{DynamicResource ColorBoardHeading}"
-                                                                   FontFamily="{DynamicResource FontMono}"/>
+                                                              Data="M 2,3 L 8,0 L 14,3 L 8,6 Z M 2,7 L 8,10 L 14,7
+                                                                  M 2,11 L 8,14 L 14,11"/>
+                                                        <TextBlock Foreground="{DynamicResource ColorBoardHeading}"
+                                                                   FontFamily="{DynamicResource FontMono}"
+                                                                   Text="{Binding Count}"/>
                                                     </StackPanel>
                                                     <TextBlock
-                                                        Text="{Binding CompatibilityText}" ToolTip.Tip="{Binding CompatibilityText}"
+                                                        ToolTip.Tip="{Binding CompatibilityText}"
                                                         MinHeight="14"
                                                         MaxWidth="78"
-                                                               HorizontalAlignment="Center"
+                                                        HorizontalAlignment="Center"
                                                                TextTrimming="CharacterEllipsis"
                                                                Foreground="{DynamicResource ColorBoardHint}"
-                                                               FontSize="11"/>
+                                                               FontSize="11"
+                                                               Text="{Binding CompatibilityText}"/>
                                                 </StackPanel>
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
                                     <TextBlock
                                         Grid.Row="2"
-                                        Text="{Binding BoardHintText}"
+                                        ToolTip.Tip="{Binding BoardHintText}"
                                         MinHeight="14"
                                         TextTrimming="CharacterEllipsis"
-                                               ToolTip.Tip="{Binding BoardHintText}"
-                                               Foreground="{DynamicResource ColorBoardHint}" FontSize="12"/>
+                                               Foreground="{DynamicResource ColorBoardHint}"
+                                               FontSize="12" Text="{Binding BoardHintText}"/>
                                 </Grid>
                             </Grid>
                         </Border>
@@ -492,20 +545,20 @@
                         </ScrollViewer>
                         <Border Grid.Column="2" Classes="match-panel" Padding="8">
                             <Grid RowDefinitions="Auto,2*,5*" RowSpacing="3">
-                                <TextBlock Text="{Binding RecentMovesText}" FontSize="13" FontWeight="Bold"/>
+                                <TextBlock FontSize="13" FontWeight="Bold" Text="{Binding RecentMovesText}"/>
                                 <ScrollViewer x:Name="scrRecentMoves" Grid.Row="1"
-                                              HorizontalScrollBarVisibility="Disabled"
-                                              VerticalScrollBarVisibility="Auto"
                                               ScrollViewer.IsScrollChainingEnabled="False"
-                                              AutomationProperties.Name="{Binding RecentMovesText}">
+                                              AutomationProperties.Name="{Binding RecentMovesText}"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              VerticalScrollBarVisibility="Auto">
                                     <Grid MinHeight="{Binding #scrRecentMoves.Viewport.Height}">
                                         <ItemsControl x:Name="lstRecentMoves" VerticalAlignment="Bottom"
                                                       ItemsSource="{Binding RecentMoves}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="rows:MatchMoveRow">
-                                                    <TextBlock Text="{Binding Text}" FontSize="12" Margin="0,0,0,3"
-                                                               TextWrapping="Wrap"
-                                                               Foreground="{DynamicResource ColorTextSecondary}"/>
+                                                    <TextBlock FontSize="12" Margin="0,0,0,3" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource ColorTextSecondary}"
+                                                               Text="{Binding Text}"/>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
@@ -514,12 +567,16 @@
                                 <Border Grid.Row="2" BorderThickness="0,1,0,0"
                                         BorderBrush="{DynamicResource ColorDivider}" Padding="0,3,0,0">
                                     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="2">
-                                        <TextBlock Text="{Binding ChatText}" FontSize="12" FontWeight="Bold"/>
-                                        <ScrollViewer x:Name="scrMatchChat" Grid.Row="1" TabIndex="2" Focusable="True"
-                                                      HorizontalScrollBarVisibility="Disabled"
-                                                      VerticalScrollBarVisibility="Auto"
-                                                      ScrollViewer.IsScrollChainingEnabled="False"
-                                                      AutomationProperties.Name="{Binding ChatText}">
+                                        <TextBlock FontSize="12" FontWeight="Bold" Text="{Binding ChatText}"/>
+                                        <ScrollViewer
+                                            x:Name="scrMatchChat"
+                                            Grid.Row="1"
+                                            ScrollViewer.IsScrollChainingEnabled="False"
+                                            AutomationProperties.Name="{Binding ChatText}"
+                                            TabIndex="2"
+                                            Focusable="True"
+                                            HorizontalScrollBarVisibility="Disabled"
+                                            VerticalScrollBarVisibility="Auto">
                                             <Grid MinHeight="{Binding #scrMatchChat.Viewport.Height}">
                                                 <ItemsControl x:Name="lstMatchChat" VerticalAlignment="Bottom"
                                                               ItemsSource="{Binding ChatMessages}">
@@ -527,59 +584,62 @@
                                                         <DataTemplate x:DataType="rows:MatchChatRow">
                                                             <StackPanel Margin="2,3" Spacing="2">
                                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                                                                    <TextBlock Text="{Binding Sender}" FontWeight="Bold"
-                                                                               TextTrimming="CharacterEllipsis"
-                                                                               Foreground="{DynamicResource ColorSnesBlue}"/>
+                                                                    <TextBlock
+                                                                        FontWeight="Bold"
+                                                                        TextTrimming="CharacterEllipsis"
+                                                                        Foreground="{DynamicResource ColorSnesBlue}"
+                                                                        Text="{Binding Sender}"/>
                                                                     <TextBlock
                                                                                Grid.Column="1"
-                                                                               Text="{Binding LocalTimeText}"
                                                                                FontSize="11"
                                                                                VerticalAlignment="Center"
                                                                                FontFamily="{DynamicResource FontMono}"
                                                                                Foreground="{DynamicResource
-                                                                               ColorTextSecondary}"/>
+                                                                               ColorTextSecondary}"
+                                                                               Text="{Binding LocalTimeText}"/>
                                                                 </Grid>
-                                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
-                                                                           Classes.chat-notice="{Binding IsNotice}"/>
+                                                                <TextBlock
+                                                                    Classes.chat-notice="{Binding IsNotice}"
+                                                                    TextWrapping="Wrap"
+                                                                    Text="{Binding Text}"/>
                                                             </StackPanel>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
                                             </Grid>
                                         </ScrollViewer>
-                                        <StackPanel Grid.Row="2" Spacing="3">
-                                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
-                                                <controls:ChatTextBox x:Name="txtMatchMessage" Classes="vertigo-input match-compact"
-                                                                      TabIndex="3"
-                                                                      SendCommand="{Binding SendChatCommand}"
-                                                                      Text="{Binding DraftMessage, Mode=TwoWay}"
-                                                                      PlaceholderText="{Binding MessageHintText}"
-                                                                      AutomationProperties.Name="{Binding MessageHintText}"/>
-                                                <Button Grid.Column="1" Classes="vertigo-button primary match-compact"
-                                                        TabIndex="4"
-                                                        Content="{Binding SendText}"
-                                                        Command="{Binding SendChatCommand}"/>
-                                                <TextBlock
-                                                           Grid.Column="2"
-                                                           Text="{Binding ChatLengthLabel}"
-                                                           VerticalAlignment="Center"
-                                                           FontSize="11"
-                                                           Foreground="{DynamicResource ColorTextSecondary}"/>
-                                            </Grid>
-                                            <ScrollViewer IsVisible="{Binding HasChatStatus}"
-                                                          MaxHeight="72"
-                                                          HorizontalScrollBarVisibility="Disabled"
-                                                          VerticalScrollBarVisibility="Auto"
-                                                          ScrollViewer.IsScrollChainingEnabled="False"
-                                                          Focusable="True"
-                                                          TabIndex="4">
-                                                <ContentControl Classes="vertigo-message compact"
-                                                                AutomationProperties.LiveSetting="Polite">
-                                                    <TextBlock Classes="vertigo-message-text"
-                                                               Text="{Binding ChatStatus}"/>
-                                                </ContentControl>
-                                            </ScrollViewer>
-                                        </StackPanel>
+                                        <ScrollViewer Grid.Row="1" ScrollViewer.IsScrollChainingEnabled="False"
+                                                      IsVisible="{Binding HasChatStatus}" VerticalAlignment="Top"
+                                                      MaxHeight="72"
+                                                      HorizontalScrollBarVisibility="Disabled"
+                                                      VerticalScrollBarVisibility="Auto"
+                                                      Focusable="True" TabIndex="5">
+                                            <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                            Classes="vertigo-message compact">
+                                                <TextBlock Classes="vertigo-message-text" Text="{Binding ChatStatus}"/>
+                                            </ContentControl>
+                                        </ScrollViewer>
+                                        <Grid Grid.Row="2" Height="{DynamicResource ControlHeight}"
+                                              ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                                            <controls:ChatTextBox x:Name="txtMatchMessage"
+                                                                  AutomationProperties.Name="{Binding
+                                                                      MessageHintText}"
+                                                                  Classes="vertigo-input match-compact"
+                                                                  TabIndex="3"
+                                                                  SendCommand="{Binding SendChatCommand}"
+                                                                  PlaceholderText="{Binding MessageHintText}"
+                                                                  Text="{Binding DraftMessage, Mode=TwoWay}"/>
+                                            <Button Grid.Column="1" Classes="vertigo-button primary match-compact"
+                                                    TabIndex="4"
+                                                    Command="{Binding SendChatCommand}"
+                                                    Content="{Binding SendText}"/>
+                                            <TextBlock
+                                                       Grid.Column="2"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource ColorTextSecondary}"
+                                                       Text="{Binding ChatLengthLabel}"/>
+                                        </Grid>
                                     </Grid>
                                 </Border>
                             </Grid>
@@ -587,30 +647,35 @@
                     </Grid>
 
                     <Border
-                            Grid.Row="3" x:Name="pnlMatchHand"
-                            IsVisible="{Binding !Results.HasFinalResult}"
+                            x:Name="pnlMatchHand" Grid.Row="3"
                             Classes="match-panel"
+                            IsVisible="{Binding !Results.HasFinalResult}"
                             Padding="10,8"
                             Background="{DynamicResource ColorBoardHandPanel}">
                         <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="5">
                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                                 <TextBlock
-                                           Text="{Binding HandText}"
                                            FontWeight="Bold"
                                            FontSize="17"
-                                           VerticalAlignment="Center"/>
+                                           VerticalAlignment="Center"
+                                           Text="{Binding HandText}"/>
                                 <Button Grid.Column="1" Classes="vertigo-button neutral match-compact" TabIndex="8"
-                                        Content="{Binding DismantleTowerText}"
-                                        Command="{Binding DismantleTowerCommand}"/>
+                                        Command="{Binding DismantleTowerCommand}"
+                                        Content="{Binding DismantleTowerText}"/>
                                 <Button Grid.Column="2" Classes="vertigo-button primary match-compact" TabIndex="7"
-                                        Content="{Binding PlayCardText}" Command="{Binding PlaceCardCommand}"/>
+                                        Command="{Binding PlaceCardCommand}" Content="{Binding PlayCardText}"/>
                             </Grid>
-                            <ListBox Grid.Row="1" Classes="module-picker hand-picker" ItemsSource="{Binding Hand}"
-                                     SelectedItem="{Binding SelectedCard, Mode=TwoWay}"
-                                     TabIndex="5" SelectionMode="Single" UseLayoutRounding="False"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                     AutomationProperties.Name="{Binding HandText}">
+                            <ListBox
+                                Grid.Row="1"
+                                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                AutomationProperties.Name="{Binding HandText}"
+                                Classes="module-picker hand-picker"
+                                ItemsSource="{Binding Hand}"
+                                SelectedItem="{Binding SelectedCard, Mode=TwoWay}"
+                                TabIndex="5"
+                                SelectionMode="Single"
+                                UseLayoutRounding="False">
                                 <ListBox.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <UniformGrid Columns="10"/>
@@ -620,8 +685,8 @@
                                     <DataTemplate x:DataType="rows:MatchCardRow">
                                         <Border
                                                 Classes="module-face hand-card"
-                                                ClipToBounds="True"
-                                                Classes.queued="{Binding IsInMasterPlan}">
+                                                Classes.queued="{Binding IsInMasterPlan}"
+                                                ClipToBounds="True">
                                             <Grid Margin="4">
                                                 <Border
                                                         Height="3"
@@ -639,25 +704,25 @@
                                                       Data="M 2,23 H 54 M 5,20 V 13 H 18 V 20 M 21,20 V 8 H 32 V 20 M
                                                       35,20 V
                                                             2 H 50 V 20 M 41,6 V 9 M 45,6 V 9"/>
-                                                <TextBlock Classes="module-number" Text="{Binding DisplayValue}"
-                                                           Margin="0,0,0,6" FontSize="26"/>
+                                                <TextBlock Classes="module-number" Margin="0,0,0,6"
+                                                           FontSize="26" Text="{Binding DisplayValue}"/>
                                                 <Path Classes="vertigo-icon match-card-check"
                                                       Data="{StaticResource IconReady}" HorizontalAlignment="Left"
                                                       VerticalAlignment="Top" Margin="1,3,0,0"
                                                       Stroke="{DynamicResource ColorAccentPressed}"/>
                                                 <Border
+                                                        IsVisible="{Binding IsInMasterPlan}"
                                                         Width="19"
                                                         Height="19"
                                                         Background="{DynamicResource ColorModuleBadge}"
-                                                        CornerRadius="9"
-                                                        HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                        IsVisible="{Binding IsInMasterPlan}">
+                                                        CornerRadius="9" HorizontalAlignment="Right"
+                                                        VerticalAlignment="Top">
                                                     <TextBlock
-                                                               Text="{Binding PlanOrder}"
                                                                Foreground="{DynamicResource ColorTextOnDark}"
                                                                FontSize="11"
-                                                               FontWeight="Bold" HorizontalAlignment="Center"
-                                                               VerticalAlignment="Center"/>
+                                                               FontWeight="Bold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               Text="{Binding PlanOrder}"/>
                                                 </Border>
                                             </Grid>
                                         </Border>
@@ -665,16 +730,17 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
                             <Border
-                                    Grid.Row="2"
-                                    MinHeight="40"
-                                    Classes="match-plan" Classes.selected="{Binding ShowMasterPlanSelected}"
-                                    Classes.pending="{Binding IsActionPending}"
-                                    Padding="6,3"
-                                    Background="{DynamicResource ColorBoardMasterPlanStrip}"
-                                    CornerRadius="5">
+                                Grid.Row="2"
+                                Classes="match-plan"
+                                Classes.selected="{Binding ShowMasterPlanSelected}"
+                                Classes.pending="{Binding IsActionPending}"
+                                MinHeight="40"
+                                Padding="6,3"
+                                Background="{DynamicResource ColorBoardMasterPlanStrip}"
+                                CornerRadius="5">
                                 <Grid ColumnDefinitions="*,*,2*" ColumnSpacing="8">
-                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"
-                                          ToolTip.Tip="{Binding MasterPlanCountLabel}">
+                                    <Grid ToolTip.Tip="{Binding MasterPlanCountLabel}" ColumnDefinitions="Auto,*"
+                                          ColumnSpacing="8">
                                         <Border
                                                 MinWidth="46"
                                                 Height="32"
@@ -692,28 +758,33 @@
                                                       Stroke="{DynamicResource ColorPlanCountIcon}"
                                                       StrokeThickness="1.5" VerticalAlignment="Center"
                                                       Data="{StaticResource IconMasterPlan}"/>
-                                                <TextBlock Text="{Binding MasterPlanCount}" FontWeight="Bold"
-                                                           FontSize="12"
+                                                <TextBlock FontWeight="Bold" FontSize="12"
                                                            Foreground="{DynamicResource ColorTextOnDark}"
-                                                           VerticalAlignment="Center"/>
+                                                           VerticalAlignment="Center"
+                                                           Text="{Binding MasterPlanCount}"/>
                                             </StackPanel>
                                         </Border>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Classes="vertigo-label" Text="{Binding MasterPlanTitle}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Classes="vertigo-secondary" Text="{Binding MasterPlanStatusText}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Classes="vertigo-label" TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding MasterPlanTitle}"/>
+                                            <TextBlock Classes="vertigo-secondary" TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding MasterPlanStatusText}"/>
                                         </StackPanel>
                                     </Grid>
-                                    <Panel Grid.Column="1" ClipToBounds="True" IsVisible="{Binding HasMasterPlans}">
-                                        <TextBlock Text="{Binding MasterPlanPreview}" FontSize="12"
-                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                                   ToolTip.Tip="{Binding MasterPlanPreview}"
-                                                   IsVisible="{Binding !HasMasterPlanDraft}"/>
+                                    <Panel Grid.Column="1" IsVisible="{Binding HasMasterPlans}" ClipToBounds="True">
+                                        <TextBlock
+                                            ToolTip.Tip="{Binding MasterPlanPreview}"
+                                            IsVisible="{Binding !HasMasterPlanDraft}"
+                                            FontSize="12"
+                                            VerticalAlignment="Center"
+                                            TextTrimming="CharacterEllipsis"
+                                            Text="{Binding MasterPlanPreview}"/>
                                         <Viewbox
+                                                 ToolTip.Tip="{Binding MasterPlanPreview}"
+                                                 IsVisible="{Binding HasMasterPlanDraft}"
                                                  Stretch="Uniform"
                                                  StretchDirection="DownOnly"
-                                                 HorizontalAlignment="Left"
-                                                 IsVisible="{Binding HasMasterPlanDraft}"
-                                                 ToolTip.Tip="{Binding MasterPlanPreview}">
+                                                 HorizontalAlignment="Left">
                                             <ItemsControl ItemsSource="{Binding MasterPlanSteps}">
                                                 <ItemsControl.ItemsPanel>
                                                     <ItemsPanelTemplate>
@@ -724,17 +795,19 @@
                                                     <DataTemplate x:DataType="rows:MatchMasterPlanStep">
                                                         <StackPanel Orientation="Horizontal" Spacing="3">
                                                             <TextBlock
-                                                                       Text="→"
+                                                                       IsVisible="{Binding !IsTowerTop}"
                                                                        Foreground="{DynamicResource ColorPlanStepArrow}"
                                                                        VerticalAlignment="Center"
-                                                                       IsVisible="{Binding !IsTowerTop}"/>
+                                                                       Text="→"/>
                                                             <Border
                                                                     Classes="plan-step"
                                                                     Classes.tower-top="{Binding IsTowerTop}"
                                                                     BorderThickness="1" CornerRadius="4" Padding="5,3">
-                                                                <TextBlock Text="{Binding Number}" FontWeight="Bold"
-                                                                           FontFamily="{DynamicResource FontMono}"
-                                                                           FontSize="13"/>
+                                                                <TextBlock
+                                                                    FontWeight="Bold"
+                                                                    FontFamily="{DynamicResource FontMono}"
+                                                                    FontSize="13"
+                                                                    Text="{Binding Number}"/>
                                                             </Border>
                                                         </StackPanel>
                                                     </DataTemplate>
@@ -742,106 +815,130 @@
                                             </ItemsControl>
                                         </Viewbox>
                                     </Panel>
-                                    <Grid Grid.Column="2" ColumnDefinitions="*,*,*" ColumnSpacing="4"
-                                          IsVisible="{Binding HasMasterPlans}">
-                                        <Button Classes="vertigo-button neutral match-compact" TabIndex="9"
-                                                HorizontalAlignment="Stretch"
-                                                ToolTip.Tip="{Binding AddMasterPlanModuleText}"
-                                                Command="{Binding AddMasterPlanModuleCommand}">
+                                    <Grid Grid.Column="2" IsVisible="{Binding HasMasterPlans}" ColumnDefinitions="*,*,*"
+                                          ColumnSpacing="4">
+                                        <Button
+                                            ToolTip.Tip="{Binding AddMasterPlanModuleText}"
+                                            Classes="vertigo-button neutral match-compact"
+                                            TabIndex="9"
+                                            HorizontalAlignment="Stretch"
+                                            Command="{Binding AddMasterPlanModuleCommand}">
                                             <TextBlock
-                                                       Text="{Binding AddMasterPlanModuleText}"
-                                                       TextTrimming="CharacterEllipsis"/>
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding AddMasterPlanModuleText}"/>
                                         </Button>
                                         <Button
                                                 Grid.Column="1"
+                                                ToolTip.Tip="{Binding RemoveMasterPlanModuleText}"
                                                 Classes="vertigo-button neutral match-compact"
                                                 TabIndex="10"
                                                 HorizontalAlignment="Stretch"
-                                                ToolTip.Tip="{Binding RemoveMasterPlanModuleText}"
                                                 Command="{Binding RemoveMasterPlanModuleCommand}">
                                             <TextBlock
-                                                       Text="{Binding RemoveMasterPlanModuleText}"
-                                                       TextTrimming="CharacterEllipsis"/>
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding RemoveMasterPlanModuleText}"/>
                                         </Button>
                                         <Button
                                                 Grid.Column="2"
+                                                ToolTip.Tip="{Binding PlayMasterPlanText}"
                                                 Classes="vertigo-button primary match-compact"
-                                                TabIndex="11"
-                                                HorizontalAlignment="Stretch" ToolTip.Tip="{Binding PlayMasterPlanText}"
+                                                TabIndex="11" HorizontalAlignment="Stretch"
                                                 Command="{Binding PlayMasterPlanCommand}">
                                             <TextBlock
-                                                       Text="{Binding PlayMasterPlanText}"
-                                                       TextTrimming="CharacterEllipsis"/>
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding PlayMasterPlanText}"/>
                                         </Button>
                                     </Grid>
                                 </Grid>
                             </Border>
-                            <Grid Grid.Row="3" x:Name="pnlSpecialActions" RowDefinitions="Auto,Auto" RowSpacing="3"
-                                  IsVisible="{Binding ShowSpecialResources}">
+                            <Grid
+                                x:Name="pnlSpecialActions"
+                                Grid.Row="3"
+                                IsVisible="{Binding ShowSpecialResources}"
+                                RowDefinitions="Auto,Auto"
+                                RowSpacing="3">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                     <WrapPanel ItemSpacing="6" LineSpacing="4" Orientation="Horizontal">
                                         <Button
+                                            AutomationProperties.Name="{Binding RecycleText}"
                                             Classes="vertigo-button neutral match-compact recycle-action match-special"
                                             Classes.selected="{Binding IsRecycling}"
-                                            TabIndex="12"
-                                                Command="{Binding SelectRecycleCommand}"
-                                                AutomationProperties.Name="{Binding RecycleText}">
+                                                TabIndex="12"
+                                                Command="{Binding SelectRecycleCommand}">
                                             <StackPanel Orientation="Horizontal" Spacing="6">
                                                 <Path Width="17" Height="17" Stretch="Uniform" StrokeThickness="1.7"
                                                       Stroke="{DynamicResource ColorMatchRecycleText}"
                                                       Data="{StaticResource IconRecycle}"/>
-                                                <TextBlock Text="{Binding RecycleResourceText}" FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource ColorMatchRecycleText}"/>
+                                                <TextBlock
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource ColorMatchRecycleText}"
+                                                    Text="{Binding RecycleResourceText}"/>
                                             </StackPanel>
                                         </Button>
                                         <Button
-                                            Classes="vertigo-button neutral match-compact inversion-action match-special"
-                                            Classes.selected="{Binding IsInverting}"
-                                            TabIndex="13"
-                                                Command="{Binding SelectInversionCommand}"
-                                                ToolTip.Tip="{Binding InversionText}"
-                                                AutomationProperties.Name="{Binding InversionResourceText}">
+                                            ToolTip.Tip="{Binding InversionText}"
+                                            AutomationProperties.Name="{Binding InversionResourceText}"
+                                            Classes="vertigo-button neutral match-compact inversion-action
+                                                match-special"
+                                                Classes.selected="{Binding IsInverting}"
+                                                TabIndex="13"
+                                                Command="{Binding SelectInversionCommand}">
                                             <StackPanel Orientation="Horizontal" Spacing="6">
                                                 <Path Width="17" Height="17" Stretch="Uniform" StrokeThickness="1.7"
                                                       Stroke="{DynamicResource ColorMatchInversionText}"
                                                       Data="{StaticResource IconInversion}"/>
-                                                <TextBlock Text="{Binding InversionResourceText}" FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource ColorMatchInversionText}"/>
+                                                <TextBlock
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource ColorMatchInversionText}"
+                                                    Text="{Binding InversionResourceText}"/>
                                             </StackPanel>
                                         </Button>
                                     </WrapPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                                        <Button Classes="vertigo-button primary match-compact" TabIndex="14"
-                                                IsVisible="{Binding IsSpecialActionSelected}"
-                                                Content="{Binding ConfirmSpecialActionText}"
-                                                Command="{Binding ConfirmSpecialActionCommand}"/>
+                                        <Button
+                                            Classes="vertigo-button primary match-compact"
+                                            IsVisible="{Binding IsSpecialActionSelected}"
+                                            TabIndex="14"
+                                            Command="{Binding ConfirmSpecialActionCommand}"
+                                            Content="{Binding ConfirmSpecialActionText}"/>
                                         <Button Classes="vertigo-button neutral match-compact" TabIndex="15"
-                                                Content="{Binding ClearSelectionText}"
-                                                Command="{Binding ClearModuleSelectionCommand}"/>
+                                                Command="{Binding ClearModuleSelectionCommand}"
+                                                Content="{Binding ClearSelectionText}"/>
                                     </StackPanel>
                                 </Grid>
-                                <TextBlock Grid.Row="1" x:Name="lblActionStatus" Text="{Binding ActionStatusText}"
-                                           TextWrapping="Wrap" MinHeight="18" FontSize="12"
-                                           Foreground="{DynamicResource ColorTextSecondary}"
-                                           AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock
+                                    x:Name="lblActionStatus"
+                                    Grid.Row="1"
+                                    AutomationProperties.LiveSetting="Polite"
+                                    TextWrapping="Wrap"
+                                    MinHeight="18"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource ColorTextSecondary}"
+                                    Text="{Binding ActionStatusText}"/>
                             </Grid>
                         </Grid>
                     </Border>
                 </Grid>
             </Border>
         </ScrollViewer>
-        <ScrollViewer x:Name="scrRoundSummary" IsVisible="{Binding Results.ShowRoundDetails}"
-                      IsEnabled="{Binding !IsExitConfirmationOpen}" Margin="18,82,18,18"
-                      MaxWidth="680" MaxHeight="420" VerticalAlignment="Top"
-                      ScrollViewer.IsScrollChainingEnabled="False"
+        <ScrollViewer x:Name="scrRoundSummary" ScrollViewer.IsScrollChainingEnabled="False"
+                      IsVisible="{Binding Results.ShowRoundDetails}" IsEnabled="{Binding !IsExitConfirmationOpen}"
+                      Margin="18,82,18,18" MaxWidth="680" MaxHeight="420"
+                      VerticalAlignment="Top"
                       HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <views:MatchResultsView DataContext="{Binding Results}"/>
         </ScrollViewer>
-        <ScrollViewer IsVisible="{Binding HasExpulsionPrompts}" IsEnabled="{Binding !IsExitConfirmationOpen}"
-                      Margin="12,82,18,12" Width="{StaticResource ExpulsionPromptWidth}" MaxHeight="235"
-                      HorizontalAlignment="Right" VerticalAlignment="Top"
-                      ScrollViewer.IsScrollChainingEnabled="False"
-                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer
+            ScrollViewer.IsScrollChainingEnabled="False"
+            IsVisible="{Binding HasExpulsionPrompts}"
+            IsEnabled="{Binding !IsExitConfirmationOpen}"
+            Margin="12,82,18,12"
+            Width="{StaticResource ExpulsionPromptWidth}"
+            MaxHeight="235"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
             <ItemsControl ItemsSource="{Binding ExpulsionPrompts}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="rows:MatchExpulsionPrompt">
@@ -849,22 +946,22 @@
                             <StackPanel Spacing="6">
                                 <TextBlock Classes="vertigo-section" TextWrapping="Wrap" Text="{Binding Heading}"/>
                                 <TextBlock Classes="vertigo-secondary" Text="{Binding CountText}"/>
-                                <ContentControl Classes="vertigo-message status compact"
-                                                IsVisible="{Binding HasStatus}"
-                                                AutomationProperties.LiveSetting="Polite">
+                                <ContentControl AutomationProperties.LiveSetting="Polite"
+                                                Classes="vertigo-message status compact"
+                                                IsVisible="{Binding HasStatus}">
                                     <TextBlock Classes="vertigo-message-text" Text="{Binding StatusText}"/>
                                 </ContentControl>
                                 <WrapPanel ItemSpacing="{DynamicResource Space8}"
                                            LineSpacing="{DynamicResource Space4}">
                                     <Button Classes="vertigo-button danger match-compact"
-                                            IsVisible="{Binding CanRespond}" Content="{Binding AcceptText}"
-                                            Command="{Binding AcceptCommand}"/>
+                                            IsVisible="{Binding CanRespond}" Command="{Binding AcceptCommand}"
+                                            Content="{Binding AcceptText}"/>
                                     <Button Classes="vertigo-button neutral match-compact"
-                                            IsVisible="{Binding CanRespond}" Content="{Binding RejectText}"
-                                            Command="{Binding RejectCommand}"/>
+                                            IsVisible="{Binding CanRespond}" Command="{Binding RejectCommand}"
+                                            Content="{Binding RejectText}"/>
                                     <Button Classes="vertigo-button neutral match-compact"
-                                            IsVisible="{Binding CanHide}" Content="{Binding HideText}"
-                                            Command="{Binding HideCommand}"/>
+                                            IsVisible="{Binding CanHide}" Command="{Binding HideCommand}"
+                                            Content="{Binding HideText}"/>
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
@@ -880,17 +977,17 @@
             <StackPanel Spacing="{DynamicResource Space16}">
                 <TextBlock Classes="vertigo-section" TextWrapping="Wrap" Text="{Binding ExitConfirmTitleText}"/>
                 <TextBlock Classes="vertigo-body" TextWrapping="Wrap" Text="{Binding ExitConfirmBodyText}"/>
-                <ContentControl Classes="vertigo-message"
-                                IsVisible="{Binding HasExitError}"
-                                AutomationProperties.LiveSetting="Assertive">
+                <ContentControl AutomationProperties.LiveSetting="Assertive"
+                                Classes="vertigo-message"
+                                IsVisible="{Binding HasExitError}">
                     <TextBlock Classes="vertigo-message-text" Text="{Binding ExitErrorMessage}"/>
                 </ContentControl>
                 <WrapPanel HorizontalAlignment="Right"
                            ItemSpacing="{DynamicResource Space8}" LineSpacing="{DynamicResource Space8}">
-                    <Button Content="{Binding CancelText}" Command="{Binding CancelExitCommand}"
-                            Classes="vertigo-button neutral" TabIndex="7"/>
-                    <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmExitCommand}"
-                            Classes="vertigo-button danger" TabIndex="8"/>
+                    <Button Classes="vertigo-button neutral" TabIndex="7"
+                            Command="{Binding CancelExitCommand}" Content="{Binding CancelText}"/>
+                    <Button Classes="vertigo-button danger" TabIndex="8"
+                            Command="{Binding ConfirmExitCommand}" Content="{Binding ConfirmText}"/>
                 </WrapPanel>
             </StackPanel>
         </Border>

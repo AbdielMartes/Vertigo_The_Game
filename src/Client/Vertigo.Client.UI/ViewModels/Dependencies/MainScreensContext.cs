@@ -1,4 +1,9 @@
 namespace Vertigo.Client.UI.ViewModels.Dependencies;
 
-public sealed record MainScreensContext(LobbyViewModel Lobby, SettingsViewModel Settings,
-    ProfileViewModel Profile, RankingViewModel Ranking);
+public sealed class MainScreensContext
+{
+    public required LobbyViewModel Lobby { get; init; }
+    public required SettingsViewModel Settings { get; init; }
+    public required ProfileViewModel Profile { get; init; }
+    public required RankingViewModel Ranking { get; init; }
+}

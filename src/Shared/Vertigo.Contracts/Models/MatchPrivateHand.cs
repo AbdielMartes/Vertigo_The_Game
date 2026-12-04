@@ -1,4 +1,5 @@
 using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 
 namespace Vertigo.Contracts.Models;
 
@@ -29,8 +30,9 @@ public sealed class MatchPrivateHand
     [DataMember(EmitDefaultValue = false)]
     public int? RecyclesRemaining { get; set; }
 
-    [DataMember(EmitDefaultValue = false)]
-    public bool InversionAvailable { get; set; }
+    [DataMember(Name = "InversionAvailable", EmitDefaultValue = false)]
+    [JsonPropertyName("InversionAvailable")]
+    public bool IsInversionAvailable { get; set; }
 
     [DataMember(EmitDefaultValue = false)]
     public MatchAvailableActions? AvailableActions { get; set; }

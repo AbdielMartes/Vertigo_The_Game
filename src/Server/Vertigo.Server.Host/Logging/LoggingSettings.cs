@@ -8,6 +8,7 @@ internal static class LoggingSettings
     public const string TechnicalMinimumLevelKey = "Logging:TechnicalMinimumLevel";
     public const string FrameworkMinimumLevelKey = "Logging:FrameworkMinimumLevel";
     public const string EventCategoryProperty = "EventCategory";
+    public const string CorrelationProperty = "CorrelationId";
     public const string SecurityCategory = "Security";
     public const long MaximumFileSizeBytes = 10L * 1024 * 1024;
     public const int TechnicalRetainedFileCount = 30;

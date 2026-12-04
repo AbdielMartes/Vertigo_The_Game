@@ -4,7 +4,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Vertigo.Client.UI.ViewModels;
 
 namespace Vertigo.Client.UI.Views;
@@ -56,31 +55,31 @@ public partial class AccessView : UserControl
     {
         if (_access is not null)
         {
-            _access.PropertyChanged -= OnAccessPropertyChanged;
-            _access.Connection.ConnectionSaved -= OnConnectionSaved;
+            _access.PropertyChanged -= HandleAccessPropertyChanged;
+            _access.Connection.ConnectionSaved -= HandleConnectionConnectionSaved;
         }
 
         _access = access;
         if (_access is not null)
         {
-            _access.PropertyChanged += OnAccessPropertyChanged;
-            _access.Connection.ConnectionSaved += OnConnectionSaved;
+            _access.PropertyChanged += HandleAccessPropertyChanged;
+            _access.Connection.ConnectionSaved += HandleConnectionConnectionSaved;
         }
     }
 
-    private void OnAccessPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    private void HandleAccessPropertyChanged(object? sender, PropertyChangedEventArgs eventArgs)
     {
-        if (args.PropertyName == nameof(AccessViewModel.IsRegistering))
+        if (eventArgs.PropertyName == nameof(AccessViewModel.IsRegistering))
         {
             ResetPasswordVisibility();
             scrollAccessContent.Offset = default;
             Dispatcher.UIThread.Post(FocusUsername);
         }
-        else if (args.PropertyName == nameof(AccessViewModel.IsVerificationOpen))
+        else if (eventArgs.PropertyName == nameof(AccessViewModel.IsVerificationOpen))
         {
             Dispatcher.UIThread.Post(FocusUsername);
         }
-        else if (args.PropertyName == nameof(AccessViewModel.IsClosing) && _access?.IsClosing == true)
+        else if (eventArgs.PropertyName == nameof(AccessViewModel.IsClosing) && _access?.IsClosing == true)
         {
             btnConnectionSettings.Flyout?.Hide();
         }
@@ -109,34 +108,34 @@ public partial class AccessView : UserControl
         }
     }
 
-    private void OnConfigureConnection(object? sender, RoutedEventArgs args)
+    private void HandleConfigureConnectionClick(object? sender, RoutedEventArgs eventArgs)
     {
         btnConnectionSettings.Flyout?.ShowAt(btnConnectionSettings);
     }
 
-    private void OnSettingsOpened(object? sender, EventArgs args)
+    private void HandleSettingsOpened(object? sender, EventArgs eventArgs)
     {
         Control initial = _access?.Connection.HostExternallyManaged == true ? rdoSettingsLanguage : txtConnectionHost;
         Dispatcher.UIThread.Post(() => initial.Focus());
     }
 
-    private void OnSettingsClosed(object? sender, EventArgs args)
+    private void HandleSettingsClosed(object? sender, EventArgs eventArgs)
     {
         _access?.Connection.DiscardEdits();
     }
 
-    private void OnCancelSettings(object? sender, RoutedEventArgs args)
+    private void HandleCancelSettingsClick(object? sender, RoutedEventArgs eventArgs)
     {
         btnConnectionSettings.Flyout?.Hide();
     }
 
-    private void OnConnectionSaved(object? sender, EventArgs args)
+    private void HandleConnectionConnectionSaved(object? sender, EventArgs eventArgs)
     {
         btnConnectionSettings.Flyout?.Hide();
         Dispatcher.UIThread.Post(FocusUsername);
     }
 
-    private void OnExit(object? sender, RoutedEventArgs args)
+    private void HandleExitClick(object? sender, RoutedEventArgs eventArgs)
     {
         if (TopLevel.GetTopLevel(this) is Window window)
         {
@@ -144,15 +143,15 @@ public partial class AccessView : UserControl
         }
     }
 
-    private void OnAccessSizeChanged(object? sender, SizeChangedEventArgs args)
+    private void HandleAccessSizeChanged(object? sender, SizeChangedEventArgs eventArgs)
     {
-        bool showIllustration = args.NewSize.Width >= IllustrationBreakpoint;
+        bool showIllustration = eventArgs.NewSize.Width >= IllustrationBreakpoint;
         brdAccessHero.IsVisible = showIllustration;
         gridAccessContent.ColumnDefinitions[0].Width = showIllustration
             ? new GridLength(IllustrationColumnWeight, GridUnitType.Star)
             : new GridLength(0);
         gridAccessContent.ColumnSpacing = showIllustration ? ContentColumnSpacing : 0;
-        scrollConnectionSettings.MaxHeight = Math.Clamp(args.NewSize.Height - SettingsChromeHeight,
+        scrollConnectionSettings.MaxHeight = Math.Clamp(eventArgs.NewSize.Height - SettingsChromeHeight,
             SettingsMinimumHeight, SettingsMaximumHeight);
     }
 }

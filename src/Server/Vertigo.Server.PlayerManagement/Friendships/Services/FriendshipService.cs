@@ -75,7 +75,7 @@ public class FriendshipService : IFriendshipService
         {
             SenderId = senderPlayerId,
             ResponderId = identity.PlayerId,
-            Accept = accept
+            IsAccepted = accept
         };
 
         return _commands.DecideFriendshipForPlayer(decision);

@@ -25,7 +25,7 @@ public sealed class MatchRecoveryNetTcpTests
             await using LobbyHarness server = await LobbyHarness.StartAsync(recovery: journal, clock: clock);
             (string firstCode, string firstToken, MatchObservation first) = StartGuestMatch(server);
             (string secondCode, string secondToken, MatchObservation second) = StartGuestMatch(server);
-            clock.Now = first.TurnDeadlineUtc!.Value;
+            clock.Now = TestValue.Require(first.TurnDeadlineUtc);
             string matchPath = Path.Combine(storage.FullName, "matches-v1", first.MatchId.ToString("N"));
             string blocked = Path.Combine(matchPath, "0000000001.event.json.pending");
             Directory.CreateDirectory(blocked);
@@ -151,12 +151,12 @@ public sealed class MatchRecoveryNetTcpTests
         Assert.NotNull(delta.Hand);
         MatchRead received = MatchReads.Apply(delta, baseline, guestHand.PlayerId);
         MatchObservation board = received.Board;
-        AssertHand(guestHand, received.Hand!);
+        AssertHand(guestHand, TestValue.Require(received.Hand));
         Assert.Equal(saved.MatchId, board.MatchId);
         Assert.Equal(saved.CurrentTurnPlayerId, board.CurrentTurnPlayerId);
         Assert.Equal(saved.Piles.Select(pile => (pile.TopCardNumber, pile.CardCount)),
             board.Piles.Select(pile => (pile.TopCardNumber, pile.CardCount)));
-        Assert.InRange(board.TurnDeadlineUtc!.Value - board.ServerTimeUtc!.Value,
+        Assert.InRange(TestValue.Require(board.TurnDeadlineUtc) - TestValue.Require(board.ServerTimeUtc),
             TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
         Assert.Empty(restored.GetPreparation(code, registeredToken).DisconnectedPlayerIds);
         AssertHand(guestHand, restored.GetMatchPrivateHand(code, guestToken));
@@ -176,20 +176,20 @@ public sealed class MatchRecoveryNetTcpTests
 
         Assert.NotNull(update.Piles);
         Assert.NotNull(update.RecentMoves);
-        MatchRead merged = MatchReads.Apply(update, before, before.Hand!.PlayerId);
+        MatchRead merged = MatchReads.Apply(update, before, TestValue.Require(before.Hand).PlayerId);
         MatchObservation full = lobby.ReadBoard(access.Code, access.Token);
         Assert.Equal(full.Revision, merged.Board.Revision);
         Assert.Equal(full.CurrentTurnPlayerId, merged.Board.CurrentTurnPlayerId);
         Assert.Equal(full.Piles.Select(pile => (pile.TopCardNumber, pile.CardCount)),
             merged.Board.Piles.Select(pile => (pile.TopCardNumber, pile.CardCount)));
-        AssertHand(lobby.GetMatchPrivateHand(access.Code, access.Token), merged.Hand!);
+        AssertHand(lobby.GetMatchPrivateHand(access.Code, access.Token), TestValue.Require(merged.Hand));
     }
 
     private static MatchObservation AdvanceTurn(ILobbyService lobby, (MatchObservation Board, string Code) match,
         string token)
     {
         MatchObservation board = match.Board;
-        int top = board.Piles[0].TopCardNumber!.Value;
+        int top = TestValue.Require(board.Piles[0].TopCardNumber);
         int card = lobby.GetMatchPrivateHand(match.Code, token).Cards
             .FirstOrDefault(number => number > top && number - top <= 10);
         MatchActionReceipt receipt;

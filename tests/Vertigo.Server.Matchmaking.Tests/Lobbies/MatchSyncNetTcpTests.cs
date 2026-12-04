@@ -80,7 +80,7 @@ public sealed class MatchSyncNetTcpTests
         Assert.Null(delta.Turn);
         Assert.Null(delta.RecentMoves);
         Assert.Null(delta.Hand);
-        Assert.Equal(before.Hand!.Cards, after.Hand!.Cards);
+        Assert.Equal(TestValue.Require(before.Hand).Cards, TestValue.Require(after.Hand).Cards);
         Assert.Equal(before.Board.TurnDeadlineUtc, after.Board.TurnDeadlineUtc);
         Assert.True(after.Board.ServerTimeUtc >= before.Board.ServerTimeUtc);
         long deltaBytes = Bytes(request) + Bytes(delta);
@@ -100,7 +100,7 @@ public sealed class MatchSyncNetTcpTests
         Assert.Null(full.BaseRevision);
         MatchRead state = MatchReads.Apply(full, null, playerId);
         Assert.Equal(request.MatchId, state.Board.MatchId);
-        Assert.Equal(playerId, state.Hand!.PlayerId);
+        Assert.Equal(playerId, TestValue.Require(state.Hand).PlayerId);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.UnitTests.Sessions;
 
@@ -26,7 +27,7 @@ public sealed class SessionCoordinatorTests
     }
 
     [Fact]
-    public void Logout_Failed_KeepsSession()
+    public void Logout_Failed_RejectsIsSuccess()
     {
         PlayerSession state = new(TimeProvider.System);
         UserSession active = PlayerSessionTests.CreateSession("current");
@@ -38,6 +39,20 @@ public sealed class SessionCoordinatorTests
         ClientResult<bool> result = coordinator.Logout();
 
         Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public void Logout_Failed_MatchesPlayerIdPlayerId()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        UserSession active = PlayerSessionTests.CreateSession("current");
+        state.SetSession(active);
+        FakeAuthClient client = new() { LogoutResult =
+            ClientResult<bool>.TechnicalFailure(FailureKind.ServerUnreachable) };
+        SessionCoordinator coordinator = new(client, state);
+
+        ClientResult<bool> result = coordinator.Logout();
+
         Assert.Equal(active.PlayerId, state.PlayerId);
     }
 
@@ -120,7 +135,7 @@ public sealed class SessionCoordinatorTests
     {
         PlayerSession state = new(TimeProvider.System);
         state.SetSession(PlayerSessionTests.CreateSession("old"));
-        long generation = state.Generation!.Value;
+        long generation = TestValue.Require(state.Generation);
         TaskCompletionSource arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new(false);
         FakeAuthClient client = new()
@@ -147,7 +162,7 @@ public sealed class SessionCoordinatorTests
     }
 
     [Fact]
-    public void BeginSignIn_ProvisionalChallengeDoesNotSetSessionAndConfirmationDoes()
+    public void BeginSignIn_ProvisionalChallenge_SetsSessionOnlyAfterConfirmation()
     {
         PlayerSession state = new(TimeProvider.System);
         AccessChallenge challenge = new() { OperationId = Guid.NewGuid(), ChallengeId = Guid.NewGuid() };
@@ -168,7 +183,7 @@ public sealed class SessionCoordinatorTests
     }
 
     [Fact]
-    public async Task ConfirmSignIn_AfterCancellationDiscardsLateServerSession()
+    public async Task ConfirmSignIn_AfterCancellation_DiscardsLateServerSession()
     {
         PlayerSession state = new(TimeProvider.System);
         TaskCompletionSource arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -201,11 +216,12 @@ public sealed class SessionCoordinatorTests
     }
 
     [Fact]
-    public void BeginSignIn_UnverifiedDestinationRejectsRequestWithoutOpeningRemoteCall()
+    public void BeginSignIn_UnverifiedDestination_RejectsWithoutRemoteCall()
     {
         PlayerSession state = new(TimeProvider.System);
         FakeAuthClient remote = new();
-        SessionCoordinator coordinator = new(remote, state, new Vertigo.Client.Networking.Transport.ActiveServerConnection(state));
+        SessionCoordinator coordinator = new(remote, state,
+            new Vertigo.Client.Networking.Transport.ActiveServerConnection(state));
 
         Assert.Equal(FailureKind.ConfigurationFailure, coordinator.BeginSignIn(new LoginCredentials()).Failure);
         Assert.False(state.IsAuthenticated);
@@ -234,10 +250,22 @@ public sealed class SessionCoordinatorTests
         public Func<AccessConfirmation, ClientResult<SignInStep>>? OnConfirm { get; init; }
         public string? Discarded { get; private set; }
 
-        public ClientResult<SignInStep> BeginSignIn(LoginCredentials request) => BeginResult;
-        public ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation request) => OnConfirm!(request);
-        public ClientResult<AccessChallenge> ResendAccess(Guid operationId) => ClientResult<AccessChallenge>.Success(new());
-        public ClientResult<bool> CancelAccess(Guid operationId) => ClientResult<bool>.Success(true);
+        public ClientResult<SignInStep> BeginSignIn(LoginCredentials request)
+        {
+            return BeginResult;
+        }
+        public ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation request)
+        {
+            return TestValue.Require(OnConfirm)(request);
+        }
+        public ClientResult<AccessChallenge> ResendAccess(Guid operationId)
+        {
+            return ClientResult<AccessChallenge>.Success(new());
+        }
+        public ClientResult<bool> CancelAccess(Guid operationId)
+        {
+            return ClientResult<bool>.Success(true);
+        }
         public ClientResult<bool> DiscardSession(string sessionToken)
         {
             Discarded = sessionToken;

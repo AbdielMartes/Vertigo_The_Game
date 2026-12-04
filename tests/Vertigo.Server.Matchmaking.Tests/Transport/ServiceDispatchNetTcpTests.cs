@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.ServiceModel;
 using System.ServiceModel.Channels;
+using System.Text.Json;
 using System.Xml;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -115,6 +116,9 @@ public sealed class ServiceDispatchNetTcpTests
                 line => line.Contains("ServicePersistenceFailed", StringComparison.Ordinal));
             Assert.Contains("GetRanking", entry, StringComparison.Ordinal);
             Assert.Contains("SqliteException", entry, StringComparison.Ordinal);
+            using JsonDocument diagnostic = JsonDocument.Parse(entry);
+            Assert.NotEqual(Guid.Empty, diagnostic.RootElement.GetProperty("Properties")
+                .GetProperty(LoggingSettings.CorrelationProperty).GetGuid());
             Assert.DoesNotContain(entries, line => line.Contains("no such table", StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain(
                 entries,

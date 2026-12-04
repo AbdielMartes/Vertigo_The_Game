@@ -10,9 +10,9 @@
         <StackPanel Margin="{DynamicResource MarginScreen}"
                     Spacing="{DynamicResource Space24}" MaxWidth="560">
             <DockPanel LastChildFill="True">
-                <Button DockPanel.Dock="Left" Classes="vertigo-button neutral"
-                        Command="{Binding BackCommand}" TabIndex="0"
-                        AutomationProperties.Name="{Binding BackText}">
+                <Button DockPanel.Dock="Left" AutomationProperties.Name="{Binding BackText}"
+                        Classes="vertigo-button neutral" TabIndex="0"
+                        Command="{Binding BackCommand}">
                     <Path Classes="vertigo-icon" Data="{StaticResource IconBack}"/>
                 </Button>
                 <TextBlock Classes="vertigo-title" Margin="24,0,0,0"
@@ -21,18 +21,18 @@
             <Border Classes="vertigo-card">
                 <StackPanel Spacing="{DynamicResource Space16}">
                     <TextBlock Classes="vertigo-section" Text="{Binding LanguageText}"/>
-                    <ComboBox Classes="vertigo-input" HorizontalAlignment="Stretch"
-                              SelectedIndex="{Binding LanguageIndex, Mode=TwoWay}" TabIndex="1"
-                              AutomationProperties.Name="{Binding LanguageText}">
+                    <ComboBox AutomationProperties.Name="{Binding LanguageText}" Classes="vertigo-input"
+                              HorizontalAlignment="Stretch" SelectedIndex="{Binding LanguageIndex, Mode=TwoWay}"
+                              TabIndex="1">
                         <ComboBoxItem Content="{Binding SpanishText}"/>
                         <ComboBoxItem Content="{Binding EnglishText}"/>
                     </ComboBox>
-                    <Button Classes="vertigo-button primary" HorizontalAlignment="Right" Command="{Binding SaveCommand}"
-                            Content="{Binding SaveText}" TabIndex="2"/>
-                    <ContentControl Classes="vertigo-message"
+                    <Button Classes="vertigo-button primary" HorizontalAlignment="Right" TabIndex="2"
+                            Command="{Binding SaveCommand}" Content="{Binding SaveText}"/>
+                    <ContentControl AutomationProperties.LiveSetting="Assertive"
+                                    Classes="vertigo-message"
                                     IsVisible="{Binding ErrorMessage,
-                                               Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                    AutomationProperties.LiveSetting="Assertive">
+                                               Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                         <TextBlock Classes="vertigo-message-text" Text="{Binding ErrorMessage}"/>
                     </ContentControl>
                 </StackPanel>

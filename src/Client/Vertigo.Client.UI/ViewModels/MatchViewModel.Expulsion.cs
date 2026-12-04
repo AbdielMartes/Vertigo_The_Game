@@ -120,20 +120,36 @@ public sealed partial class MatchViewModel
             : string.Format(_text.Get("Match.Expulsion.Notice"), target.Username);
         string counts = string.Format(_text.Get("Match.Expulsion.Count"),
             ballot.VoteCount, ballot.RejectedCount, _voting.RequiredVotes);
-        string status = ballot.IsRejected ? _text.Get("Match.Expulsion.Rejected")
-            : voted ? _text.Get("Match.Expulsion.Recorded") : string.Empty;
+        string status = string.Empty;
+        if (ballot.IsRejected)
+        {
+            status = _text.Get("Match.Expulsion.Rejected");
+        }
+        else if (voted)
+        {
+            status = _text.Get("Match.Expulsion.Recorded");
+        }
 
         MatchExpulsionPrompt? previous = ExpulsionPrompts.FirstOrDefault(prompt => prompt.BallotId == id);
-        return new MatchExpulsionPrompt(id, heading, counts, status, !isTarget && !voted && !ballot.IsRejected,
-            voted || ballot.IsRejected, _text.Get("Match.Expulsion.Accept"), _text.Get("Match.Expulsion.Reject"),
-            _text.Get("Match.Expulsion.Hide"),
-            previous?.AcceptCommand ?? new AsyncRelayCommand(
+        return new MatchExpulsionPrompt
+        {
+            BallotId = id,
+            Heading = heading,
+            CountText = counts,
+            StatusText = status,
+            CanRespond = !isTarget && !voted && !ballot.IsRejected,
+            CanHide = voted || ballot.IsRejected,
+            AcceptText = _text.Get("Match.Expulsion.Accept"),
+            RejectText = _text.Get("Match.Expulsion.Reject"),
+            HideText = _text.Get("Match.Expulsion.Hide"),
+            AcceptCommand = previous?.AcceptCommand ?? new AsyncRelayCommand(
                 () => SubmitExpulsionAsync(targetId, MatchExpulsionDecision.Accept, id),
                 () => CanRespondToExpulsion(targetId, id)),
-            previous?.RejectCommand ?? new AsyncRelayCommand(
+            RejectCommand = previous?.RejectCommand ?? new AsyncRelayCommand(
                 () => SubmitExpulsionAsync(targetId, MatchExpulsionDecision.Reject, id),
                 () => CanRespondToExpulsion(targetId, id)),
-            previous?.HideCommand ?? new RelayCommand(() => HideExpulsionPrompt(id)));
+            HideCommand = previous?.HideCommand ?? new RelayCommand(() => HideExpulsionPrompt(id))
+        };
     }
 
     private void HideExpulsionPrompt(long ballotId)

@@ -19,9 +19,9 @@
                               Data="{StaticResource IconWarning}"/>
                         <ContentPresenter x:Name="PART_ContentPresenter"
                                           Grid.Column="1"
-                                          Content="{TemplateBinding Content}"
                                           ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          Content="{TemplateBinding Content}"/>
                     </Grid>
                 </Border>
             </ControlTemplate>

@@ -12,13 +12,13 @@ public sealed class LobbyMembershipTests
         Guid playerId = Guid.NewGuid();
         LobbyState lobby = CreateLobby(playerId);
 
-        bool member = lobby.Contains(playerId);
+        bool member = lobby.HasMember(playerId);
 
         Assert.True(member);
     }
 
     [Fact]
-    public void DisconnectSession_InGame_RetainsMembershipForResume()
+    public void DisconnectSession_InGame_ConfirmsHasMember()
     {
         Guid playerId = Guid.NewGuid();
         LobbyState lobby = CreateLobby(playerId);
@@ -26,7 +26,18 @@ public sealed class LobbyMembershipTests
 
         lobby.DisconnectSession("session-1");
 
-        Assert.True(lobby.Contains(playerId));
+        Assert.True(lobby.HasMember(playerId));
+    }
+
+    [Fact]
+    public void DisconnectSession_InGame_ConfirmsIsInGame()
+    {
+        Guid playerId = Guid.NewGuid();
+        LobbyState lobby = CreateLobby(playerId);
+        lobby.StartMatch(Guid.NewGuid());
+
+        lobby.DisconnectSession("session-1");
+
         Assert.True(lobby.ToPreparation().IsInGame);
     }
 
@@ -38,7 +49,7 @@ public sealed class LobbyMembershipTests
 
         lobby.Remove(playerId);
 
-        Assert.False(lobby.Contains(playerId));
+        Assert.False(lobby.HasMember(playerId));
     }
 
     private static LobbyState CreateLobby(Guid playerId)

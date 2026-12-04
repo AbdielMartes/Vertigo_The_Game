@@ -5,13 +5,25 @@ using Vertigo.Server.DataAccess.Verification;
 
 namespace Vertigo.Server.PlayerManagement.Verification;
 
-public sealed class EmailVerificationDelivery(IEmailSender sender, EmailTemplates templates, EmailVerificationPolicy policy)
+public sealed class EmailVerificationDelivery
 {
+    private readonly IEmailSender _sender;
+    private readonly EmailTemplates _templates;
+    private readonly EmailVerificationPolicy _policy;
+
+    public EmailVerificationDelivery(IEmailSender sender, EmailTemplates templates,
+    EmailVerificationPolicy policy)
+    {
+        _sender = sender;
+        _templates = templates;
+        _policy = policy;
+    }
+
     internal void Send(EmailVerificationIntent intent, string code, CancellationToken cancellationToken)
     {
-        EmailContent content = templates.RenderVerification(SelectTemplate(intent.Purpose), intent.Culture,
-            (code, policy.ValidityMinutes));
-        sender.Send(new EmailMessage(intent.Recipient, content), cancellationToken);
+        EmailContent content = _templates.RenderVerification(SelectTemplate(intent.Purpose), intent.Culture,
+            (code, _policy.ValidityMinutes));
+        _sender.Send(new EmailMessage(intent.Recipient, content), cancellationToken);
     }
 
     private static EmailTemplate SelectTemplate(EmailVerificationPurpose purpose)

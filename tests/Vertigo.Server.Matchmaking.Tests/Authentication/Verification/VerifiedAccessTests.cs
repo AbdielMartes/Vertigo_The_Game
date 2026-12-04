@@ -8,17 +8,18 @@ using Vertigo.Server.CrossCutting.Email.Exceptions;
 using Vertigo.Server.CrossCutting.Email.Interfaces;
 using Vertigo.Server.CrossCutting.Email.Templates;
 using Vertigo.Server.CrossCutting.Security.Implementations;
+using Vertigo.Server.DataAccess.Access;
 using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Repositories.Implementations;
 using Vertigo.Server.DataAccess.Verification;
-using Vertigo.Server.DataAccess.Access;
 using Vertigo.Server.Matchmaking.Tests.Email.Fakes;
 using Vertigo.Server.Matchmaking.Tests.Email.Verification;
 using Vertigo.Server.Matchmaking.Tests.Persistence;
 using Vertigo.Server.PlayerManagement.Authentication.Services;
 using Vertigo.Server.PlayerManagement.Authentication.Verification;
 using Vertigo.Server.PlayerManagement.Verification;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Authentication.Verification;
 
@@ -28,7 +29,7 @@ public sealed class VerifiedAccessTests
     private static readonly TimeSpan CheckDeadline = TimeSpan.FromSeconds(15);
 
     [SqlServerFact]
-    public void Register_PendingAccountIsAbsentAndOnlyVerifiedConfirmationCreatesIt()
+    public void Register_PendingChallenge_CreatesAccountOnlyAfterVerification()
     {
         using Fixture fixture = new();
         AccountRegistration input = Registration();
@@ -52,7 +53,7 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public void Register_CancelAndExpiryLeaveNoAccountAndDoNotResetBudgets()
+    public void Register_CancelAndExpiry_LeaveNoAccountAndRetainBudgets()
     {
         using Fixture fixture = new();
         using VertigoDatabaseContext database = fixture.Open();
@@ -70,7 +71,8 @@ public sealed class VerifiedAccessTests
         AssertFault("AccessVerification.Expired", () => service.ConfirmRegistration(fixture.Proof(second)));
         AccessChallenge retry = service.Resend(second.OperationId, Source);
         AssertFault("AccessVerification.Revoked", () => service.ConfirmRegistration(
-            new AccessConfirmation { OperationId = second.OperationId, ChallengeId = second.ChallengeId, Code = "invalid" }));
+            new AccessConfirmation { OperationId = second.OperationId, ChallengeId = second.ChallengeId,
+                Code = "invalid" }));
         fixture.Clock.Advance(TimeSpan.FromMinutes(30));
         AssertFault("AccessVerification.InvalidContext", () => service.ConfirmRegistration(fixture.Proof(retry)));
         Assert.Empty(database.Players);
@@ -87,7 +89,8 @@ public sealed class VerifiedAccessTests
         AccountRegistration first = Registration();
         AccessChallenge username = service.BeginRegistration(first, Source);
         fixture.Seed(first, email: Registration().Email);
-        AssertFault(ServiceErrorCodes.UsernameAlreadyRegistered, () => service.ConfirmRegistration(fixture.Proof(username)));
+        AssertFault(ServiceErrorCodes.UsernameAlreadyRegistered, () => service.ConfirmRegistration(fixture.Proof(
+            username)));
 
         AccountRegistration second = Registration();
         AccessChallenge email = service.BeginRegistration(second, Source);
@@ -98,7 +101,7 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public async Task Register_ParallelConfirmationsInsertOneVerifiedAccount()
+    public async Task Register_ParallelConfirmations_InsertOneVerifiedAccount()
     {
         using Fixture fixture = new();
         using VertigoDatabaseContext database = fixture.Open();
@@ -107,12 +110,13 @@ public sealed class VerifiedAccessTests
         string[] outcomes = await Race(fixture, access => access.ConfirmRegistration(proof));
 
         Assert.Single(outcomes, result => result == "ok");
-        Assert.Single(outcomes, result => result is "AccessVerification.InvalidContext" or "AccessVerification.Consumed");
+        Assert.Single(outcomes, result =>
+            result is "AccessVerification.InvalidContext" or "AccessVerification.Consumed");
         Assert.Single(database.Players);
     }
 
     [SqlServerFact]
-    public void SignIn_HistoricalAccountHasNoSessionBeforeCodeAndMayDeclineTrust()
+    public void SignIn_HistoricalAccount_IssuesSessionOnlyAfterCodeAndAllowsNoTrust()
     {
         using Fixture fixture = new();
         AccountRegistration input = Registration();
@@ -138,7 +142,7 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public void SignIn_TrustIsScopedToAccountAndKeyAndExpiresExactlyAtSevenDays()
+    public void SignIn_TrustAccountKeyAndExpiry_RespectsScopeAndSevenDayLimit()
     {
         using Fixture fixture = new();
         AccountRegistration first = Registration();
@@ -159,7 +163,8 @@ public sealed class VerifiedAccessTests
         Assert.NotNull(service.BeginSignIn(Login(second, secret), Source).Challenge);
 
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        VerifiedAccessService otherServer = fixture.Service(database, new EmailVerificationCode(RandomNumberGenerator.GetBytes(32)));
+        VerifiedAccessService otherServer = fixture.Service(database, new EmailVerificationCode(RandomNumberGenerator
+            .GetBytes(32)));
         Assert.NotNull(otherServer.BeginSignIn(remembered, Source).Challenge);
         fixture.Clock.Advance(TimeSpan.FromDays(7) - TimeSpan.FromMinutes(1) - TimeSpan.FromTicks(1));
         Assert.NotNull(service.BeginSignIn(remembered, Source).Session);
@@ -173,7 +178,7 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public async Task SignIn_ParallelConfirmationsIssueOneSessionAndOneTrust()
+    public async Task SignIn_ParallelConfirmations_IssueOneSessionAndOneTrust()
     {
         using Fixture fixture = new();
         AccountRegistration input = Registration();
@@ -185,13 +190,14 @@ public sealed class VerifiedAccessTests
         string[] outcomes = await Race(fixture, access => access.ConfirmSignIn(proof));
 
         Assert.Single(outcomes, result => result == "ok");
-        Assert.Single(outcomes, result => result is "AccessVerification.InvalidContext" or "AccessVerification.Consumed");
+        Assert.Single(outcomes, result =>
+            result is "AccessVerification.InvalidContext" or "AccessVerification.Consumed");
         Assert.Single(database.SessionTokens);
         Assert.Single(database.TrustedDevices);
     }
 
     [SqlServerFact]
-    public void SignIn_ChangedPasswordRevokesTrustAndRejectsOldPendingAccess()
+    public void SignIn_ChangedPassword_RevokesTrustAndRejectsPendingAccess()
     {
         using Fixture fixture = new();
         AccountRegistration input = Registration();
@@ -199,10 +205,11 @@ public sealed class VerifiedAccessTests
         using VertigoDatabaseContext database = fixture.Open();
         VerifiedAccessService service = fixture.Service(database);
         SignInStep first = service.BeginSignIn(Login(input), Source);
-        string trust = Assert.IsType<string>(service.ConfirmSignIn(fixture.Proof(first.Challenge!, trust: true)).DeviceCredential);
+        string trust = Assert.IsType<string>(service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge),
+            trust: true)).DeviceCredential);
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
         SignInStep second = service.BeginSignIn(Login(input), Source);
-        AccessConfirmation stale = fixture.Proof(second.Challenge!);
+        AccessConfirmation stale = fixture.Proof(TestValue.Require(second.Challenge));
 
         string newPassword = StrongPassword();
         string salt = fixture.Hasher.GenerateSalt();
@@ -221,7 +228,7 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public void Register_DatabaseFailureRollsBackConsumptionAndAllowsExplicitConfirmationRetry()
+    public void Register_DatabaseFailure_RollsBackConsumptionAndAllowsConfirmationRetry()
     {
         using Fixture fixture = new();
         using VertigoDatabaseContext database = fixture.Open();
@@ -242,7 +249,7 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public void Register_ConfirmedMailRejectionLeavesNoUsableCode()
+    public void Register_MailDeliveryRejected_LeavesNoUsableCode()
     {
         using Fixture fixture = new();
         using VertigoDatabaseContext database = fixture.Open();
@@ -253,34 +260,43 @@ public sealed class VerifiedAccessTests
 
         AssertFault("AccessVerification.DeliveryFailed", () => service.BeginRegistration(Registration(), Source));
         Assert.Empty(database.Players);
-        Assert.Equal(EmailVerificationState.Revoked, database.EmailVerificationChallenges.AsNoTracking().Single().State);
+        Assert.Equal(EmailVerificationState.Revoked, database.EmailVerificationChallenges.AsNoTracking().Single(
+            ).State);
     }
 
     private static async Task<string[]> Race(Fixture fixture, Action<VerifiedAccessService> confirm)
     {
         using Barrier start = new(2);
-        Task<string> Run() => Task.Run(() =>
+        Task<string> Run()
         {
-            using VertigoDatabaseContext database = fixture.Open();
-            Assert.True(start.SignalAndWait(CheckDeadline));
-            try
+            return Task.Run(() =>
             {
-                confirm(fixture.Service(database));
-                return "ok";
-            }
-            catch (FaultException<ServiceFault> fault)
-            {
-                return fault.Detail.ErrorCode;
-            }
-        });
+                using VertigoDatabaseContext database = fixture.Open();
+                Assert.True(start.SignalAndWait(CheckDeadline));
+                try
+                {
+                    confirm(fixture.Service(database));
+                    return "ok";
+                }
+                catch (FaultException<ServiceFault> ex)
+                {
+                    return ex.Detail.ErrorCode;
+                }
+            });
+        }
 
         return await Task.WhenAll(Run(), Run()).WaitAsync(CheckDeadline);
     }
 
-    private static void AssertFault(string code, Action call) =>
+    private static void AssertFault(string code, Action call)
+    {
         Assert.Equal(code, Assert.Throws<FaultException<ServiceFault>>(call).Detail.ErrorCode);
+    }
 
-    private static string StrongPassword() => "Ab2!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
+    private static string StrongPassword()
+    {
+        return "Ab2!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
+    }
 
     private static AccountRegistration Registration()
     {
@@ -288,12 +304,15 @@ public sealed class VerifiedAccessTests
         string password = StrongPassword();
         return new AccountRegistration
         {
-            Username = username, Email = username + "@example.test", Password = password, PasswordConfirmation = password
+            Username = username, Email = username + "@example.test", Password = password,
+                PasswordConfirmation = password
         };
     }
 
-    private static LoginCredentials Login(AccountRegistration account, string? trust = null) =>
-        new() { Username = account.Username, Password = account.Password, DeviceCredential = trust };
+    private static LoginCredentials Login(AccountRegistration account, string? trust = null)
+    {
+        return new() { Username = account.Username, Password = account.Password, DeviceCredential = trust };
+    }
 
     private sealed class Fixture : IDisposable
     {
@@ -304,13 +323,20 @@ public sealed class VerifiedAccessTests
         internal VerificationTestClock Clock { get; } = new();
         internal FakeEmailSender Mail { get; } = new();
         internal PasswordHasher Hasher { get; } = new();
-        internal VerifiedAccessRepository Records => new(Options, Clock, new EmailVerificationRepository(Options, _policy, Clock));
+        internal VerifiedAccessRepository Records => new(Options, Clock, new EmailVerificationRepository(Options,
+            _policy, Clock));
         internal DbContextOptions<VertigoDatabaseContext> Options =>
             new DbContextOptionsBuilder<VertigoDatabaseContext>().UseSqlServer(_lab.RuntimeConnection).Options;
 
-        internal Fixture() => _lab.Prepare();
+        internal Fixture()
+        {
+            _lab.Prepare();
+        }
 
-        internal VertigoDatabaseContext Open() => new(Options);
+        internal VertigoDatabaseContext Open()
+        {
+            return new(Options);
+        }
 
         internal VerifiedAccessService Service(VertigoDatabaseContext database, EmailVerificationCode? serverKey = null,
             IEmailSender? sender = null)
@@ -319,19 +345,23 @@ public sealed class VerifiedAccessTests
             EmailVerificationRepository verificationStore = new(Options, _policy, Clock);
             EmailVerificationService verification = new(verificationStore, key,
                 new EmailVerificationDelivery(sender ?? Mail, new EmailTemplates(), _policy));
-            AccessCredentials credentials = new(Hasher, new PlayerCredentialsVerifier(new PlayerRepository(database), Hasher), key);
+            AccessCredentials credentials = new(Hasher, new PlayerCredentialsVerifier(new PlayerRepository(database),
+                Hasher), key);
             RegisteredPlayerSessions sessions = new(new SessionTokenRepository(database), new TokenGenerator(), Clock);
             return new VerifiedAccessService(new AccessChallengeFlow(Records, verification, _policy),
                 credentials, new VerifiedSessionIssuer(sessions, credentials, Clock));
         }
 
-        internal AccessConfirmation Proof(AccessChallenge challenge, bool trust = false) => new()
+        internal AccessConfirmation Proof(AccessChallenge challenge, bool trust = false)
         {
-            OperationId = challenge.OperationId,
-            ChallengeId = challenge.ChallengeId,
-            Code = VerificationTestFixture.ReadCode(Mail.Messages[^1].Content.PlainText),
-            TrustDevice = trust
-        };
+            return new()
+            {
+                OperationId = challenge.OperationId,
+                ChallengeId = challenge.ChallengeId,
+                Code = VerificationTestFixture.ReadCode(Mail.Messages[^1].Content.PlainText),
+                HasDeviceTrustConsent = trust
+            };
+        }
 
         internal Guid Seed(AccountRegistration account, string? email = null)
         {
@@ -347,8 +377,14 @@ public sealed class VerifiedAccessTests
             return player.PlayerId;
         }
 
-        internal void Execute(string sql) => _lab.Execute(sql);
+        internal void Execute(string sql)
+        {
+            _lab.Execute(sql);
+        }
 
-        public void Dispose() => _lab.Dispose();
+        public void Dispose()
+        {
+            _lab.Dispose();
+        }
     }
 }

@@ -2,8 +2,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Server.CrossCutting.Configuration;
 using Vertigo.Server.CrossCutting.Email.Interfaces;
-using Vertigo.Server.DataAccess.Verification;
 using Vertigo.Server.DataAccess.Access;
+using Vertigo.Server.DataAccess.Verification;
 using Vertigo.Server.PlayerManagement.Authentication.Verification;
 using Vertigo.Server.PlayerManagement.Registration.Security;
 using Vertigo.Server.PlayerManagement.Verification;
@@ -69,7 +69,8 @@ internal static class EmailVerificationRegistration
         Span<byte> key = stackalloc byte[EmailVerificationPolicy.DigestLength];
         if (!Convert.TryFromBase64String(encoded, key, out int length) || length != key.Length)
         {
-            throw StartupConfigurationError.Create("Email:Verification:HmacKey must be a dedicated 32-byte Base64 key.");
+            throw StartupConfigurationError.Create(
+                "Email:Verification:HmacKey must be a dedicated 32-byte Base64 key.");
         }
 
         return new EmailVerificationCode(key.ToArray());

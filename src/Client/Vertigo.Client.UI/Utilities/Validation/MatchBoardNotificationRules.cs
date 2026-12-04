@@ -5,7 +5,7 @@ namespace Vertigo.Client.UI.Utilities.Validation;
 
 public static class MatchBoardNotificationRules
 {
-    public static bool ShouldRefresh(
+    public static bool IsRefreshRequired(
         MatchBoardChanged? change,
         MatchBoardIdentity currentBoard,
         long currentRevision)

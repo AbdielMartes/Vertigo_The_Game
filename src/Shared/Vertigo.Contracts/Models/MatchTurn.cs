@@ -1,4 +1,5 @@
 using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 
 namespace Vertigo.Contracts.Models;
 
@@ -14,8 +15,9 @@ public sealed class MatchTurn
     [DataMember(EmitDefaultValue = false)]
     public DateTimeOffset? DeadlineUtc { get; set; }
 
-    [DataMember(EmitDefaultValue = false)]
-    public bool InfrastructureSuspended { get; set; }
+    [DataMember(Name = "InfrastructureSuspended", EmitDefaultValue = false)]
+    [JsonPropertyName("InfrastructureSuspended")]
+    public bool IsInfrastructureSuspended { get; set; }
 
     [DataMember]
     public MatchEndReason EndReason { get; set; }

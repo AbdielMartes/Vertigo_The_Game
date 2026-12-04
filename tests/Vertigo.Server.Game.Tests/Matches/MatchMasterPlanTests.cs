@@ -28,7 +28,7 @@ public sealed class MatchMasterPlanTests
         Assert.Equal(48, after.Piles[0].TopCardNumber);
         Assert.Equal(3, after.Piles[0].CardCount);
         Assert.Equal(3, after.Players.Single(player => player.PlayerId == playerId).FloorsBuilt);
-        MatchPrivateHand hand = match.ToPrivateHand(playerId)!;
+        MatchPrivateHand hand = TestValue.Require(match.ToPrivateHand(playerId));
         Assert.Equal(0, hand.MasterPlans);
         Assert.Equal(new[] { 43, 44, 45, 46, 47, 49, 50 }, hand.Cards);
         Assert.Equal(4, after.RecentMoves.Count);
@@ -58,7 +58,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchPrivateHand hand = match.ToPrivateHand(playerId)!;
+        MatchPrivateHand hand = TestValue.Require(match.ToPrivateHand(playerId));
         MatchMasterPlan plan = new(modules, pile, before.Revision);
 
         MatchPlacementResult result = match.TryUseMasterPlan(playerId, plan, Now);
@@ -70,7 +70,7 @@ public sealed class MatchMasterPlanTests
         Assert.Equal(before.Piles[0].CardCount, after.Piles[0].CardCount);
         Assert.Equal(before.Piles[0].TopCardNumber, after.Piles[0].TopCardNumber);
         Assert.Equal(before.RecentMoves.Select(move => move.Revision), after.RecentMoves.Select(move => move.Revision));
-        MatchPrivateHand afterHand = match.ToPrivateHand(playerId)!;
+        MatchPrivateHand afterHand = TestValue.Require(match.ToPrivateHand(playerId));
         Assert.Equal(hand.Cards, afterHand.Cards);
         Assert.Equal(1, afterHand.MasterPlans);
     }
@@ -96,8 +96,8 @@ public sealed class MatchMasterPlanTests
         MatchRoundPlayerScore score = summary.Players.Single(entry => entry.PlayerId == playerId);
         Assert.Equal((3, 10, 13), (score.FloorsBuilt, score.BonusFloors, score.TotalFloors));
         Assert.Equal(modules, after.RecentMoves[^1].CardNumbers);
-        Assert.Equal(0, match.ToPrivateHand(playerId)!.MasterPlans);
-        Assert.Equal(10, match.ToPrivateHand(playerId)!.Cards.Count);
+        Assert.Equal(0, TestValue.Require(match.ToPrivateHand(playerId)).MasterPlans);
+        Assert.Equal(10, TestValue.Require(match.ToPrivateHand(playerId)).Cards.Count);
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class MatchMasterPlanTests
             players[1], new MatchDismantle(1, towerReady.Revision), Now));
         if (skipOtherPlayer)
         {
-            DateTimeOffset deadline = match.ToBoard().TurnDeadlineUtc!.Value;
+            DateTimeOffset deadline = TestValue.Require(match.ToBoard().TurnDeadlineUtc);
             Assert.Equal(players[0], match.TryExpireTurn(deadline));
         }
         else

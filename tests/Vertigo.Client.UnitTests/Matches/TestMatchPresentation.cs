@@ -17,13 +17,7 @@ internal static class TestMatchPresentation
         return ApplyBoardAndHand(model, board, (hand, null));
     }
 
-    public static bool ApplyBoardAndHand(this MatchViewModel model, MatchObservation board, long receivedAt,
-        MatchPrivateHand? hand)
-    {
-        return ApplyBoardAndHand(model, board, (hand, receivedAt));
-    }
-
-    private static bool ApplyBoardAndHand(this MatchViewModel model, MatchObservation board,
+    public static bool ApplyBoardAndHand(this MatchViewModel model, MatchObservation board,
         (MatchPrivateHand? Hand, long? ReceivedAt) response)
     {
         MatchPrivateHand? hand = response.Hand;

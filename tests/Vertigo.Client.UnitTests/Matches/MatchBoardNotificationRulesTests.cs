@@ -13,7 +13,7 @@ public sealed class MatchBoardNotificationRulesTests
         MatchBoardChanged change = Change(3);
         MatchBoardIdentity board = new("ABC234", _matchId);
 
-        bool result = MatchBoardNotificationRules.ShouldRefresh(change, board, 2);
+        bool result = MatchBoardNotificationRules.IsRefreshRequired(change, board, 2);
 
         Assert.True(result);
     }
@@ -26,7 +26,7 @@ public sealed class MatchBoardNotificationRulesTests
         MatchBoardChanged change = Change(next);
         MatchBoardIdentity board = new("ABC234", _matchId);
 
-        bool result = MatchBoardNotificationRules.ShouldRefresh(change, board, current);
+        bool result = MatchBoardNotificationRules.IsRefreshRequired(change, board, current);
 
         Assert.False(result);
     }
@@ -37,7 +37,7 @@ public sealed class MatchBoardNotificationRulesTests
         MatchBoardChanged change = Change(3);
         MatchBoardIdentity board = new("ABC234", Guid.NewGuid());
 
-        bool result = MatchBoardNotificationRules.ShouldRefresh(change, board, 2);
+        bool result = MatchBoardNotificationRules.IsRefreshRequired(change, board, 2);
 
         Assert.False(result);
     }
@@ -48,7 +48,7 @@ public sealed class MatchBoardNotificationRulesTests
         MatchBoardChanged change = Change(3);
         MatchBoardIdentity board = new("DEF567", _matchId);
 
-        bool result = MatchBoardNotificationRules.ShouldRefresh(change, board, 2);
+        bool result = MatchBoardNotificationRules.IsRefreshRequired(change, board, 2);
 
         Assert.False(result);
     }
@@ -59,7 +59,7 @@ public sealed class MatchBoardNotificationRulesTests
         MatchBoardChanged change = Change(3);
         MatchBoardIdentity board = new("abc234", _matchId);
 
-        bool result = MatchBoardNotificationRules.ShouldRefresh(change, board, 2);
+        bool result = MatchBoardNotificationRules.IsRefreshRequired(change, board, 2);
 
         Assert.True(result);
     }
@@ -69,7 +69,7 @@ public sealed class MatchBoardNotificationRulesTests
     {
         MatchBoardIdentity board = new("ABC234", _matchId);
 
-        bool result = MatchBoardNotificationRules.ShouldRefresh(null, board, 2);
+        bool result = MatchBoardNotificationRules.IsRefreshRequired(null, board, 2);
 
         Assert.False(result);
     }
@@ -86,7 +86,7 @@ public sealed class MatchBoardNotificationRulesTests
             PlayerUsername = "Ana"
         };
 
-        bool result = MatchBoardNotificationRules.ShouldRefresh(change, board, 2);
+        bool result = MatchBoardNotificationRules.IsRefreshRequired(change, board, 2);
 
         Assert.False(result);
     }

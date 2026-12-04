@@ -18,7 +18,7 @@ public sealed class AccountSecurityViewModelTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public async Task Open_GuestsHaveNoSecurityActionsAndRegisteredPlayersSeeMaskedStatus()
+    public async Task Open_GuestAndRegisteredAccounts_ShowsOnlyAllowedSecurityActions()
     {
         Fixture guest = new(guest: true);
         await guest.OpenAsync();
@@ -36,7 +36,7 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task Password_ValidatesFieldsLocallyAndClearsSecretsWhenChallengeBegins()
+    public async Task Password_InvalidFieldsThenChallenge_ValidatesAndClearsSecrets()
     {
         Fixture fixture = new();
         await fixture.OpenAsync();
@@ -70,7 +70,7 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task Email_TransitionsThroughBothCodesAndClearsTheOldCode()
+    public async Task Email_TwoVerificationStages_TransitionsAndClearsOldCode()
     {
         Fixture fixture = new();
         await fixture.OpenAsync();
@@ -103,10 +103,10 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task Email_FailedSecondDeliveryLeavesTheNextStepReadyForExplicitResend()
+    public async Task Email_SecondDeliveryFails_AllowsExplicitResend()
     {
         Fixture fixture = new();
-        fixture.Client.FailSecondDelivery = true;
+        fixture.Client.HasSecondDeliveryFailure = true;
         await fixture.OpenAsync();
         await fixture.BeginEmailAsync();
         fixture.View.VerificationCode = "012345";
@@ -124,22 +124,49 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task Confirm_LostFinalResponseRetiresTheSessionWithoutRetrying()
+    public async Task Confirm_FinalResponseLost_MatchesKey()
     {
         Fixture fixture = new();
-        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.TechnicalFailure(FailureKind.ChannelClosed);
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.TechnicalFailure(
+            FailureKind.ChannelClosed);
         await fixture.OpenAsync();
         await fixture.BeginPasswordAsync();
         fixture.View.VerificationCode = "012345";
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
 
         Assert.Equal("Security.OutcomeUnknown", fixture.Guard.Key);
+    }
+
+    [Fact]
+    public async Task Confirm_FinalResponseLost_MatchesConfirmCalls()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.TechnicalFailure(
+            FailureKind.ChannelClosed);
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.Equal(1, fixture.Client.ConfirmCalls);
+    }
+
+    [Fact]
+    public async Task Confirm_FinalResponseLost_RejectsIsAuthenticated()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.TechnicalFailure(
+            FailureKind.ChannelClosed);
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.False(fixture.Session.IsAuthenticated);
     }
 
     [Fact]
-    public async Task Confirm_IncorrectCodeKeepsTheCurrentSessionAndAllowsAnotherCode()
+    public async Task Confirm_IncorrectCode_KeepsSessionAndAllowsAnotherCode()
     {
         Fixture fixture = new();
         fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.BusinessFailure(
@@ -158,7 +185,7 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task Cancel_DuringInitialSendDiscardsLateChallenge()
+    public async Task Cancel_InitialSendInProgress_DiscardsLateChallenge()
     {
         Fixture fixture = new();
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -187,7 +214,7 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task Confirm_LateCompletionCannotRetireReplacementSession()
+    public async Task Confirm_LateCompletion_KeepsReplacementSession()
     {
         Fixture fixture = new();
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -196,7 +223,8 @@ public sealed class AccountSecurityViewModelTests
         {
             started.SetResult();
             Assert.True(release.Wait(Timeout));
-            return ClientResult<AccountSecurityStep>.Success(new AccountSecurityStep { Stage = AccountSecurityStage.Completed });
+            return ClientResult<AccountSecurityStep>.Success(
+                new AccountSecurityStep { Stage = AccountSecurityStage.Completed });
         };
         await fixture.OpenAsync();
         await fixture.BeginPasswordAsync();
@@ -220,7 +248,7 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task RevokeTrust_UsesConfirmationAndKeepsSessionActive()
+    public async Task RevokeTrust_Confirmed_KeepsSessionActive()
     {
         Fixture fixture = new();
         await fixture.OpenAsync();
@@ -236,7 +264,7 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task UnauthorizedStatus_RetiresOnlyCurrentSession()
+    public async Task UnauthorizedStatus_CurrentAndReplacementSessions_RejectsIsAuthenticated()
     {
         Fixture fixture = new();
         fixture.Client.Status = ClientResult<AccountSecurityStatus>.BusinessFailure(
@@ -244,17 +272,33 @@ public sealed class AccountSecurityViewModelTests
         await fixture.OpenAsync();
 
         Assert.False(fixture.Session.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task UnauthorizedStatus_CurrentAndReplacementSessions_RejectsCanStart()
+    {
+        Fixture fixture = new();
+        fixture.Client.Status = ClientResult<AccountSecurityStatus>.BusinessFailure(
+            ServiceErrorCodes.Unauthorized, ServiceMessageKeys.Unauthorized);
+        await fixture.OpenAsync();
+
         Assert.False(fixture.View.CanStart);
     }
 
-    private static string NewPassword() => "Ab2!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
-
-    private static UserSession NewSession(bool guest) => new()
+    private static string NewPassword()
     {
-        PlayerId = Guid.NewGuid(), Username = "Builder",
-        Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
-        ExpiresAt = DateTime.UtcNow.AddHours(1), IsGuest = guest
-    };
+        return "Ab2!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
+    }
+
+    private static UserSession NewSession(bool guest)
+    {
+        return new()
+        {
+            PlayerId = Guid.NewGuid(), Username = "Builder",
+            Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
+            ExpiresAt = DateTime.UtcNow.AddHours(1), IsGuest = guest
+        };
+    }
 
     private sealed class Fixture
     {
@@ -306,10 +350,22 @@ public sealed class AccountSecurityViewModelTests
         private readonly PlayerSession _session;
         internal string? Key { get; private set; }
 
-        internal GuardStub(PlayerSession session) => _session = session;
-        public bool HasActiveSession() => _session.IsAuthenticated;
-        public bool IsCurrent(long session) => _session.IsCurrent(session);
-        public string? TakeInvalidationMessage() => Key;
+        internal GuardStub(PlayerSession session)
+        {
+            _session = session;
+        }
+        public bool HasActiveSession()
+        {
+            return _session.IsAuthenticated;
+        }
+        public bool IsCurrent(long session)
+        {
+            return _session.IsCurrent(session);
+        }
+        public string? TakeInvalidationMessage()
+        {
+            return Key;
+        }
 
         public void Invalidate(long? generation = null, string? messageKey = null)
         {
@@ -332,7 +388,7 @@ public sealed class AccountSecurityViewModelTests
         internal int RevokedTrust { get; private set; }
         internal int Resends { get; private set; }
         internal AccessConfirmation? LastProof { get; private set; }
-        internal bool FailSecondDelivery { get; set; }
+        internal bool HasSecondDeliveryFailure { get; set; }
         internal Action? BeforeBegin { get; set; }
         internal Func<AccessConfirmation, ClientResult<AccountSecurityStep>>? ConfirmOverride { get; set; }
         internal ClientResult<AccountSecurityStatus> Status { get; set; } =
@@ -347,11 +403,15 @@ public sealed class AccountSecurityViewModelTests
             return Status;
         }
 
-        public ClientResult<AccountSecurityStep> BeginPasswordChange(PasswordChange change, string token) =>
-            Begin(AccountSecurityStage.Password);
+        public ClientResult<AccountSecurityStep> BeginPasswordChange(PasswordChange change, string token)
+        {
+            return Begin(AccountSecurityStage.Password);
+        }
 
-        public ClientResult<AccountSecurityStep> BeginEmailChange(EmailChange change, string token) =>
-            Begin(AccountSecurityStage.CurrentEmail);
+        public ClientResult<AccountSecurityStep> BeginEmailChange(EmailChange change, string token)
+        {
+            return Begin(AccountSecurityStage.CurrentEmail);
+        }
 
         private ClientResult<AccountSecurityStep> Begin(AccountSecurityStage stage)
         {
@@ -365,18 +425,23 @@ public sealed class AccountSecurityViewModelTests
         {
             ConfirmCalls++;
             LastProof = proof;
+            ClientResult<AccountSecurityStep> result;
             if (ConfirmOverride is not null)
             {
-                return ConfirmOverride(proof);
+                result = ConfirmOverride(proof);
             }
-
-            if (_stage == AccountSecurityStage.CurrentEmail)
+            else if (_stage == AccountSecurityStage.CurrentEmail)
             {
                 _stage = AccountSecurityStage.NewEmail;
-                return Step(FailSecondDelivery);
+                result = Step(HasSecondDeliveryFailure);
+            }
+            else
+            {
+                result = ClientResult<AccountSecurityStep>.Success(
+                    new AccountSecurityStep { Stage = AccountSecurityStage.Completed });
             }
 
-            return ClientResult<AccountSecurityStep>.Success(new AccountSecurityStep { Stage = AccountSecurityStage.Completed });
+            return result;
         }
 
         public ClientResult<AccountSecurityStep> ResendSecurityChange(Guid operation, string token)
@@ -406,16 +471,32 @@ public sealed class AccountSecurityViewModelTests
                 Stage = _stage, MessageKey = failed ? "Access.Verification.DeliveryFailed" : null,
                 Challenge = new AccessChallenge
                 {
-                    OperationId = Operation, ChallengeId = failed ? Guid.Empty : Guid.NewGuid(), MaskedEmail = "••••@example.test",
+                    OperationId = Operation, ChallengeId = failed ? Guid.Empty : Guid.NewGuid(),
+                        MaskedEmail = "••••@example.test",
                     ServerTimeUtc = now, ExpiresAtUtc = now.AddMinutes(5), ResendAtUtc = now
                 }
             });
         }
 
-        public ClientResult<bool> RegisterAccount(AccountRegistration registration) => throw new NotSupportedException();
-        public ClientResult<bool> ChangePassword(PasswordChange change, string token) => throw new NotSupportedException();
-        public ClientResult<bool> UpdateProfile(ProfileUpdate profile, string token) => throw new NotSupportedException();
-        public ClientResult<AccessChallenge> BeginRegistration(AccountRegistration registration) => throw new NotSupportedException();
-        public ClientResult<bool> ConfirmRegistration(AccessConfirmation confirmation) => throw new NotSupportedException();
+        public ClientResult<bool> RegisterAccount(AccountRegistration registration)
+        {
+            throw new NotSupportedException();
+        }
+        public ClientResult<bool> ChangePassword(PasswordChange change, string token)
+        {
+            throw new NotSupportedException();
+        }
+        public ClientResult<bool> UpdateProfile(ProfileUpdate profile, string token)
+        {
+            throw new NotSupportedException();
+        }
+        public ClientResult<AccessChallenge> BeginRegistration(AccountRegistration registration)
+        {
+            throw new NotSupportedException();
+        }
+        public ClientResult<bool> ConfirmRegistration(AccessConfirmation confirmation)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

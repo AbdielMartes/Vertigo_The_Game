@@ -68,6 +68,13 @@ public static class DatabaseSchemaManager
         }
     }
 
+    internal static DbContextOptions<VertigoDatabaseContext> CreateOptions(string connectionString)
+    {
+        return new DbContextOptionsBuilder<VertigoDatabaseContext>()
+            .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "dbo"))
+            .Options;
+    }
+
     private static void VerifyRuntimeTables(SqlCommand command)
     {
         command.CommandText = """
@@ -107,13 +114,6 @@ public static class DatabaseSchemaManager
             throw StartupConfigurationError.Create(
                 "The database schema or runtime grants are incomplete. Run prepare-database before starting.");
         }
-    }
-
-    internal static DbContextOptions<VertigoDatabaseContext> CreateOptions(string connectionString)
-    {
-        return new DbContextOptionsBuilder<VertigoDatabaseContext>()
-            .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "dbo"))
-            .Options;
     }
 
     private static SqlConnectionStringBuilder ReadPreparationConnection(IConfiguration configuration)

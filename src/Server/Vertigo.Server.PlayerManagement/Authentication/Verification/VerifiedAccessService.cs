@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Security;
 using Vertigo.Server.DataAccess.Access;
-using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Verification;
 
@@ -18,7 +17,8 @@ public sealed class VerifiedAccessService
     private readonly AccessCredentials _credentials;
     private readonly VerifiedSessionIssuer _sessions;
 
-    public VerifiedAccessService(AccessChallengeFlow challenges, AccessCredentials credentials, VerifiedSessionIssuer sessions)
+    public VerifiedAccessService(AccessChallengeFlow challenges, AccessCredentials credentials,
+        VerifiedSessionIssuer sessions)
     {
         _challenges = challenges;
         _credentials = credentials;
@@ -30,7 +30,7 @@ public sealed class VerifiedAccessService
         AccessCredentials.ValidateRegistration(input, requireConfirmation: true);
         return AccessChallengeFlow.Execute(() =>
         {
-            var password = _credentials.HashPassword(input.Password);
+            (string Hash, string Salt) password = _credentials.HashPassword(input.Password);
             PendingAccess pending = new()
             {
                 OperationId = Guid.NewGuid(),
@@ -45,7 +45,7 @@ public sealed class VerifiedAccessService
             return _challenges.Send(pending, source, database =>
             {
                 AccessCredentials.RequireAvailable(database, pending);
-                database.PendingAccess.Add(pending);
+                database.AddPendingAccess(pending);
                 return true;
             });
         });
@@ -73,46 +73,21 @@ public sealed class VerifiedAccessService
                 Challenge = _challenges.Send(pending, source, database =>
                 {
                     _credentials.RequireCurrentPlayer(database, pending);
-                    database.PendingAccess.Add(pending);
+                    database.AddPendingAccess(pending);
                     return true;
                 })
             };
         });
     }
 
-    private SignInStep? TryTrustedSignIn(PendingAccess pending, string? credential)
+    public AccessChallenge Resend(Guid operationId, IPAddress source)
     {
-        if (!SessionTokenRules.HasValidFormat(credential))
-        {
-            return null;
-        }
-
-        string key = _credentials.DeviceKey(credential!);
-        return _challenges.Atomically(database =>
-        {
-            Player player = _credentials.RequireCurrentPlayer(database, pending);
-            TrustedDevice? trust = database.TrustedDevices.Find(player.PlayerId, key);
-            return player.IsEmailVerified && trust is not null && trust.ExpiresAtUtc > _challenges.GetUtcNow()
-                && CryptographicOperations.FixedTimeEquals(trust.SecurityBinding, pending.SecurityBinding!)
-                ? _sessions.Issue(database, player, (false, pending.SecurityBinding!)) : null;
-        }, IsolationLevel.Serializable);
+        return _challenges.Resend(operationId, source, ValidateResend);
     }
 
-    public AccessChallenge Resend(Guid operationId, IPAddress source) =>
-        _challenges.Resend(operationId, source, ValidateResend);
-
-    public bool Cancel(Guid operationId) => _challenges.Cancel(operationId);
-
-    private void ValidateResend(VertigoDatabaseContext database, PendingAccess pending)
+    public bool Cancel(Guid operationId)
     {
-        if (pending.Purpose == EmailVerificationPurpose.SignIn)
-        {
-            _credentials.RequireCurrentPlayer(database, pending);
-        }
-        else
-        {
-            AccessCredentials.RequireAvailable(database, pending);
-        }
+        return _challenges.Cancel(operationId);
     }
 
     public bool ConfirmRegistration(AccessConfirmation confirmation)
@@ -122,12 +97,12 @@ public sealed class VerifiedAccessService
             _challenges.Confirm(confirmation, EmailVerificationPurpose.Registration, (database, pending) =>
             {
                 AccessCredentials.RequireAvailable(database, pending);
-                database.Players.Add(new Player
+                database.AddPlayer(new Player
                 {
                     Username = pending.Username,
                     Email = pending.Email,
-                    PasswordHash = pending.PasswordHash!,
-                    PasswordSalt = pending.PasswordSalt!,
+                    PasswordHash = pending.PasswordHash ?? throw AccessFaults.Context(),
+                    PasswordSalt = pending.PasswordSalt ?? throw AccessFaults.Context(),
                     IsEmailVerified = true,
                     Stats = new PlayerStats()
                 });
@@ -145,13 +120,47 @@ public sealed class VerifiedAccessService
             {
                 Player player = _credentials.RequireCurrentPlayer(database, pending);
                 player.IsEmailVerified = true;
-                step = _sessions.Issue(database, player, (confirmation.TrustDevice, pending.SecurityBinding!));
+                byte[] binding = AccessCredentials.RequireBinding(pending);
+                step = _sessions.Issue(database, player, (confirmation.HasDeviceTrustConsent, binding));
             });
-            return step!;
+            return step ?? throw AccessFaults.Context();
         });
     }
 
-    private static string Language(string? language) =>
-        string.Equals(language, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "es";
+    private SignInStep? TryTrustedSignIn(PendingAccess pending, string? credential)
+    {
+        if (!SessionTokenRules.HasValidFormat(credential))
+        {
+            return null;
+        }
+
+        string key = _credentials.DeviceKey(credential);
+        return _challenges.Atomically(database =>
+        {
+            Player player = _credentials.RequireCurrentPlayer(database, pending);
+            byte[] binding = AccessCredentials.RequireBinding(pending);
+            TrustedDevice? trust = database.FindTrustedDevice(player.PlayerId, key);
+            return player.IsEmailVerified && trust is not null && trust.ExpiresAtUtc > _challenges.GetUtcNow()
+                && CryptographicOperations.FixedTimeEquals(trust.SecurityBinding, binding)
+                ? _sessions.Issue(database, player, (false, binding)) : null;
+        }, IsolationLevel.Serializable);
+    }
+
+    private void ValidateResend(VerifiedAccessTransaction database, PendingAccess pending)
+    {
+        if (pending.Purpose == EmailVerificationPurpose.SignIn)
+        {
+            _credentials.RequireCurrentPlayer(database, pending);
+        }
+        else
+        {
+            AccessCredentials.RequireAvailable(database, pending);
+        }
+    }
+
+    private static string Language(string? language)
+    {
+        return string.Equals(language, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "es";
+    }
 
 }

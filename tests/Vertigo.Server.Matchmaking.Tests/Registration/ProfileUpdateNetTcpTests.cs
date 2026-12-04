@@ -32,7 +32,7 @@ public sealed class ProfileUpdateNetTcpTests
             UserSession session = authentication.ResumeSession(token);
             Assert.Equal(("TorreNueva", 6), (session.Username, session.AvatarId));
             Assert.Equal("MX", statistics.GetMyRecord(token).CountryCode);
-            VerifyLobbyAndMatch(server.Channel, token, guest, session.PlayerId);
+            VerifyLobbyAndMatch(server.Channel, (token, session.PlayerId), guest);
         }
         finally
         {
@@ -62,15 +62,15 @@ public sealed class ProfileUpdateNetTcpTests
             Assert.True(account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other));
             ProfileUpdate valid = new() { Username = "MiTorre", AvatarId = 2, CountryCode = "CL" };
             Assert.True(account.UpdateProfile(valid, token));
-            VerifyFault(account, token, null!, ServiceErrorCodes.InvalidData);
-            VerifyFault(account, token, new ProfileUpdate { Username = "xx" }, ServiceErrorCodes.InvalidData);
-            VerifyFault(account, token, new ProfileUpdate { Username = "MiTorre", AvatarId = 999 },
+            VerifyFault(account, (token, null), ServiceErrorCodes.InvalidData);
+            VerifyFault(account, (token, new ProfileUpdate { Username = "xx" }), ServiceErrorCodes.InvalidData);
+            VerifyFault(account, (token, new ProfileUpdate { Username = "MiTorre", AvatarId = 999 }),
                 ServiceErrorCodes.InvalidData);
-            VerifyFault(account, token, new ProfileUpdate { Username = "MiTorre", CountryCode = "ZZ" },
+            VerifyFault(account, (token, new ProfileUpdate { Username = "MiTorre", CountryCode = "ZZ" }),
                 ServiceErrorCodes.InvalidData);
-            VerifyFault(account, token, new ProfileUpdate { Username = "OtraTorre", CountryCode = "AR" },
+            VerifyFault(account, (token, new ProfileUpdate { Username = "OtraTorre", CountryCode = "AR" }),
                 ServiceErrorCodes.UsernameAlreadyRegistered);
-            VerifyFault(account, guest, valid, ServiceErrorCodes.Unauthorized);
+            VerifyFault(account, (guest, valid), ServiceErrorCodes.Unauthorized);
             PlayerMatchRecord before = statistics.GetMyRecord(token);
             Assert.Equal(("CL", 2), (before.CountryCode, before.AvatarId));
 
@@ -121,9 +121,9 @@ public sealed class ProfileUpdateNetTcpTests
             Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(10)));
             Assert.True(account.UpdateProfile(new ProfileUpdate { Username = edit.Username }, edit.Token));
         }
-        catch (FaultException<ServiceFault> fault)
+        catch (FaultException<ServiceFault> ex)
         {
-            faultCode = fault.Detail.ErrorCode;
+            faultCode = ex.Detail.ErrorCode;
         }
         finally
         {
@@ -139,26 +139,27 @@ public sealed class ProfileUpdateNetTcpTests
         return server.CreateFactory<T>(path);
     }
 
-    private static void VerifyFault(IAccountService account, string token, ProfileUpdate edit, string errorCode)
+    private static void VerifyFault(IAccountService account, (string Token, ProfileUpdate? Edit) request,
+        string errorCode)
     {
         FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
-            () => account.UpdateProfile(edit, token));
+            () => account.UpdateProfile(request.Edit!, request.Token));
         Assert.Equal(errorCode, fault.Detail.ErrorCode);
     }
 
-    private static void VerifyLobbyAndMatch(ILobbyService lobby, string token, string guest, Guid playerId)
+    private static void VerifyLobbyAndMatch(ILobbyService lobby, (string Token, Guid PlayerId) host, string guest)
     {
-        string code = lobby.CreateLobby(true, 2, token);
+        string code = lobby.CreateLobby(true, 2, host.Token);
         LobbyAdmission admission = lobby.JoinLobby(code, guest);
         LobbyMember member = Assert.Single(admission.ExistingMembers);
         Assert.Equal(("TorreNueva", 6), (member.Username, member.AvatarId));
-        lobby.SetReady(code, true, token);
+        lobby.SetReady(code, true, host.Token);
         lobby.SetReady(code, true, guest);
-        lobby.StartMatch(code, token);
+        lobby.StartMatch(code, host.Token);
 
         MatchObservation board = lobby.ReadBoard(code, guest);
-        MatchBoardPlayer player = Assert.Single(board.Players, candidate => candidate.PlayerId == playerId);
+        MatchBoardPlayer player = Assert.Single(board.Players, candidate => candidate.PlayerId == host.PlayerId);
         Assert.Equal(("TorreNueva", 6), (player.Username, player.AvatarId));
-        Assert.Null(Assert.Single(board.Players, candidate => candidate.PlayerId != playerId).AvatarId);
+        Assert.Null(Assert.Single(board.Players, candidate => candidate.PlayerId != host.PlayerId).AvatarId);
     }
 }

@@ -17,7 +17,7 @@ public sealed class EmailVerificationChallenge
     public int FailedAttempts { get; set; }
     public EmailVerificationState State { get; set; }
 
-    internal bool BelongsTo(EmailVerificationScope scope)
+    internal bool IsInScope(EmailVerificationScope scope)
     {
         return Purpose == scope.Purpose && OperationId == scope.OperationId && AccountId == scope.AccountId
             && SessionId == scope.SessionId && RecipientKey == scope.RecipientKey;

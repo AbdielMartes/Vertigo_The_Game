@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Localization.Services;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
@@ -61,7 +62,7 @@ public sealed class MatchViewModelTests
             LobbyCode = "ABC234",
             PlayerUsername = string.Empty,
             Revision = 2,
-            ActionKind = MatchBoardActionKind.InfrastructureSuspended
+            ActionKind = MatchBoardActionKind.IsInfrastructureSuspended
         });
 
         Assert.Equal("Match.Connection.Infrastructure.Title", model.ConnectionTitle);
@@ -94,7 +95,7 @@ public sealed class MatchViewModelTests
                 LobbyCode = "ABC234",
                 PlayerUsername = string.Empty,
                 Revision = 2,
-                ActionKind = MatchBoardActionKind.InfrastructureSuspended
+                ActionKind = MatchBoardActionKind.IsInfrastructureSuspended
             });
 
             Assert.True(model.NeedsReconnect);
@@ -173,7 +174,7 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void Activate_ValidMatch_SetsMatchIdentity()
+    public void Activate_ValidMatch_ConfirmsActivated()
     {
         MatchViewModel model = CreateModel();
         Guid matchId = Guid.NewGuid();
@@ -181,12 +182,32 @@ public sealed class MatchViewModelTests
         bool activated = model.Activate(matchId, "ABC234");
 
         Assert.True(activated);
+    }
+
+    [Fact]
+    public void Activate_ValidMatch_MatchesMatchId()
+    {
+        MatchViewModel model = CreateModel();
+        Guid matchId = Guid.NewGuid();
+
+        bool activated = model.Activate(matchId, "ABC234");
+
         Assert.Equal(matchId, model.MatchId);
+    }
+
+    [Fact]
+    public void Activate_ValidMatch_MatchesLobbyCode()
+    {
+        MatchViewModel model = CreateModel();
+        Guid matchId = Guid.NewGuid();
+
+        bool activated = model.Activate(matchId, "ABC234");
+
         Assert.Equal("ABC234", model.LobbyCode);
     }
 
     [Fact]
-    public void Activate_SameMatch_DoesNotReplaceDraft()
+    public void Activate_SameMatch_RejectsActivated()
     {
         MatchViewModel model = CreateModel();
         Guid matchId = Guid.NewGuid();
@@ -196,6 +217,18 @@ public sealed class MatchViewModelTests
         bool activated = model.Activate(matchId, "abc234");
 
         Assert.False(activated);
+    }
+
+    [Fact]
+    public void Activate_SameMatch_MatchesDraftMessage()
+    {
+        MatchViewModel model = CreateModel();
+        Guid matchId = Guid.NewGuid();
+        model.Activate(matchId, "ABC234");
+        model.DraftMessage = "Mensaje sin enviar";
+
+        bool activated = model.Activate(matchId, "abc234");
+
         Assert.Equal("Mensaje sin enviar", model.DraftMessage);
     }
 
@@ -256,7 +289,7 @@ public sealed class MatchViewModelTests
     {
         PlayerSession session = new(TimeProvider.System);
         session.SetSession(Sessions.PlayerSessionTests.CreateSession("old"));
-        long original = session.Generation!.Value;
+        long original = TestValue.Require(session.Generation);
         MatchViewModel model = new(new FakeTextLocalizer(), session, TimeProvider.System);
         Guid matchId = Guid.NewGuid();
         model.Activate(matchId, "ABC234");
@@ -302,18 +335,27 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void Activate_EmptyMatchId_ReturnsFalse()
+    public void Activate_EmptyMatchId_RejectsActivated()
     {
         MatchViewModel model = CreateModel();
 
         bool activated = model.Activate(Guid.Empty, "ABC234");
 
         Assert.False(activated);
+    }
+
+    [Fact]
+    public void Activate_EmptyMatchId_MatchesMatchIdEmpty()
+    {
+        MatchViewModel model = CreateModel();
+
+        bool activated = model.Activate(Guid.Empty, "ABC234");
+
         Assert.Equal(Guid.Empty, model.MatchId);
     }
 
     [Fact]
-    public void Reset_ActiveMatch_ClearsIdentityAndDraft()
+    public void Reset_ActiveMatch_MatchesMatchIdEmpty()
     {
         MatchViewModel model = CreateModel();
         model.Activate(Guid.NewGuid(), "ABC234");
@@ -322,7 +364,29 @@ public sealed class MatchViewModelTests
         model.Reset();
 
         Assert.Equal(Guid.Empty, model.MatchId);
+    }
+
+    [Fact]
+    public void Reset_ActiveMatch_LeavesLobbyCodeEmpty()
+    {
+        MatchViewModel model = CreateModel();
+        model.Activate(Guid.NewGuid(), "ABC234");
+        model.DraftMessage = "Hola";
+
+        model.Reset();
+
         Assert.Empty(model.LobbyCode);
+    }
+
+    [Fact]
+    public void Reset_ActiveMatch_LeavesDraftMessageEmpty()
+    {
+        MatchViewModel model = CreateModel();
+        model.Activate(Guid.NewGuid(), "ABC234");
+        model.DraftMessage = "Hola";
+
+        model.Reset();
+
         Assert.Empty(model.DraftMessage);
     }
 
@@ -408,10 +472,10 @@ public sealed class MatchViewModelTests
 
         MatchSyncUpdate update = Assert.IsType<MatchSyncUpdate>(serializer.ReadObject(stream));
 
-        Assert.Empty(update.Rounds!);
+        Assert.Empty(TestValue.Require(update.Rounds));
         Assert.Null(update.RecentMoves);
-        Assert.Empty(update.Presence!.Expelled);
-        Assert.Empty(update.Presence.ExpelledByVote);
+        Assert.Empty(TestValue.Require(update.Presence).Expelled);
+        Assert.Empty(TestValue.Require(update.Presence).ExpelledByVote);
         Assert.Null(update.Voting);
     }
 
@@ -699,22 +763,92 @@ public sealed class MatchViewModelTests
     }
 
     [Theory]
-    [InlineData("  Si\u0301, vamos.  ", "10/30", "")]
-    [InlineData("hello\nworld", "11/30", "Chat.InvalidCharacters")]
-    [InlineData("    ", "0/30", "")]
-    public void DraftMessage_UsesSharedValidationAndCounter(string input, string count, string status)
+    [InlineData("  Si\u0301, vamos.  ")]
+    [InlineData("hello\nworld")]
+    [InlineData("    ")]
+    public void DraftMessage_InputChanges_MatchesDraftMessage(string input)
     {
         MatchViewModel model = CreateModel();
         model.DraftMessage = input;
 
         Assert.Equal(input, model.DraftMessage);
+    }
+
+    [Theory]
+    [InlineData("  Si\u0301, vamos.  ", "10/30")]
+    [InlineData("hello\nworld", "11/30")]
+    [InlineData("    ", "0/30")]
+    public void DraftMessage_InputChanges_MatchesChatLengthLabel(string input, string count)
+    {
+        MatchViewModel model = CreateModel();
+        model.DraftMessage = input;
+
         Assert.Equal(count, model.ChatLengthLabel);
+    }
+
+    [Theory]
+    [InlineData("  Si\u0301, vamos.  ", "")]
+    [InlineData("hello\nworld", "Chat.InvalidCharacters")]
+    [InlineData("    ", "")]
+    public void DraftMessage_InputChanges_MatchesChatStatus(string input, string status)
+    {
+        MatchViewModel model = CreateModel();
+        model.DraftMessage = input;
+
         Assert.Equal(status, model.ChatStatus);
+    }
+
+    [Theory]
+    [InlineData("  Si\u0301, vamos.  ", "")]
+    [InlineData("hello\nworld", "Chat.InvalidCharacters")]
+    [InlineData("    ", "")]
+    public void DraftMessage_InputChanges_MatchesHasChatStatus(string input, string status)
+    {
+        MatchViewModel model = CreateModel();
+        model.DraftMessage = input;
+
         Assert.Equal(status.Length > 0, model.HasChatStatus);
     }
 
     [Fact]
-    public void OversizedDraft_ResetsWithTheMatch()
+    public void ChatSuccess_AfterRejectedSend_NotifiesOnlyConsistentEmptyDraft()
+    {
+        MatchViewModel model = CreateModel();
+        model.DraftMessage = "Una jugada";
+        model.ApplyChatSendResult((0, 1), ClientResult<bool>.TechnicalFailure(FailureKind.Timeout));
+        Assert.Equal("Una jugada", model.DraftMessage);
+        Assert.NotEmpty(model.ChatStatus);
+
+        List<(string? Property, string Draft, string Counter, string Status, bool HasStatus)> changes = new();
+        model.PropertyChanged += (_, args) => changes.Add((args.PropertyName, model.DraftMessage,
+            model.ChatLengthLabel, model.ChatStatus, model.HasChatStatus));
+
+        model.BeginChatSend();
+
+        Assert.NotEmpty(changes);
+        Assert.All(changes, state =>
+        {
+            Assert.Equal("Una jugada", state.Draft);
+            Assert.Equal("10/30", state.Counter);
+            Assert.Empty(state.Status);
+            Assert.False(state.HasStatus);
+        });
+
+        changes.Clear();
+        model.ApplyChatSendResult((0, 1), ClientResult<bool>.Success(true));
+
+        Assert.Contains(changes, state => state.Property == nameof(MatchViewModel.DraftMessage));
+        Assert.All(changes, state =>
+        {
+            Assert.Empty(state.Draft);
+            Assert.Equal("0/30", state.Counter);
+            Assert.Empty(state.Status);
+            Assert.False(state.HasStatus);
+        });
+    }
+
+    [Fact]
+    public void OversizedDraft_MatchReset_ClearsEditor()
     {
         MatchViewModel model = CreateModel();
         model.Activate(Guid.NewGuid(), "ABC234");
@@ -729,7 +863,7 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_OwnIdentityRemainsDuringAnotherTurnAndAfterRename()
+    public void ApplyBoard_OtherPlayersTurnAndOwnRename_KeepsOwnIdentity()
     {
         Guid matchId = Guid.NewGuid();
         Guid local = Guid.NewGuid();
@@ -747,7 +881,7 @@ public sealed class MatchViewModelTests
         {
             MatchId = matchId, Revision = 3, CurrentTurnPlayerId = local, Players = [localPlayer, otherPlayer]
         });
-        Assert.True(model.OwnPlayer!.IsCurrentTurn);
+        Assert.True(TestValue.Require(model.OwnPlayer).IsCurrentTurn);
 
         model.ApplyBoard(new MatchObservation
         {
@@ -762,7 +896,7 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_AuthoritativeExpulsionKeepsKnownParticipantWithoutAnAction()
+    public void ApplyBoard_AuthoritativeExpulsion_KeepsKnownParticipantWithoutAction()
     {
         MatchViewModel model = CreateModel();
         Guid matchId = Guid.NewGuid();

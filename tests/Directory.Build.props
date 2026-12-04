@@ -1,6 +1,11 @@
 <Project>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Vertigo.Server.Game.Tests'
                      Or '$(MSBuildProjectName)' == 'Vertigo.Server.Matchmaking.Tests'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.UnitTests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Support/TestValue.cs" Link="Support/TestValue.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Vertigo.Server.Game.Tests'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Server.Matchmaking.Tests'
                      Or '$(MSBuildProjectName)' == 'Vertigo.Client.UnitTests'
                      Or '$(MSBuildProjectName)' == 'Vertigo.Client.MatchBoard.Smoke'
                      Or '$(MSBuildProjectName)' == 'Vertigo.Client.LobbyPreparation.Smoke'

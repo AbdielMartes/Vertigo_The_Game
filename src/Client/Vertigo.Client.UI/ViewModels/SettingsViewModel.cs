@@ -1,5 +1,4 @@
 using System.Globalization;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
@@ -10,7 +9,7 @@ using Vertigo.Client.UI.ViewModels.Security;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed class SettingsViewModel : ObservableObject, INavigationAware
+public sealed partial class SettingsViewModel : ViewModelBase, INavigationAware
 {
     private readonly INavigator _navigation;
     private readonly IUserSettingsStore _store;
@@ -18,20 +17,16 @@ public sealed class SettingsViewModel : ObservableObject, INavigationAware
     private string _language = "es";
     private string _errorMessage = string.Empty;
 
-    public SettingsViewModel(INavigator navigation, IUserSettingsStore store, ITextLocalizer text)
-    {
-        _navigation = navigation;
-        _store = store;
-        _text = text;
-        BackCommand = new RelayCommand(() => _navigation.NavigateTo(NavigationPage.Home));
-        SaveCommand = new RelayCommand(Save);
-    }
-
     public AccountSecurityViewModel? Security { get; init; }
+    public IRelayCommand BackCommand { get; }
+    public IRelayCommand SaveCommand { get; }
 
     public string Language
     {
-        get => _language;
+        get
+        {
+            return _language;
+        }
         set
         {
             if (SetProperty(ref _language, value))
@@ -43,7 +38,10 @@ public sealed class SettingsViewModel : ObservableObject, INavigationAware
 
     public int LanguageIndex
     {
-        get => Language == "en" ? 1 : 0;
+        get
+        {
+            return Language == "en" ? 1 : 0;
+        }
         set
         {
             Language = value == 1 ? "en" : "es";
@@ -52,8 +50,14 @@ public sealed class SettingsViewModel : ObservableObject, INavigationAware
 
     public string ErrorMessage
     {
-        get => _errorMessage;
-        private set => SetProperty(ref _errorMessage, value);
+        get
+        {
+            return _errorMessage;
+        }
+        private set
+        {
+            SetProperty(ref _errorMessage, value);
+        }
     }
 
     public string HeadingText => _text.Get("Settings.Title");
@@ -62,8 +66,15 @@ public sealed class SettingsViewModel : ObservableObject, INavigationAware
     public string EnglishText => _text.Get("Settings.English");
     public string SaveText => _text.Get("Settings.Save");
     public string BackText => _text.Get("Navigation.Back");
-    public IRelayCommand BackCommand { get; }
-    public IRelayCommand SaveCommand { get; }
+
+    public SettingsViewModel(INavigator navigation, IUserSettingsStore store, ITextLocalizer text)
+    {
+        _navigation = navigation;
+        _store = store;
+        _text = text;
+        BackCommand = new RelayCommand(() => _navigation.NavigateTo(NavigationPage.Home));
+        SaveCommand = new RelayCommand(Save);
+    }
 
     public void OnNavigatedTo()
     {

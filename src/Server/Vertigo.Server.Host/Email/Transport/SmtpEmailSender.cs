@@ -53,7 +53,6 @@ internal sealed class SmtpEmailSender : IEmailSender
         try
         {
             using Socket socket = new(SocketType.Stream, ProtocolType.Tcp);
-            // Closing the owned socket interrupts synchronous network I/O, including TLS reads.
             using CancellationTokenRegistration registration = deadline.Token.Register(socket.Dispose);
             socket.Connect(_settings.Host, _settings.Port);
             deadline.Token.ThrowIfCancellationRequested();
@@ -70,7 +69,6 @@ internal sealed class SmtpEmailSender : IEmailSender
 
             phase = EmailDeliveryFailure.Send;
             client.Send(mimeMessage, deadline.Token);
-            // Disposal closes the socket without another round trip after the server accepts the message.
         }
         catch (Exception ex) when (deadline.IsCancellationRequested
             && ex is (OperationCanceledException or ObjectDisposedException
@@ -90,7 +88,7 @@ internal sealed class SmtpEmailSender : IEmailSender
     internal static void ConfigureServerCertificateValidation(SmtpClient client, SmtpSettings settings,
         CancellationToken deadline)
     {
-        if (GmailCertificateRevocation.AppliesTo(settings, OperatingSystem.IsMacOS()))
+        if (GmailCertificateRevocation.IsApplicable(settings, OperatingSystem.IsMacOS()))
         {
             client.ServerCertificateValidationCallback = (_, certificate, chain, errors) =>
                 GmailCertificateRevocation.Validate((certificate, chain, errors), deadline);
@@ -109,7 +107,7 @@ internal sealed class SmtpEmailSender : IEmailSender
             TextBody = message.Content.PlainText,
             HtmlBody = message.Content.Html
         };
-        if (message.Content.IncludesBrandIllustration)
+        if (message.Content.HasBrandIllustration)
         {
             AddBrandIllustration(body);
         }

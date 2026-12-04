@@ -19,7 +19,7 @@ public sealed class MatchDismantleTests
         Dismantle(match, 1);
         MatchObservation board = match.ToBoard();
         Guid active = board.CurrentTurnPlayerId;
-        MatchPrivateHand hand = match.ToPrivateHand(active)!;
+        MatchPrivateHand hand = TestValue.Require(match.ToPrivateHand(active));
 
         MatchDismantleResult result = match.TryDismantle(active, new MatchDismantle(1, board.Revision), Now);
 
@@ -29,8 +29,8 @@ public sealed class MatchDismantleTests
         Assert.Equal(90, match.ToBoard().Piles[0].TopCardNumber);
         Assert.Equal(board.Players.Select(player => player.FloorsBuilt),
             match.ToBoard().Players.Select(player => player.FloorsBuilt));
-        Assert.Equal(hand.Cards, match.ToPrivateHand(active)!.Cards);
-        Assert.Equal(0, match.ToPrivateHand(active)!.MasterPlans);
+        Assert.Equal(hand.Cards, TestValue.Require(match.ToPrivateHand(active)).Cards);
+        Assert.Equal(0, TestValue.Require(match.ToPrivateHand(active)).MasterPlans);
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class MatchDismantleTests
         }
 
         MatchObservation before = match.ToBoard();
-        MatchPrivateHand hand = match.ToPrivateHand(opener)!;
+        MatchPrivateHand hand = TestValue.Require(match.ToPrivateHand(opener));
         Assert.Equal(opener, before.CurrentTurnPlayerId);
         Assert.Equal(13, before.Piles[0].CardCount);
         Assert.Equal(0, before.Players.Single(player => player.PlayerId == opener).FloorsBuilt);
@@ -66,8 +66,8 @@ public sealed class MatchDismantleTests
         Assert.Equal(1, after.Piles[0].CardCount);
         Assert.Equal(10, after.Players.Single(player => player.PlayerId == opener).FloorsBuilt);
         Assert.Equal(0, after.Players.Single(player => player.PlayerId == opener).GlobalFloors);
-        Assert.Equal(1, match.ToPrivateHand(opener)!.MasterPlans);
-        Assert.Equal(hand.Cards, match.ToPrivateHand(opener)!.Cards);
+        Assert.Equal(1, TestValue.Require(match.ToPrivateHand(opener)).MasterPlans);
+        Assert.Equal(hand.Cards, TestValue.Require(match.ToPrivateHand(opener)).Cards);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class MatchDismantleTests
         Assert.Null(after.Piles[1].TopCardNumber);
         Assert.Equal(0, after.Piles[1].CardCount);
         Assert.Equal(1, after.Players.Single(player => player.PlayerId == blocked).FloorsBuilt);
-        Assert.Equal(0, match.ToPrivateHand(blocked)!.MasterPlans);
+        Assert.Equal(0, TestValue.Require(match.ToPrivateHand(blocked)).MasterPlans);
     }
 
     [Theory]
@@ -117,8 +117,8 @@ public sealed class MatchDismantleTests
         Guid waiting = match.Creation.PlayerIds[1];
         Dismantle(match, 2);
         MatchObservation before = match.ToBoard();
-        MatchPrivateHand activeHand = match.ToPrivateHand(active)!;
-        MatchPrivateHand waitingHand = match.ToPrivateHand(waiting)!;
+        MatchPrivateHand activeHand = TestValue.Require(match.ToPrivateHand(active));
+        MatchPrivateHand waitingHand = TestValue.Require(match.ToPrivateHand(waiting));
 
         Guid playerId = useWaitingPlayer ? waiting : active;
         MatchDismantle move = new(request.PilePosition, before.Revision + request.RevisionOffset);
@@ -133,10 +133,10 @@ public sealed class MatchDismantleTests
             after.Piles.Select(pile => (pile.TopCardNumber, pile.CardCount)));
         Assert.Equal(before.Players.Select(player => (player.FloorsBuilt, player.GlobalFloors)),
             after.Players.Select(player => (player.FloorsBuilt, player.GlobalFloors)));
-        Assert.Equal(activeHand.Cards, match.ToPrivateHand(active)!.Cards);
-        Assert.Equal(waitingHand.Cards, match.ToPrivateHand(waiting)!.Cards);
-        Assert.Equal(activeHand.MasterPlans, match.ToPrivateHand(active)!.MasterPlans);
-        Assert.Equal(waitingHand.MasterPlans, match.ToPrivateHand(waiting)!.MasterPlans);
+        Assert.Equal(activeHand.Cards, TestValue.Require(match.ToPrivateHand(active)).Cards);
+        Assert.Equal(waitingHand.Cards, TestValue.Require(match.ToPrivateHand(waiting)).Cards);
+        Assert.Equal(activeHand.MasterPlans, TestValue.Require(match.ToPrivateHand(active)).MasterPlans);
+        Assert.Equal(waitingHand.MasterPlans, TestValue.Require(match.ToPrivateHand(waiting)).MasterPlans);
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public sealed class MatchDismantleTests
         MatchDismantleResult result = match.TryDismantle(scorer, new MatchDismantle(1, before.Revision), Now);
         if (match.ToBoard().RoundNumber == 1)
         {
-            Assert.Equal(1, match.ToPrivateHand(scorer)!.MasterPlans);
+            Assert.Equal(1, TestValue.Require(match.ToPrivateHand(scorer)).MasterPlans);
             Place(match, 81);
         }
 
@@ -167,7 +167,7 @@ public sealed class MatchDismantleTests
         Assert.All(after.Players, player => Assert.Equal(0, player.FloorsBuilt));
         Assert.All(match.Creation.PlayerIds, playerId =>
         {
-            MatchPrivateHand hand = match.ToPrivateHand(playerId)!;
+            MatchPrivateHand hand = TestValue.Require(match.ToPrivateHand(playerId));
             Assert.Equal(0, hand.MasterPlans);
             Assert.Equal(10, hand.Cards.Count);
         });
@@ -216,7 +216,7 @@ public sealed class MatchDismantleTests
             Enumerable.Range(1, 10).Select(module => module * 2 + 1),
             [1, 90, 95, 100, 70]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
-        int firstModule = match.ToPrivateHand(opener)!.Cards.Min();
+        int firstModule = TestValue.Require(match.ToPrivateHand(opener)).Cards.Min();
         for (int module = firstModule; module < firstModule + 19; module++)
         {
             Place(match, module);
@@ -231,7 +231,8 @@ public sealed class MatchDismantleTests
         Assert.Equal(1, closure.RoundNumber);
         Assert.Equal(opener, closure.ClosedByPlayerId);
         Assert.All(closure.Players, player => Assert.Equal(0, player.BonusFloors));
-        Assert.All(match.Creation.PlayerIds, playerId => Assert.Equal(10, match.ToPrivateHand(playerId)!.Cards.Count));
+        Assert.All(match.Creation.PlayerIds, playerId => Assert.Equal(10, TestValue.Require(match.ToPrivateHand(
+            playerId)).Cards.Count));
     }
 
     [Fact]

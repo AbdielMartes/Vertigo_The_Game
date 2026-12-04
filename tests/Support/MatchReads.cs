@@ -47,7 +47,7 @@ public static class MatchReads
                 Cards = prior.Cards,
                 MasterPlans = prior.MasterPlans,
                 RecyclesRemaining = prior.RecyclesRemaining,
-                InversionAvailable = prior.InversionAvailable,
+                IsInversionAvailable = prior.IsInversionAvailable,
                 AvailableActions = prior.AvailableActions,
                 Revision = update.Revision, VotingRevision = prior.VotingRevision,
                 VotedExpulsionTargetIds = prior.VotedExpulsionTargetIds

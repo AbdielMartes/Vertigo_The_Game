@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.Game.Matches.Models;
@@ -8,18 +9,6 @@ namespace Vertigo.Server.Game.Matches.Recovery;
 
 internal sealed class MatchJournal
 {
-    internal sealed record Header(MatchCreation Session, RecoverableLobby? Lobby, Guid Seed)
-    {
-        public bool CurrentRules { get; init; }
-        public bool SpecialActions { get; init; }
-    }
-    internal sealed record Action(string Kind, Guid PlayerId, JsonElement? Payload = null);
-    internal sealed record Entry(DateTimeOffset Time, Action Action);
-    internal sealed record Commit(Entry Entry, long BoardRevision, long LifecycleRevision)
-    {
-        public bool UpgradeNextRound { get; init; }
-        public bool UpgradeSpecialActions { get; init; }
-    }
 
     private const string StartFile = "start.json";
     private const string StatisticsFile = "statistics-recorded.json";
@@ -78,15 +67,10 @@ internal sealed class MatchJournal
         }
     }
 
-    private static string EventName(int sequence)
-    {
-        return sequence.ToString("D10", CultureInfo.InvariantCulture) + ".event.json";
-    }
-
     public static MatchRecord CreateRecord(Header header)
     {
         MatchRandom random = new(header.Seed);
-        MatchRules rules = (header.CurrentRules, header.SpecialActions) switch
+        MatchRules rules = (header.HasCurrentRules, header.HasSpecialActions) switch
         {
             (true, true) => MatchRules.SpecialActions,
             (true, false) => MatchRules.ExpandedBoard,
@@ -95,17 +79,22 @@ internal sealed class MatchJournal
         return new MatchRecord(header.Session, header.Session.CreatedAtUtc, (random.CreateDeck, random.Next, rules));
     }
 
-    private string MatchPath(Guid matchId)
-    {
-        return Path.Combine(_root, matchId.ToString("N"));
-    }
-
     public static void Apply(MatchRecord record, Entry entry)
     {
         if (!ApplyPlayerAction(record, entry))
         {
             ApplyLifecycleEvent(record, entry);
         }
+    }
+
+    private static string EventName(int sequence)
+    {
+        return sequence.ToString("D10", CultureInfo.InvariantCulture) + ".event.json";
+    }
+
+    private string MatchPath(Guid matchId)
+    {
+        return Path.Combine(_root, matchId.ToString("N"));
     }
 
     private static bool ApplyPlayerAction(MatchRecord record, Entry entry)
@@ -150,7 +139,7 @@ internal sealed class MatchJournal
                 break;
             case nameof(record.SetInfrastructureAvailability):
                 MatchInfrastructureChange change = Read<MatchInfrastructureChange>(action);
-                record.SetInfrastructureAvailability(change.Available, change.ObservedAt, now);
+                record.SetInfrastructureAvailability(change.IsAvailable, change.ObservedAt, now);
                 break;
             case nameof(record.TrySetConnected): record.TrySetConnected(player, false, now); break;
             case nameof(record.TryReconnect): record.TryReconnect(player, now); break;
@@ -172,5 +161,21 @@ internal sealed class MatchJournal
         return action.Payload is JsonElement data
             ? data.Deserialize<T>() ?? throw new InvalidDataException("Invalid match event payload.")
             : throw new InvalidDataException("Missing match event payload.");
+    }
+    internal sealed record Header(MatchCreation Session, RecoverableLobby? Lobby, Guid Seed)
+    {
+        [JsonPropertyName("CurrentRules")]
+        public bool HasCurrentRules { get; init; }
+        [JsonPropertyName("SpecialActions")]
+        public bool HasSpecialActions { get; init; }
+    }
+    internal sealed record Action(string Kind, Guid PlayerId, JsonElement? Payload = null);
+    internal sealed record Entry(DateTimeOffset Time, Action Action);
+    internal sealed record Commit(Entry Entry, long BoardRevision, long LifecycleRevision)
+    {
+        [JsonPropertyName("UpgradeNextRound")]
+        public bool HasNextRoundUpgrade { get; init; }
+        [JsonPropertyName("UpgradeSpecialActions")]
+        public bool HasSpecialActionsUpgrade { get; init; }
     }
 }

@@ -96,7 +96,6 @@ internal sealed class ServerCertificateValidator : X509CertificateValidator
         policy.CustomTrustStore.Add(root);
         policy.ApplicationPolicy.Add(new Oid(ServerCertificateIdentity.AuthenticationOid));
         policy.DisableCertificateDownloads = true;
-        // The private offline CA has no revocation service; remove compromised trust material manually.
         policy.RevocationMode = X509RevocationMode.NoCheck;
         policy.VerificationFlags = X509VerificationFlags.NoFlag;
     }

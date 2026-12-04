@@ -114,7 +114,6 @@ internal sealed class MatchTurnClockWorker : BackgroundService
         VertigoDatabaseContext database = services.GetRequiredService<VertigoDatabaseContext>();
         if (database.Database.GetDbConnection() is SqlConnection connection)
         {
-            // Discard cached connection failures only after the independent probe has recovered.
             SqlConnection.ClearPool(connection);
         }
     }
@@ -148,7 +147,6 @@ internal sealed class MatchTurnClockWorker : BackgroundService
         catch (Exception ex) when (ex is SqlException or SocketException or TimeoutException
             || (ex is OperationCanceledException && combined.IsCancellationRequested))
         {
-            // A failed shared probe leaves dependent deadlines unconfirmed.
         }
 
         return available;

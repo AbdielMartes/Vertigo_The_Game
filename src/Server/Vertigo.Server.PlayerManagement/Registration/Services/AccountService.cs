@@ -27,16 +27,20 @@ public class AccountService : IAccountService
         throw AccessFaults.Required();
     }
 
-    public AccessChallenge BeginRegistration(AccountRegistration registration) =>
-        RequireAccess().BeginRegistration(registration, AccessRequestSource.Read());
+    public AccessChallenge BeginRegistration(AccountRegistration registration)
+    {
+        return RequireAccess().BeginRegistration(registration, AccessRequestSource.Read());
+    }
 
-    public bool ConfirmRegistration(AccessConfirmation confirmation) =>
-        RequireAccess().ConfirmRegistration(confirmation);
+    public bool ConfirmRegistration(AccessConfirmation confirmation)
+    {
+        return RequireAccess().ConfirmRegistration(confirmation);
+    }
 
-    public bool RevokeDeviceTrust(string sessionToken) =>
-        RequireSecurity().RevokeTrust(_profiles.RequireIdentity(sessionToken));
-
-    private VerifiedAccessService RequireAccess() => _access ?? throw AccessFaults.Required();
+    public bool RevokeDeviceTrust(string sessionToken)
+    {
+        return RequireSecurity().RevokeTrust(_profiles.RequireIdentity(sessionToken));
+    }
 
     public bool ChangePassword(PasswordChange change, string sessionToken)
     {
@@ -44,26 +48,52 @@ public class AccountService : IAccountService
         throw AccessFaults.Required();
     }
 
-    public AccountSecurityStatus GetAccountSecurity(string sessionToken) =>
-        RequireSecurity().Status(_profiles.RequireIdentity(sessionToken));
+    public AccountSecurityStatus GetAccountSecurity(string sessionToken)
+    {
+        return RequireSecurity().Status(_profiles.RequireIdentity(sessionToken));
+    }
 
-    public AccountSecurityStep BeginPasswordChange(PasswordChange change, string sessionToken) =>
-        RequireSecurity().BeginPassword(_profiles.RequireIdentity(sessionToken), change, AccessRequestSource.Read());
+    public AccountSecurityStep BeginPasswordChange(PasswordChange change, string sessionToken)
+    {
+        return RequireSecurity().BeginPassword(_profiles.RequireIdentity(sessionToken), change, AccessRequestSource
+            .Read());
+    }
 
-    public AccountSecurityStep BeginEmailChange(EmailChange change, string sessionToken) =>
-        RequireSecurity().BeginEmail(_profiles.RequireIdentity(sessionToken), change, AccessRequestSource.Read());
+    public AccountSecurityStep BeginEmailChange(EmailChange change, string sessionToken)
+    {
+        return RequireSecurity().BeginEmail(_profiles.RequireIdentity(sessionToken), change, AccessRequestSource.Read(
+            ));
+    }
 
-    public AccountSecurityStep ConfirmSecurityChange(AccessConfirmation confirmation, string sessionToken) =>
-        RequireSecurity().Confirm(_profiles.RequireIdentity(sessionToken), confirmation, AccessRequestSource.Read());
+    public AccountSecurityStep ConfirmSecurityChange(AccessConfirmation confirmation, string sessionToken)
+    {
+        return RequireSecurity().Confirm(_profiles.RequireIdentity(sessionToken), confirmation, AccessRequestSource
+            .Read());
+    }
 
-    public AccountSecurityStep ResendSecurityChange(Guid operationId, string sessionToken) =>
-        RequireSecurity().Resend(_profiles.RequireIdentity(sessionToken), operationId, AccessRequestSource.Read());
+    public AccountSecurityStep ResendSecurityChange(Guid operationId, string sessionToken)
+    {
+        return RequireSecurity().Resend(_profiles.RequireIdentity(sessionToken), operationId, AccessRequestSource.Read(
+            ));
+    }
 
-    public bool CancelSecurityChange(Guid operationId, string sessionToken) =>
-        RequireSecurity().Cancel(_profiles.RequireIdentity(sessionToken), operationId);
+    public bool CancelSecurityChange(Guid operationId, string sessionToken)
+    {
+        return RequireSecurity().Cancel(_profiles.RequireIdentity(sessionToken), operationId);
+    }
 
-    private AccountSecurityService RequireSecurity() => _security ?? throw AccessFaults.Required();
+    public bool UpdateProfile(ProfileUpdate profile, string sessionToken)
+    {
+        return _profiles.UpdateProfile(profile, sessionToken);
+    }
 
-    public bool UpdateProfile(ProfileUpdate profile, string sessionToken) =>
-        _profiles.UpdateProfile(profile, sessionToken);
+    private VerifiedAccessService RequireAccess()
+    {
+        return _access ?? throw AccessFaults.Required();
+    }
+
+    private AccountSecurityService RequireSecurity()
+    {
+        return _security ?? throw AccessFaults.Required();
+    }
 }

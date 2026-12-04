@@ -11,6 +11,10 @@ namespace Vertigo.Server.DataAccess.Contexts;
 
 public class VertigoDatabaseContext : DbContext
 {
+    internal const int PasswordHashMaximumLength = 256;
+    internal const int PasswordSaltMaximumLength = 128;
+    internal const int SecurityBindingLength = 32;
+    internal const int CredentialKeyLength = 64;
     private const int CountryCodeLength = 2;
 
     public DbSet<Player> Players => Set<Player>();
@@ -56,8 +60,8 @@ public class VertigoDatabaseContext : DbContext
             player.Property(p => p.PlayerId).HasDefaultValueSql("NEWID()");
             player.Property(p => p.Username).HasMaxLength(RegistrationRules.UsernameMaximumLength).IsRequired();
             player.Property(p => p.Email).HasMaxLength(RegistrationRules.EmailMaximumLength).IsRequired();
-            player.Property(p => p.PasswordHash).HasMaxLength(256).IsRequired();
-            player.Property(p => p.PasswordSalt).HasMaxLength(128).IsRequired();
+            player.Property(p => p.PasswordHash).HasMaxLength(PasswordHashMaximumLength).IsRequired();
+            player.Property(p => p.PasswordSalt).HasMaxLength(PasswordSaltMaximumLength).IsRequired();
             player.Property(p => p.CountryCode).IsUnicode(false).HasMaxLength(CountryCodeLength);
             player.Property(p => p.IsEmailVerified).HasDefaultValue(false);
             player.Property(p => p.CreatedAt).HasColumnType("datetime2").HasDefaultValueSql("SYSUTCDATETIME()");

@@ -6,13 +6,54 @@ using Xunit.Abstractions;
 
 namespace Vertigo.Server.Matchmaking.Tests.Transport;
 
-public sealed class ServerLoggingSafetyTests(ITestOutputHelper output)
+public sealed class ServerLoggingSafetyTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public ServerLoggingSafetyTests(ITestOutputHelper output)
+    {
+        _output = output;
+    }
+
+    [Theory]
+    [InlineData("Technical")]
+    [InlineData("Security")]
+    public void CreateLogger_ExistingUnixDestination_RestrictsAccessToOwner(string category)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using IHost host = new HostBuilder().Build();
+        DirectoryInfo root = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Directory.CreateDirectory(Path.Combine(root.FullName, category)).FullName;
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+                | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { [LoggingSettings.DirectoryKey] = root.FullName }).Build();
+
+            using var logger = ServerLoggingConfiguration.CreateLogger(configuration,
+                host.Services.GetRequiredService<IHostEnvironment>());
+
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                File.GetUnixFileMode(path));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void CreateLogger_ProviderDiagnosticsContainSecrets_WritesOnlySafeMetadata()
     {
         const string SampleSqlSecret = "FAKE_CONNECTION_PASSWORD_413";
         const string SampleSmtpSecret = "FAKE_SMTP_PASSWORD_278";
+        Guid correlation = Guid.NewGuid();
         DirectoryInfo root = Directory.CreateTempSubdirectory();
         try
         {
@@ -23,6 +64,7 @@ public sealed class ServerLoggingSafetyTests(ITestOutputHelper output)
                 host.Services.GetRequiredService<IHostEnvironment>()))
             {
                 logger.ForContext("SourceContext", "Microsoft.EntityFrameworkCore.Database.Command")
+                    .ForContext(LoggingSettings.CorrelationProperty, correlation)
                     .Error(new InvalidOperationException(SampleSqlSecret), "Command {commandText}", SampleSqlSecret);
                 logger.ForContext("SourceContext", "CoreWCF.TestTransport")
                     .Warning(new IOException(SampleSmtpSecret), "Transport {Secret}", SampleSmtpSecret);
@@ -34,9 +76,10 @@ public sealed class ServerLoggingSafetyTests(ITestOutputHelper output)
             string logs = string.Join(Environment.NewLine, events);
             Assert.Contains(nameof(InvalidOperationException), logs, StringComparison.Ordinal);
             Assert.Contains(nameof(IOException), logs, StringComparison.Ordinal);
+            Assert.Contains(correlation.ToString(), events[0], StringComparison.Ordinal);
             Assert.DoesNotContain(SampleSqlSecret, logs, StringComparison.Ordinal);
             Assert.DoesNotContain(SampleSmtpSecret, logs, StringComparison.Ordinal);
-            output.WriteLine(logs);
+            _output.WriteLine(logs);
         }
         finally
         {

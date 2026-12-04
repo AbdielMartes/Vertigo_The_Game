@@ -130,7 +130,7 @@ public sealed class HomeNotificationsTests
     }
 
     [Fact]
-    public async Task ActivateAsync_Guest_DoesNotSubscribeOrReadPendingItems()
+    public async Task ActivateAsync_Guest_MatchesSubscriptions()
     {
         using Fixture fixture = new();
         fixture.SignIn(guest: true);
@@ -138,7 +138,27 @@ public sealed class HomeNotificationsTests
         await fixture.Model.ActivateAsync();
 
         Assert.Equal(0, fixture.Services.Subscriptions);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_Guest_MatchesFriendReads()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn(guest: true);
+
+        await fixture.Model.ActivateAsync();
+
         Assert.Equal(0, fixture.Services.FriendReads);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_Guest_LeavesItemsEmpty()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn(guest: true);
+
+        await fixture.Model.ActivateAsync();
+
         Assert.Empty(fixture.Model.Items);
     }
 
@@ -163,10 +183,11 @@ public sealed class HomeNotificationsTests
             TextLocalizer text = new(() => CultureInfo.GetCultureInfo("en"));
             ClientErrorText errors = new(text);
             Guard guard = new(_session);
-            SocialNavigationContext context = new(_session, new Navigator(), new UiServices(errors, text, guard));
+            SocialNavigationContext context = new(_session, new UiNavigationContext(new Navigator(), new UiServices(
+                errors, text, guard)));
             _subscription = new(_session, Services);
             PendingSocialNotifications pending = new(Services, Services, new SocialOperation(_session, guard, errors));
-            Model = new HomeNotificationsViewModel(Services, _subscription, pending, context);
+            Model = new HomeNotificationsViewModel(_subscription, pending, context);
         }
 
         internal ServicesStub Services { get; } = new();
@@ -190,9 +211,18 @@ public sealed class HomeNotificationsTests
 
     private sealed class Guard(PlayerSession session) : ISessionGuard
     {
-        public bool HasActiveSession() => session.IsAuthenticated;
-        public bool IsCurrent(long generation) => session.IsCurrent(generation);
-        public string? TakeInvalidationMessage() => null;
+        public bool HasActiveSession()
+        {
+            return session.IsAuthenticated;
+        }
+        public bool IsCurrent(long generation)
+        {
+            return session.IsCurrent(generation);
+        }
+        public string? TakeInvalidationMessage()
+        {
+            return null;
+        }
         public void Invalidate(long? generation = null, string? messageKey = null)
         {
             throw new InvalidOperationException("The fixture is not expected to invalidate a session.");
@@ -235,35 +265,70 @@ public sealed class HomeNotificationsTests
             return Invitations(request.Cursor);
         }
 
-        public ClientResult<List<FriendEntry>> GetFriends(string sessionToken) => throw new NotSupportedException();
-        public ClientResult<List<PlayerSearchEntry>> SearchPlayers(string searchTerm, string sessionToken) =>
+        public ClientResult<List<FriendEntry>> GetFriends(string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<PlayerRelation> SendFriendRequest(Guid targetPlayerId, string sessionToken) =>
+        }
+        public ClientResult<List<PlayerSearchEntry>> SearchPlayers(string searchTerm, string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<List<FriendshipInvitationEntry>> GetPendingFriendRequests(string sessionToken) =>
+        }
+        public ClientResult<PlayerRelation> SendFriendRequest(Guid targetPlayerId, string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<bool> RespondToFriendship(Guid senderPlayerId, bool accept, string sessionToken) =>
+        }
+        public ClientResult<List<FriendshipInvitationEntry>> GetPendingFriendRequests(string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<bool> RemoveFriendship(Guid otherPlayerId, string sessionToken) =>
+        }
+        public ClientResult<bool> RespondToFriendship(Guid senderPlayerId, bool accept, string sessionToken)
+        {
             throw new NotSupportedException();
+        }
+        public ClientResult<bool> RemoveFriendship(Guid otherPlayerId, string sessionToken)
+        {
+            throw new NotSupportedException();
+        }
         public ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>> GetFriendsPage(
-            DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken) =>
+            DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken)
+        {
             throw new NotSupportedException();
+        }
 
-        public ClientResult<List<FriendEntry>> GetInvitableFriends(string lobbyCode, string sessionToken) =>
+        public ClientResult<List<FriendEntry>> GetInvitableFriends(string lobbyCode, string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<List<Guid>> SendLobbyInvitations(string lobbyCode, List<Guid> targetIds, string sessionToken) =>
+        }
+        public ClientResult<List<Guid>> SendLobbyInvitations(string lobbyCode, List<Guid> targetIds,
+            string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<List<LobbyInvitationEntry>> GetPendingLobbyInvitations(string sessionToken) =>
+        }
+        public ClientResult<List<LobbyInvitationEntry>> GetPendingLobbyInvitations(string sessionToken)
+        {
             throw new NotSupportedException();
-        public ClientResult<bool> DeclineLobbyInvitation(string lobbyCode, string sessionToken) =>
+        }
+        public ClientResult<bool> DeclineLobbyInvitation(string lobbyCode, string sessionToken)
+        {
             throw new NotSupportedException();
+        }
         public ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>> GetInvitableFriendsPage(
-            DirectoryPageRequest<PlayerDirectoryCursor> request, string lobbyCode, string sessionToken) =>
+            DirectoryPageRequest<PlayerDirectoryCursor> request, string lobbyCode, string sessionToken)
+        {
             throw new NotSupportedException();
+        }
 
-        public void Disconnect() => throw new NotSupportedException();
-        public void Unsubscribe() => throw new NotSupportedException();
-        public void Dispose() => throw new NotSupportedException();
+        public void Disconnect()
+        {
+            throw new NotSupportedException();
+        }
+        public void Unsubscribe()
+        {
+            throw new NotSupportedException();
+        }
+        public void Dispose()
+        {
+            throw new NotSupportedException();
+        }
     }
 }

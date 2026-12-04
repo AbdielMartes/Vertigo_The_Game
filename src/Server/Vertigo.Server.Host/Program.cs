@@ -1,4 +1,3 @@
-using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using CoreWCF.Configuration;
@@ -17,6 +16,7 @@ using Vertigo.Server.CrossCutting.Security.Implementations;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.DataAccess;
 using Vertigo.Server.DataAccess.Contexts;
+using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.DataAccess.Sql;
 using Vertigo.Server.Game.Matches.DependencyInjection;
 using Vertigo.Server.Host.Email.Configuration;
@@ -305,6 +305,7 @@ static void RegisterServices(WebApplicationBuilder builder)
     builder.Services.AddHostedService<MatchTurnClockWorker>();
     builder.Services.AddScoped<CompletedMatchRecorder>();
     builder.Services.AddTransient<StatisticsService>();
+    builder.Services.AddSingleton<MatchStatisticsDiagnostics>();
     builder.Services.AddHostedService<MatchStatisticsWorker>();
     builder.Services.AddSingleton<ILobbyDirectory>(services => services.GetRequiredService<LobbyService>());
     builder.Services.AddTransient<LobbyInvitationFriendLookup>();

@@ -45,6 +45,33 @@ public sealed class SessionIdentityResolver : ISessionIdentityResolver
         return Resolve(token, out _);
     }
 
+    public SessionIdentity Require(string? token, [CallerMemberName] string operation = "")
+    {
+        SessionIdentity? identity = Resolve(token, out string rejection);
+        if (identity is null)
+        {
+            LogSecurityEvent(SessionValidationFailedEvent, operation, (FailedResult, rejection, null));
+            throw CreateUnauthorizedFault();
+        }
+
+        return identity;
+    }
+
+    public SessionIdentity RequireRegistered(string? token, [CallerMemberName] string operation = "")
+    {
+        SessionIdentity identity = Require(token, operation);
+        if (identity.IsGuest)
+        {
+            LogSecurityEvent(
+                UnauthorizedAccessEvent,
+                operation,
+                (DeniedResult, "RegisteredPlayerRequired", identity.PlayerId));
+            throw CreateUnauthorizedFault();
+        }
+
+        return identity;
+    }
+
     private SessionIdentity? Resolve(string? token, out string rejection)
     {
         SessionIdentity? identity = null;
@@ -73,33 +100,6 @@ public sealed class SessionIdentityResolver : ISessionIdentityResolver
                     };
                 }
             }
-        }
-
-        return identity;
-    }
-
-    public SessionIdentity Require(string? token, [CallerMemberName] string operation = "")
-    {
-        SessionIdentity? identity = Resolve(token, out string rejection);
-        if (identity is null)
-        {
-            LogSecurityEvent(SessionValidationFailedEvent, operation, (FailedResult, rejection, null));
-            throw CreateUnauthorizedFault();
-        }
-
-        return identity;
-    }
-
-    public SessionIdentity RequireRegistered(string? token, [CallerMemberName] string operation = "")
-    {
-        SessionIdentity identity = Require(token, operation);
-        if (identity.IsGuest)
-        {
-            LogSecurityEvent(
-                UnauthorizedAccessEvent,
-                operation,
-                (DeniedResult, "RegisteredPlayerRequired", identity.PlayerId));
-            throw CreateUnauthorizedFault();
         }
 
         return identity;

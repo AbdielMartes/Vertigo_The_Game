@@ -1,12 +1,20 @@
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Implementations;
+using Vertigo.Testing;
 using Xunit.Abstractions;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
-public sealed class MatchGroupReadsTests(ITestOutputHelper output)
+public sealed class MatchGroupReadsTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public MatchGroupReadsTests(ITestOutputHelper output)
+    {
+        _output = output;
+    }
+
     private const int Samples = 256;
 
     [Fact]
@@ -14,8 +22,8 @@ public sealed class MatchGroupReadsTests(ITestOutputHelper output)
     {
         var (game, match) = StartMatch();
         Guid player = match.InitialHostPlayerId;
-        MatchSyncUpdate initial = game.ReadUpdate(match.MatchId, player, null)!;
-        MatchSyncUpdate unchanged = game.ReadUpdate(match.MatchId, player, initial.Cursor)!;
+        MatchSyncUpdate initial = TestValue.Require(game.ReadUpdate(match.MatchId, player, null));
+        MatchSyncUpdate unchanged = TestValue.Require(game.ReadUpdate(match.MatchId, player, initial.Cursor));
 
         long initialBytes = Measure(() => game.ReadUpdate(match.MatchId, player, null));
         long unchangedBytes = Measure(() => game.ReadUpdate(match.MatchId, player, initial.Cursor));
@@ -34,7 +42,7 @@ public sealed class MatchGroupReadsTests(ITestOutputHelper output)
         Assert.Null(unchanged.Hand);
         Assert.Equal(envelopeBytes, unchangedBytes);
         Assert.True(unchangedBytes < initialBytes);
-        output.WriteLine($"Current cursor: {unchangedBytes / Samples} B/read. "
+        _output.WriteLine($"Current cursor: {unchangedBytes / Samples} B/read. "
             + $"Initial: {initialBytes / Samples} B/read.");
     }
 
@@ -43,10 +51,10 @@ public sealed class MatchGroupReadsTests(ITestOutputHelper output)
     {
         var (game, match) = StartMatch();
         Guid player = match.InitialHostPlayerId;
-        MatchSyncUpdate initial = game.ReadUpdate(match.MatchId, player, null)!;
+        MatchSyncUpdate initial = TestValue.Require(game.ReadUpdate(match.MatchId, player, null));
 
         Assert.True(game.TryCancel(match.MatchId));
-        MatchSyncUpdate update = game.ReadUpdate(match.MatchId, player, initial.Cursor)!;
+        MatchSyncUpdate update = TestValue.Require(game.ReadUpdate(match.MatchId, player, initial.Cursor));
 
         Assert.Equal(initial.Revision, update.BaseRevision);
         Assert.NotNull(update.Turn);
@@ -55,7 +63,7 @@ public sealed class MatchGroupReadsTests(ITestOutputHelper output)
         Assert.Equal(player, update.Hand.PlayerId);
         Assert.Equal(0, update.Hand.RecyclesRemaining);
         Assert.Equal(MatchAvailableActions.None, update.Hand.AvailableActions);
-        Assert.False(update.Hand.InversionAvailable);
+        Assert.False(update.Hand.IsInversionAvailable);
         Assert.Null(update.Presence);
         Assert.Null(update.Voting);
         Assert.Null(update.Players);
@@ -70,15 +78,15 @@ public sealed class MatchGroupReadsTests(ITestOutputHelper output)
         var (game, match) = StartMatch();
         Guid voter = match.InitialHostPlayerId;
         Guid target = match.PlayerIds[1];
-        MatchSyncUpdate before = game.ReadUpdate(match.MatchId, voter, null)!;
-        MatchSyncUpdate targetBefore = game.ReadUpdate(match.MatchId, target, null)!;
-        MatchExpulsionVote vote = new(target, before.Voting!.Revision);
+        MatchSyncUpdate before = TestValue.Require(game.ReadUpdate(match.MatchId, voter, null));
+        MatchSyncUpdate targetBefore = TestValue.Require(game.ReadUpdate(match.MatchId, target, null));
+        MatchExpulsionVote vote = new(target, TestValue.Require(before.Voting).Revision);
 
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(match.MatchId, voter, vote));
-        MatchSyncUpdate voted = game.ReadUpdate(match.MatchId, voter, before.Cursor)!;
-        MatchSyncUpdate publicVote = game.ReadUpdate(match.MatchId, target, targetBefore.Cursor)!;
+        MatchSyncUpdate voted = TestValue.Require(game.ReadUpdate(match.MatchId, voter, before.Cursor));
+        MatchSyncUpdate publicVote = TestValue.Require(game.ReadUpdate(match.MatchId, target, targetBefore.Cursor));
         Assert.Equal(MatchExpulsionVoteResult.AlreadyVoted, game.TryVoteToExpel(match.MatchId, voter, vote));
-        MatchSyncUpdate unchanged = game.ReadUpdate(match.MatchId, voter, voted.Cursor)!;
+        MatchSyncUpdate unchanged = TestValue.Require(game.ReadUpdate(match.MatchId, voter, voted.Cursor));
 
         Assert.NotNull(voted.Voting);
         Assert.Equal(new[] { target }, voted.Hand?.VotedExpulsionTargetIds);
@@ -104,10 +112,11 @@ public sealed class MatchGroupReadsTests(ITestOutputHelper output)
     {
         var (game, match) = StartMatch();
         Guid player = match.InitialHostPlayerId;
-        MatchSyncCursor known = game.ReadUpdate(match.MatchId, player, null)!.Cursor!;
-        CorruptCursor(known, fault);
+        MatchSyncCursor known = TestValue.Require(TestValue.Require(game.ReadUpdate(match.MatchId, player,
+            null)).Cursor);
+        CorruptCursor(TestValue.Require(known), fault);
 
-        MatchSyncUpdate response = game.ReadUpdate(match.MatchId, player, known)!;
+        MatchSyncUpdate response = TestValue.Require(game.ReadUpdate(match.MatchId, player, known));
 
         Assert.Null(response.BaseRevision);
         Assert.Equal(match.MatchId, response.MatchId);

@@ -4,6 +4,7 @@ using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
 using Vertigo.Registration;
 using Vertigo.Server.DataAccess.Repositories;
+using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.DataAccess.Repositories.Statistics;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Pagination;
@@ -16,9 +17,9 @@ public sealed class StatisticsService : IStatisticsService
     private const int RankingLimit = 50;
 
     private readonly ISessionIdentityResolver _sessions;
-    private readonly MatchStatisticsRepository _repository;
+    private readonly IMatchStatisticsRepository _repository;
 
-    public StatisticsService(ISessionIdentityResolver sessions, MatchStatisticsRepository repository)
+    public StatisticsService(ISessionIdentityResolver sessions, IMatchStatisticsRepository repository)
     {
         _sessions = sessions;
         _repository = repository;
@@ -52,21 +53,6 @@ public sealed class StatisticsService : IStatisticsService
         };
         return DirectoryPages.Create(MapRanking(_repository.GetFriendsRanking(viewerId, query)),
             request.Size, CreateRankingCursor);
-    }
-
-    private static bool IsValidCursor(FriendsRankingCursor cursor)
-    {
-        return DirectoryPages.IsValidPlayer(cursor.Username, cursor.PlayerId)
-            && cursor.MatchesWon >= 0 && cursor.FloorsBuilt >= 0;
-    }
-
-    private static FriendsRankingCursor CreateRankingCursor(RankingEntry entry)
-    {
-        return new FriendsRankingCursor
-        {
-            Username = entry.Username, PlayerId = entry.PlayerId,
-            MatchesWon = entry.MatchesWon, FloorsBuilt = entry.FloorsBuilt
-        };
     }
 
     public List<RankingEntry> GetCountryRanking(string sessionToken)
@@ -109,7 +95,22 @@ public sealed class StatisticsService : IStatisticsService
         return new PublicPlayerProfile { Username = profile.Username, Record = MapRecord(profile) };
     }
 
-    private static List<RankingEntry> MapRanking(IEnumerable<MatchStatisticsRepository.RankingPlayer> rows)
+    private static bool IsValidCursor(FriendsRankingCursor cursor)
+    {
+        return DirectoryPages.IsValidPlayer(cursor.Username, cursor.PlayerId)
+            && cursor.MatchesWon >= 0 && cursor.FloorsBuilt >= 0;
+    }
+
+    private static FriendsRankingCursor CreateRankingCursor(RankingEntry entry)
+    {
+        return new FriendsRankingCursor
+        {
+            Username = entry.Username, PlayerId = entry.PlayerId,
+            MatchesWon = entry.MatchesWon, FloorsBuilt = entry.FloorsBuilt
+        };
+    }
+
+    private static List<RankingEntry> MapRanking(IEnumerable<RankingPlayer> rows)
     {
         return rows.Select(row => new RankingEntry
         {

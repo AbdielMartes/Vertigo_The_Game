@@ -4,14 +4,10 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
-using Vertigo.Client.Core.Sessions;
-using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.Resources;
-using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
 using Vertigo.Client.UI.ViewModels.Presentation;
@@ -21,13 +17,10 @@ using Vertigo.Registration;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed class ProfileViewModel : ObservableObject, INavigationAware
+public sealed partial class ProfileViewModel : ViewModelBase, INavigationAware
 {
-    private readonly PlayerSession _session;
+    private readonly ProfileSession _profile;
     private readonly UiNavigationContext _ui;
-    private readonly IStatisticsClient _statistics;
-    private readonly IAccountClient _account;
-    private readonly ProfileNavigation _profileNavigation;
     private (Guid PlayerId, NavigationPage Source)? _target;
     private string _publicUsername = string.Empty;
     private int _generation;
@@ -42,26 +35,6 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     private ProfileAvatarOption? _draftAvatar;
     private string _editError = string.Empty;
 
-    public ProfileViewModel(PlayerSession session, UiNavigationContext ui, IStatisticsClient statistics,
-        IAccountClient account, ProfileNavigation profileNavigation)
-    {
-        _session = session;
-        _ui = ui;
-        _statistics = statistics;
-        _account = account;
-        _profileNavigation = profileNavigation;
-        BackCommand = new RelayCommand(() => _ui.Navigation.NavigateTo(_target?.Source ?? NavigationPage.Home));
-        EditCommand = new RelayCommand(BeginEdit);
-        CancelEditCommand = new RelayCommand(CancelEdit);
-        SaveProfileCommand = new AsyncRelayCommand(SaveProfileAsync);
-        BeginRenameCommand = new RelayCommand(BeginRename);
-        CancelRenameCommand = new RelayCommand(CancelRename);
-        ReviewUsernameCommand = new RelayCommand(ReviewUsername);
-        ConfirmUsernameCommand = new AsyncRelayCommand(ConfirmUsernameAsync);
-        SaveProfileCommand.PropertyChanged += OnSaveStateChanged;
-        ConfirmUsernameCommand.PropertyChanged += OnSaveStateChanged;
-    }
-
     public IRelayCommand BackCommand { get; }
     public IRelayCommand EditCommand { get; }
     public IRelayCommand CancelEditCommand { get; }
@@ -70,10 +43,10 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     public IRelayCommand CancelRenameCommand { get; }
     public IRelayCommand ReviewUsernameCommand { get; }
     public IAsyncRelayCommand ConfirmUsernameCommand { get; }
-    public bool IsSaving => SaveProfileCommand.IsRunning || ConfirmUsernameCommand.IsRunning;
 
     public IReadOnlyList<ProfileCountryOption> CountryChoices { get; private set; } = [];
     public IReadOnlyList<ProfileAvatarOption> AvatarChoices { get; private set; } = [];
+    public bool IsSaving => SaveProfileCommand.IsRunning || ConfirmUsernameCommand.IsRunning;
 
     public string HeadingText => _ui.Services.Text.Get(IsEditing ? "Profile.Edit" : "Profile.Title");
     public string ChangeUsernameText => _ui.Services.Text.Get("Profile.ChangeUsername");
@@ -94,24 +67,27 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     public string CancelText => _ui.Services.Text.Get("Profile.Cancel");
 
     public bool ShowStatistics => _target.HasValue || IsOwnRegisteredProfile;
-    private bool IsOwnRegisteredProfile => _session.RegisteredGeneration is not null
-        && (!_target.HasValue || _target.Value.PlayerId == _session.PlayerId);
+    private bool IsOwnRegisteredProfile => _profile.RegisteredGeneration is not null
+        && (!_target.HasValue || _target.Value.PlayerId == _profile.PlayerId);
     public bool CanShowEdit => IsOwnRegisteredProfile && !IsEditing;
     public bool IsRecordAvailable => _record is not null;
-    public string Username => _target.HasValue && !IsOwnRegisteredProfile ? _publicUsername : _session.Username;
+    public string Username => _target.HasValue && !IsOwnRegisteredProfile ? _publicUsername : _profile.Username;
     public string AccountType => _ui.Services.Text.Get(ShowStatistics ? "Home.RegisteredAccount" : "Home.GuestAccount");
     public IImage? Avatar
     {
         get
         {
-            int? avatarId = _record is null && !_target.HasValue ? _session.AvatarId : _record?.AvatarId;
+            int? avatarId = _record is null && !_target.HasValue ? _profile.AvatarId : _record?.AvatarId;
             return AvatarCatalog.Resolve(avatarId);
         }
     }
 
     public bool IsEditing
     {
-        get => _isEditing;
+        get
+        {
+            return _isEditing;
+        }
         private set
         {
             if (SetProperty(ref _isEditing, value))
@@ -124,7 +100,10 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
 
     public string DraftUsername
     {
-        get => _draftUsername;
+        get
+        {
+            return _draftUsername;
+        }
         set
         {
             if (SetProperty(ref _draftUsername, value))
@@ -137,7 +116,10 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
 
     public ProfileCountryOption? DraftCountry
     {
-        get => _draftCountry;
+        get
+        {
+            return _draftCountry;
+        }
         set
         {
             if (SetProperty(ref _draftCountry, value))
@@ -149,31 +131,58 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
 
     public ProfileAvatarOption? DraftAvatar
     {
-        get => _draftAvatar;
-        set => SetProperty(ref _draftAvatar, value);
+        get
+        {
+            return _draftAvatar;
+        }
+        set
+        {
+            SetProperty(ref _draftAvatar, value);
+        }
     }
 
     public bool IsRenaming
     {
-        get => _isRenaming;
-        private set => SetProperty(ref _isRenaming, value);
+        get
+        {
+            return _isRenaming;
+        }
+        private set
+        {
+            SetProperty(ref _isRenaming, value);
+        }
     }
 
     public bool IsConfirmingUsername
     {
-        get => _isConfirmingUsername;
-        private set => SetProperty(ref _isConfirmingUsername, value);
+        get
+        {
+            return _isConfirmingUsername;
+        }
+        private set
+        {
+            SetProperty(ref _isConfirmingUsername, value);
+        }
     }
 
     public string RenameError
     {
-        get => _renameError;
-        private set => SetProperty(ref _renameError, value);
+        get
+        {
+            return _renameError;
+        }
+        private set
+        {
+            SetProperty(ref _renameError, value);
+        }
     }
 
     public string EditError
     {
-        get => _editError;
+        get
+        {
+            return _editError;
+        }
         private set
         {
             if (SetProperty(ref _editError, value))
@@ -202,13 +211,35 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
 
     public string RecordStatus
     {
-        get => _recordStatus;
-        private set => SetProperty(ref _recordStatus, value);
+        get
+        {
+            return _recordStatus;
+        }
+        private set
+        {
+            SetProperty(ref _recordStatus, value);
+        }
+    }
+
+    public ProfileViewModel(ProfileSession profile, UiNavigationContext ui)
+    {
+        _profile = profile;
+        _ui = ui;
+        BackCommand = new RelayCommand(() => _ui.Navigation.NavigateTo(_target?.Source ?? NavigationPage.Home));
+        EditCommand = new RelayCommand(BeginEdit);
+        CancelEditCommand = new RelayCommand(CancelEdit);
+        SaveProfileCommand = new AsyncRelayCommand(SaveProfileAsync);
+        BeginRenameCommand = new RelayCommand(BeginRename);
+        CancelRenameCommand = new RelayCommand(CancelRename);
+        ReviewUsernameCommand = new RelayCommand(ReviewUsername);
+        ConfirmUsernameCommand = new AsyncRelayCommand(ConfirmUsernameAsync);
+        SaveProfileCommand.PropertyChanged += HandleSaveCommandPropertyChanged;
+        ConfirmUsernameCommand.PropertyChanged += HandleSaveCommandPropertyChanged;
     }
 
     public void OnNavigatedTo()
     {
-        _target = _profileNavigation.Take();
+        _target = _ui.TakeProfile();
         _publicUsername = string.Empty;
         _record = null;
         RecordStatus = ShowStatistics ? _ui.Services.Text.Get("Profile.Loading") : string.Empty;
@@ -235,7 +266,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         OnPropertyChanged(nameof(CanShowEdit));
         NotifyRecordChanged();
         int generation = ++_generation;
-        if (_session.Generation is { } session && ShowStatistics)
+        if (_profile.Generation is { } session && ShowStatistics)
         {
             _ = _target is { } target
                 ? LoadPublicRecordAsync(session, target.PlayerId, generation)
@@ -272,9 +303,10 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         }
     }
 
-    private void OnSaveStateChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    private void HandleSaveCommandPropertyChanged(object? sender,
+        System.ComponentModel.PropertyChangedEventArgs eventArgs)
     {
-        if (args.PropertyName == nameof(IAsyncRelayCommand.IsRunning))
+        if (eventArgs.PropertyName == nameof(IAsyncRelayCommand.IsRunning))
         {
             OnPropertyChanged(nameof(IsSaving));
         }
@@ -346,7 +378,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     private async Task ConfirmUsernameAsync()
     {
         if (IsEditing && IsRenaming && IsConfirmingUsername && !SaveProfileCommand.IsRunning
-            && IsOwnRegisteredProfile && ValidateNewUsername() && _session.RegisteredGeneration is long session)
+            && IsOwnRegisteredProfile && ValidateNewUsername() && _profile.RegisteredGeneration is long session)
         {
             string username = DraftUsername.Trim();
             IsConfirmingUsername = false;
@@ -357,7 +389,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     private async Task SaveProfileAsync()
     {
         if (IsEditing && !IsRenaming && !ConfirmUsernameCommand.IsRunning && IsOwnRegisteredProfile
-            && _session.RegisteredGeneration is long session && DraftCountry is { } country)
+            && _profile.RegisteredGeneration is long session && DraftCountry is { } country)
         {
             EditError = string.Empty;
             int? avatar = DraftAvatar?.Id;
@@ -373,13 +405,12 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     private async Task StoreProfileAsync(long session, string? username, (string? Country, int? Avatar)? preferences)
     {
         int generation = _generation;
-        Guid playerId = _session.GetPlayerId(session);
-        var result = await _session.RunAsync(session, token => UpdateProfile(playerId, token, (username, preferences)));
-        if (_session.IsCurrent(session))
+        ClientResult<ProfileUpdate> result = await _profile.UpdateAsync(session, (username, preferences));
+        if (_profile.IsCurrent(session))
         {
             if (result.IsSuccess && result.Value is { } profile)
             {
-                _session.UpdateProfile(session, profile.Username, profile.AvatarId);
+                _profile.UpdateProfile(session, profile.Username, profile.AvatarId);
                 if (generation == _generation && _record is { } record)
                 {
                     record.CountryCode = profile.CountryCode;
@@ -420,39 +451,9 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         }
     }
 
-    private ClientResult<ProfileUpdate> UpdateProfile(Guid playerId, string token,
-        (string? Username, (string? Country, int? Avatar)? Preferences) change)
-    {
-        ClientResult<PublicPlayerProfile> read = _statistics.GetPlayerProfile(playerId, token);
-        ClientResult<ProfileUpdate> result = CopyFailure<PublicPlayerProfile>(read);
-        if (read.IsSuccess && read.Value is { Record: { } stored } current)
-        {
-            ProfileUpdate update = new()
-            {
-                Username = change.Username ?? current.Username,
-                CountryCode = change.Preferences is { } preferences ? preferences.Country : stored.CountryCode,
-                AvatarId = change.Preferences is { } appearance ? appearance.Avatar : stored.AvatarId
-            };
-            ClientResult<bool> write = _account.UpdateProfile(update, token);
-            result = write.IsSuccess && write.Value
-                ? ClientResult<ProfileUpdate>.Success(update) : CopyFailure(write);
-        }
-
-        return result;
-    }
-
-    private static ClientResult<ProfileUpdate> CopyFailure<T>(ClientResult<T> result)
-    {
-        return result.Failure == FailureKind.Business
-            ? ClientResult<ProfileUpdate>.BusinessFailure(result.ErrorCode, result.MessageKey)
-            : ClientResult<ProfileUpdate>.TechnicalFailure(
-                result.Failure == FailureKind.None ? FailureKind.Unexpected : result.Failure);
-    }
-
     private async Task LoadRecordAsync(long session, int generation)
     {
-        ClientResult<PlayerMatchRecord> result = await _session.RunAsync(session,
-            token => _statistics.GetMyRecord(token));
+        ClientResult<PlayerMatchRecord> result = await _profile.ReadOwnAsync(session);
         if (generation == _generation && _ui.Services.SessionGuard.IsCurrent(session))
         {
             if (_ui.Services.Errors.IsUnauthorized(result))
@@ -474,8 +475,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
 
     private async Task LoadPublicRecordAsync(long session, Guid playerId, int generation)
     {
-        ClientResult<PublicPlayerProfile> result = await _session.RunAsync(session,
-            token => _statistics.GetPlayerProfile(playerId, token));
+        ClientResult<PublicPlayerProfile> result = await _profile.ReadPublicAsync(session, playerId);
         if (generation == _generation && _ui.Services.SessionGuard.IsCurrent(session))
         {
             if (_ui.Services.Errors.IsUnauthorized(result))

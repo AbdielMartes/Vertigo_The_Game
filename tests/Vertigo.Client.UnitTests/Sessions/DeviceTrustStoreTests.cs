@@ -8,7 +8,7 @@ namespace Vertigo.Client.UnitTests.Sessions;
 public sealed class DeviceTrustStoreTests
 {
     [Fact]
-    public void Read_DeviceCredentialIsScopedToAccountAndDestination()
+    public void Read_MultipleAccountsAndDestinations_IsolatesDeviceCredential()
     {
         Vault vault = new();
         DeviceTrustStore store = new(vault);
@@ -29,10 +29,10 @@ public sealed class DeviceTrustStoreTests
     }
 
     [Fact]
-    public void StorageUnavailable_FailsWithoutPersistingCredential()
+    public void Save_StorageUnavailable_FailsWithoutPersistingCredential()
     {
         DeviceTrustStore noVault = new(null);
-        DeviceTrustStore deniedVault = new(new Vault { Denied = true });
+        DeviceTrustStore deniedVault = new(new Vault { IsAccessDenied = true });
         Assert.False(noVault.IsAvailable);
         Assert.False(deniedVault.IsAvailable);
         ServerDestination server = Destination(8081);
@@ -52,9 +52,12 @@ public sealed class DeviceTrustStoreTests
     private sealed class Vault : IDeviceVault
     {
         internal Dictionary<string, string> Values { get; } = new(StringComparer.Ordinal);
-        internal bool Denied { get; init; }
+        internal bool IsAccessDenied { get; init; }
 
-        public bool IsAvailable() => !Denied;
+        public bool IsAvailable()
+        {
+            return !IsAccessDenied;
+        }
 
         public string? Read(string key)
         {
@@ -77,7 +80,7 @@ public sealed class DeviceTrustStoreTests
 
         private void CheckAccess()
         {
-            if (Denied)
+            if (IsAccessDenied)
             {
                 throw new ExternalException("Controlled vault failure.");
             }

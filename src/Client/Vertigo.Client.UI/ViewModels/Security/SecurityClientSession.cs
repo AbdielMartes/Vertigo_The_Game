@@ -14,20 +14,28 @@ public sealed class SecurityClientSession
     private readonly ActiveServerConnection _connection;
     private readonly DeviceTrustStore _trust;
 
+    internal long? Generation => _session.RegisteredGeneration;
+    internal ServerDestination? Destination => _connection.Destination;
+
     public SecurityClientSession(PlayerSession session, ActiveServerConnection connection, DeviceTrustStore trust)
     {
         _session = session;
         _connection = connection;
         _trust = trust;
     }
+    internal bool IsCurrentOrEnded(long generation)
+    {
+        return _session.IsCurrent(generation) || _session.HasEnded(generation);
+    }
+    internal bool IsCurrent(long generation)
+    {
+        return _session.IsCurrent(generation);
+    }
 
-    internal long? Generation => _session.RegisteredGeneration;
-    internal ServerDestination? Destination => _connection.Destination;
-    internal bool WasCurrent(long generation) => _session.IsCurrent(generation) || _session.HasEnded(generation);
-    internal bool IsCurrent(long generation) => _session.IsCurrent(generation);
-
-    internal Task<ClientResult<T>> Run<T>(long generation, Func<string, ClientResult<T>> call) =>
-        _session.RunAsync(generation, call);
+    internal Task<ClientResult<T>> Run<T>(long generation, Func<string, ClientResult<T>> call)
+    {
+        return _session.RunAsync(generation, call);
+    }
 
     internal void ForgetTrust(ServerDestination? destination)
     {

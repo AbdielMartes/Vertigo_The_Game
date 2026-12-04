@@ -8,7 +8,7 @@ public sealed record ProfileCountryOption(string? Code, string Name)
 
     public string DisplayName => Code is null ? Name : $"{Name} ({Code})";
 
-    public bool Matches(string query)
+    public bool IsMatching(string query)
     {
         CompareInfo comparer = CultureInfo.CurrentUICulture.CompareInfo;
         string text = query.Trim();
@@ -16,7 +16,7 @@ public sealed record ProfileCountryOption(string? Code, string Name)
             || comparer.Compare(Code, text, SearchOptions) == 0;
     }
 
-    public bool MatchesExactly(string query)
+    public bool IsExactMatch(string query)
     {
         CompareInfo comparer = CultureInfo.CurrentUICulture.CompareInfo;
         string text = query.Trim();

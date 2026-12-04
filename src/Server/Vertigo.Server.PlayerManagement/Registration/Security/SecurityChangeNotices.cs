@@ -42,7 +42,8 @@ public sealed class SecurityChangeNotices
         }
         catch (EmailDeliveryException)
         {
-            _logger.LogWarning(DeliveryFailed, "A security notice could not be delivered after a committed account change.");
+            _logger.LogWarning(DeliveryFailed,
+                "A security notice could not be delivered after a committed account change.");
         }
     }
 }

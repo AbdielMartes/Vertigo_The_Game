@@ -13,13 +13,14 @@ using Vertigo.Client.UI.ViewModels.Social;
 using Vertigo.Client.UI.ViewModels.Utilities;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.UnitTests.Social;
 
 public sealed class LobbyInvitationsViewModelTests
 {
     [Fact]
-    public async Task AcceptInvitation_Valid_RemovesOnlyAcceptedInvitation()
+    public async Task AcceptInvitation_Valid_ConfirmsResult()
     {
         TestContext test = Create();
         string accepted = "AAAAAA";
@@ -29,8 +30,44 @@ public sealed class LobbyInvitationsViewModelTests
         bool result = await test.Invitations.AcceptInvitationAsync(accepted);
 
         Assert.True(result);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_Valid_HasOnePendingInvitations()
+    {
+        TestContext test = Create();
+        string accepted = "AAAAAA";
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = accepted });
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+
+        bool result = await test.Invitations.AcceptInvitationAsync(accepted);
+
         Assert.Single(test.Invitations.PendingInvitations);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_Valid_MatchesLobbyCode()
+    {
+        TestContext test = Create();
+        string accepted = "AAAAAA";
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = accepted });
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+
+        bool result = await test.Invitations.AcceptInvitationAsync(accepted);
+
         Assert.Equal("BBBBBB", test.Invitations.PendingInvitations[0].LobbyCode);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_Valid_MatchesCurrentPageLobby()
+    {
+        TestContext test = Create();
+        string accepted = "AAAAAA";
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = accepted });
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+
+        bool result = await test.Invitations.AcceptInvitationAsync(accepted);
+
         Assert.Equal(NavigationPage.Lobby, test.Navigator.CurrentPage);
     }
 
@@ -144,7 +181,7 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Fact]
-    public async Task Play_SwitchingAccountUpdatesCreationAndGuestCanStillJoin()
+    public async Task Play_AccountChanged_UpdatesCreationAndPreservesGuestJoin()
     {
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Play);
@@ -247,12 +284,12 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Theory]
-    [InlineData("ABC2345", "Play.CodeLength")]
-    [InlineData("ABC23", "Play.CodeLength")]
-    [InlineData("", "Play.CodeLength")]
-    [InlineData("ABO234", "Play.CodeAlphabet")]
-    [InlineData("ＡBC234", "Play.CodeAlphabet")]
-    public async Task Play_InvalidCode_PreservesInputAndSkipsRequest(string input, string key)
+    [InlineData("ABC2345")]
+    [InlineData("ABC23")]
+    [InlineData("")]
+    [InlineData("ABO234")]
+    [InlineData("ＡBC234")]
+    public async Task Play_InvalidCode_MatchesLobbyCode(string input)
     {
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Play);
@@ -261,7 +298,39 @@ public sealed class LobbyInvitationsViewModelTests
         await test.Play.JoinCodeCommand.ExecuteAsync(null);
 
         Assert.Equal(input, test.Play.LobbyCode);
+    }
+
+    [Theory]
+    [InlineData("ABC2345", "Play.CodeLength")]
+    [InlineData("ABC23", "Play.CodeLength")]
+    [InlineData("", "Play.CodeLength")]
+    [InlineData("ABO234", "Play.CodeAlphabet")]
+    [InlineData("ＡBC234", "Play.CodeAlphabet")]
+    public async Task Play_InvalidCode_MatchesCodeError(string input, string key)
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.LobbyCode = input;
+
+        await test.Play.JoinCodeCommand.ExecuteAsync(null);
+
         Assert.Equal(key, test.Play.CodeError);
+    }
+
+    [Theory]
+    [InlineData("ABC2345")]
+    [InlineData("ABC23")]
+    [InlineData("")]
+    [InlineData("ABO234")]
+    [InlineData("ＡBC234")]
+    public async Task Play_InvalidCode_MatchesJoins(string input)
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.LobbyCode = input;
+
+        await test.Play.JoinCodeCommand.ExecuteAsync(null);
+
         Assert.Equal(0, test.LobbyClient.Joins);
     }
 
@@ -270,7 +339,7 @@ public sealed class LobbyInvitationsViewModelTests
     [InlineData("duplicate", "", "Lobby.InviteUnavailable")]
     [InlineData("full", "", ServiceMessageKeys.LobbyFull)]
     [InlineData("timeout", "", "Error.Timeout")]
-    public async Task InvitePicker_ReportsTheServerResult(string outcome, string confirmation, string error)
+    public async Task InvitePicker_ServerReply_PresentsResult(string outcome, string confirmation, string error)
     {
         TestContext test = Create();
         FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
@@ -288,7 +357,7 @@ public sealed class LobbyInvitationsViewModelTests
                 _ => throw new TimeoutException()
             };
         };
-        LobbyInvitePicker picker = test.Lobby.InvitePicker!;
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
         picker.SetRoom("AAAAAA");
         await picker.ToggleCommand.ExecuteAsync(null);
 
@@ -305,10 +374,10 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Fact]
-    public async Task InvitePicker_CanCloseWhileLoadingAndRetryAfterFailure()
+    public async Task InvitePicker_LoadingAndFailedLoad_AllowsCloseAndRetry()
     {
         TestContext test = Create();
-        LobbyInvitePicker picker = test.Lobby.InvitePicker!;
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
         picker.SetRoom("AAAAAA");
         FriendEntry late = new() { PlayerId = Guid.NewGuid(), Username = "LateFriend" };
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -350,10 +419,10 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Fact]
-    public async Task InvitePicker_ConfirmedFriendCannotBeSentTwiceEvenIfReturnedAgain()
+    public async Task InvitePicker_ConfirmedFriendReturnedAgain_PreventsDuplicateInvite()
     {
         TestContext test = Create();
-        LobbyInvitePicker picker = test.Lobby.InvitePicker!;
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
         FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "InterestedFriend" };
         test.InvitationClient.Invitable = [friend];
         test.InvitationClient.OnSend = (_, targets) => ClientResult<List<Guid>>.Success(targets);
@@ -385,7 +454,7 @@ public sealed class LobbyInvitationsViewModelTests
             Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
             return ClientResult<List<Guid>>.Success([friend.PlayerId]);
         };
-        LobbyInvitePicker picker = test.Lobby.InvitePicker!;
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
         picker.SetRoom("AAAAAA");
         await picker.ToggleCommand.ExecuteAsync(null);
         Task sending = picker.InviteCommand.ExecuteAsync(Assert.Single(picker.Page.Items));
@@ -414,7 +483,7 @@ public sealed class LobbyInvitationsViewModelTests
     [InlineData(1)]
     [InlineData(7)]
     [InlineData(int.MaxValue)]
-    public async Task Play_InvalidCapacity_NeverCreatesRoom(int capacity)
+    public async Task Play_InvalidCapacity_MatchesErrorMessage(int capacity)
     {
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Play);
@@ -423,6 +492,21 @@ public sealed class LobbyInvitationsViewModelTests
         await test.Play.CreateCommand.ExecuteAsync(null);
 
         Assert.Equal("Play.InvalidCapacity", test.Play.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(int.MaxValue)]
+    public async Task Play_InvalidCapacity_MatchesCreations(int capacity)
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.MaxPlayers = capacity;
+
+        await test.Play.CreateCommand.ExecuteAsync(null);
+
         Assert.Equal(0, test.LobbyClient.Creations);
     }
 
@@ -455,7 +539,7 @@ public sealed class LobbyInvitationsViewModelTests
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
-        Guid self = test.PlayerSession.PlayerId!.Value;
+        Guid self = TestValue.Require(test.PlayerSession.PlayerId);
         Guid guest = Guid.NewGuid();
         test.Lobby.Members.Add(new LobbyMember { PlayerId = guest, Username = "Other" });
         test.LobbyClient.OnReady = (_, _) => new LobbyPreparation
@@ -528,7 +612,7 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Fact]
-    public async Task Lobby_OversizedDraft_PreventsAccidentalSend()
+    public async Task Lobby_OversizedDraft_MatchesMessageText()
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
@@ -538,13 +622,49 @@ public sealed class LobbyInvitationsViewModelTests
         await test.Lobby.SendMessageCommand.ExecuteAsync(null);
 
         Assert.Equal(oversized, test.Lobby.MessageText);
+    }
+
+    [Fact]
+    public async Task Lobby_OversizedDraft_MatchesChatStatus()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        string oversized = new string('a', MatchChatRules.MaximumInputLength + 1);
+        test.Lobby.MessageText = oversized;
+
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Equal("Chat.TooLong", test.Lobby.ChatStatus);
+    }
+
+    [Fact]
+    public async Task Lobby_OversizedDraft_MatchesChatLengthLabel()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        string oversized = new string('a', MatchChatRules.MaximumInputLength + 1);
+        test.Lobby.MessageText = oversized;
+
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Equal(">30/30", test.Lobby.ChatLengthLabel);
+    }
+
+    [Fact]
+    public async Task Lobby_OversizedDraft_MatchesSends()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        string oversized = new string('a', MatchChatRules.MaximumInputLength + 1);
+        test.Lobby.MessageText = oversized;
+
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Equal(0, test.Chat.Sends);
     }
 
     [Fact]
-    public async Task Lobby_ClosureClearsRoomAndShowsNoticeOnPlay()
+    public async Task Lobby_RoomClosed_ClearsRoomAndShowsNoticeOnPlay()
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
@@ -567,7 +687,7 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Fact]
-    public async Task Lobby_EmptyDraftDoesNotSendAndSuccessRestoresCleanCounter()
+    public async Task Lobby_EmptyDraftAndSuccessfulSend_RejectsEmptyAndResetsCounter()
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
@@ -664,7 +784,8 @@ public sealed class LobbyInvitationsViewModelTests
             LobbyClient = lobbyClient,
             Lobby = lobby,
             Chat = chat,
-            Play = new PlayViewModel(new HomeContext(null!, sessions, ui, null!), lobby, lobbyClient),
+            Play = new PlayViewModel(new SocialNavigationContext(sessions,
+                ui), lobby, lobbyClient),
             InvitationClient = invitationClient,
             Invitations = invitations
         };
@@ -707,8 +828,10 @@ public sealed class LobbyInvitationsViewModelTests
         public Func<string, ClientResult<bool>>? OnSend { get; set; }
         public int Sends { get; private set; }
 
-        public ClientResult<bool> SendMatchMessage(MatchChatRequest request) =>
+        public ClientResult<bool> SendMatchMessage(MatchChatRequest request)
+        {
             throw new NotSupportedException();
+        }
 
         public ClientResult<bool> SendMessage(string lobbyCode, string text, string sessionToken)
         {
@@ -799,10 +922,15 @@ public sealed class LobbyInvitationsViewModelTests
             return new() { Items = PublicRooms };
         }
 
-        public LobbyAdmission ReconnectMatch(MatchPresenceRequest request) => throw new NotSupportedException();
-
-        public MatchActionReceipt ConfirmMatchPresence(MatchPresenceRequest request) =>
+        public LobbyAdmission ReconnectMatch(MatchPresenceRequest request)
+        {
             throw new NotSupportedException();
+        }
+
+        public MatchActionReceipt ConfirmMatchPresence(MatchPresenceRequest request)
+        {
+            throw new NotSupportedException();
+        }
 
         public string CreateLobby(bool isPublic, int maxPlayers, string sessionToken)
         {
@@ -836,9 +964,15 @@ public sealed class LobbyInvitationsViewModelTests
             throw new NotSupportedException();
         }
 
-        public MatchActionReceipt RecycleMatchModule(MatchRecycleRequest request) => throw new NotSupportedException();
+        public MatchActionReceipt RecycleMatchModule(MatchRecycleRequest request)
+        {
+            throw new NotSupportedException();
+        }
 
-        public MatchActionReceipt UseMatchInversion(MatchInversionRequest request) => throw new NotSupportedException();
+        public MatchActionReceipt UseMatchInversion(MatchInversionRequest request)
+        {
+            throw new NotSupportedException();
+        }
 
         public MatchActionReceipt UseMatchMasterPlan(MatchMasterPlanRequest request)
         {
@@ -860,7 +994,10 @@ public sealed class LobbyInvitationsViewModelTests
             throw new NotSupportedException();
         }
 
-        public MatchSyncUpdate GetMatchUpdate(MatchSyncRequest request) => throw new NotSupportedException();
+        public MatchSyncUpdate GetMatchUpdate(MatchSyncRequest request)
+        {
+            throw new NotSupportedException();
+        }
 
         public LobbyPreparation GetPreparation(string lobbyCode, string sessionToken)
         {

@@ -8,11 +8,11 @@
              x:CompileBindings="True">
     <UserControl.Resources>
         <DataTemplate x:Key="PodiumRow" x:DataType="rows:RankingRow">
-            <Button Classes="vertigo-button neutral"
+            <Button AutomationProperties.Name="{Binding Username}"
+                    Classes="vertigo-button neutral"
                     Margin="{DynamicResource PaddingStatus}"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Bottom"
-                    AutomationProperties.Name="{Binding Username}"
                     Command="{Binding $parent[ItemsControl].((vm:RankingViewModel)DataContext).OpenProfileCommand}"
                     CommandParameter="{Binding PlayerId}">
                 <StackPanel Spacing="{DynamicResource Space4}" HorizontalAlignment="Stretch">
@@ -56,9 +56,9 @@
         <Grid RowDefinitions="Auto,*">
             <Border Classes="home-header">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Space12}">
-                    <Button Classes="vertigo-button neutral icon-button"
-                            AutomationProperties.Name="{Binding BackText}"
+                    <Button AutomationProperties.Name="{Binding BackText}"
                             ToolTip.Tip="{Binding BackText}"
+                            Classes="vertigo-button neutral icon-button"
                             Command="{Binding BackCommand}">
                         <Path Classes="vertigo-icon" Data="{StaticResource IconBack}"/>
                     </Button>
@@ -71,22 +71,22 @@
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="900" Spacing="{DynamicResource Space12}" Margin="{DynamicResource MarginScreen}">
-                    <ListBox Classes="community-selectors"
+                    <ListBox AutomationProperties.Name="{Binding ScopeText}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             Classes="community-selectors"
                              IsVisible="{Binding HasScopes}"
-                             AutomationProperties.Name="{Binding ScopeText}"
                              ItemsSource="{Binding ScopeLabels}"
-                             SelectedIndex="{Binding ScopeIndex, Mode=TwoWay}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                             SelectedIndex="{Binding ScopeIndex, Mode=TwoWay}">
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <WrapPanel ItemSpacing="{DynamicResource Space8}"/>
                             </ItemsPanelTemplate>
                         </ListBox.ItemsPanel>
                     </ListBox>
-                    <ContentControl Classes="vertigo-message status"
+                    <ContentControl AutomationProperties.LiveSetting="Polite"
+                                    Classes="vertigo-message status"
                                     IsVisible="{Binding Status,
-                                        Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                    AutomationProperties.LiveSetting="Polite">
+                                        Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                         <TextBlock Classes="vertigo-message-text" Text="{Binding Status}"/>
                     </ContentControl>
                     <Button Classes="vertigo-button neutral"
@@ -109,11 +109,11 @@
                                 <TextBlock Grid.Column="3" Classes="vertigo-label" Text="{Binding WinsText}"/>
                                 <TextBlock Grid.Column="4" Classes="vertigo-label" Text="{Binding FloorsText}"/>
                             </Grid>
-                            <ListBox Classes="vertigo-list"
+                            <ListBox ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     Classes="vertigo-list"
                                      ItemsSource="{Binding RemainingRows}"
                                      SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
-                                     ItemTemplate="{StaticResource RankingEntryRow}"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                                     ItemTemplate="{StaticResource RankingEntryRow}"/>
                             <Button Classes="vertigo-button neutral"
                                     IsVisible="{Binding CanViewProfile}"
                                     Command="{Binding ViewProfileCommand}"

@@ -29,15 +29,25 @@ public sealed class SessionCoordinator : ISessionCoordinator
         return Authenticate(() => _authClient.Login(request));
     }
 
-    public ClientResult<SignInStep> BeginSignIn(LoginCredentials request) =>
-        RunVerifiedAccess(() => _authClient.BeginSignIn(request));
+    public ClientResult<SignInStep> BeginSignIn(LoginCredentials request)
+    {
+        return RunVerifiedAccess(() => _authClient.BeginSignIn(request));
+    }
 
-    public ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation request) =>
-        RunVerifiedAccess(() => _authClient.ConfirmSignIn(request));
+    public ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation request)
+    {
+        return RunVerifiedAccess(() => _authClient.ConfirmSignIn(request));
+    }
 
-    public ClientResult<AccessChallenge> ResendAccess(Guid operationId) => _authClient.ResendAccess(operationId);
+    public ClientResult<AccessChallenge> ResendAccess(Guid operationId)
+    {
+        return _authClient.ResendAccess(operationId);
+    }
 
-    public ClientResult<bool> CancelAccess(Guid operationId) => _authClient.CancelAccess(operationId);
+    public ClientResult<bool> CancelAccess(Guid operationId)
+    {
+        return _authClient.CancelAccess(operationId);
+    }
 
     public void InvalidatePendingAccess()
     {
@@ -45,6 +55,23 @@ public sealed class SessionCoordinator : ISessionCoordinator
         {
             _authenticationRevision++;
         }
+    }
+
+    public ClientResult<UserSession> ResumeSession(string token)
+    {
+        return Authenticate(() => _authClient.ResumeSession(token), token);
+    }
+
+    public ClientResult<UserSession> CreateGuestSession()
+    {
+        return Authenticate(_authClient.CreateGuestSession);
+    }
+
+    public ClientResult<bool> Logout(long? generation = null)
+    {
+        using TransportOperation? reservation = _connection?.TryReserveLogout();
+        return _connection is not null && reservation is null
+            ? ClientResult<bool>.TechnicalFailure(FailureKind.ConfigurationFailure) : LogoutCore(generation);
     }
 
     private ClientResult<SignInStep> RunVerifiedAccess(Func<ClientResult<SignInStep>> call)
@@ -55,7 +82,7 @@ public sealed class SessionCoordinator : ISessionCoordinator
             return ClientResult<SignInStep>.TechnicalFailure(FailureKind.ConfigurationFailure);
         }
 
-        var attempt = BeginSessionOperation();
+        (long Revision, long SessionVersion) attempt = BeginSessionOperation();
         ClientResult<SignInStep> result = call();
         if (result.IsSuccess && result.Value?.Session is UserSession session)
         {
@@ -70,16 +97,6 @@ public sealed class SessionCoordinator : ISessionCoordinator
         return result;
     }
 
-    public ClientResult<UserSession> ResumeSession(string token)
-    {
-        return Authenticate(() => _authClient.ResumeSession(token), token);
-    }
-
-    public ClientResult<UserSession> CreateGuestSession()
-    {
-        return Authenticate(_authClient.CreateGuestSession);
-    }
-
     private ClientResult<UserSession> Authenticate(Func<ClientResult<UserSession>> call, string? token = null)
     {
         using TransportOperation? reservation = _connection?.TryReserveAccess(token);
@@ -90,18 +107,11 @@ public sealed class SessionCoordinator : ISessionCoordinator
         }
         else
         {
-            var attempt = BeginSessionOperation();
+            (long Revision, long SessionVersion) attempt = BeginSessionOperation();
             result = ApplySession(call(), attempt);
         }
 
         return result;
-    }
-
-    public ClientResult<bool> Logout(long? generation = null)
-    {
-        using TransportOperation? reservation = _connection?.TryReserveLogout();
-        return _connection is not null && reservation is null
-            ? ClientResult<bool>.TechnicalFailure(FailureKind.ConfigurationFailure) : LogoutCore(generation);
     }
 
     private ClientResult<bool> LogoutCore(long? expected)

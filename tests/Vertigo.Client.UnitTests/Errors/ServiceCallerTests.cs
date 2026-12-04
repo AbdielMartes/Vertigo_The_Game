@@ -14,7 +14,7 @@ public sealed class ServiceCallerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Call_IncompleteServiceFault_UsesGenericFailure(bool emptyDetail)
+    public void Call_IncompleteServiceFault_RejectsIsSuccess(bool emptyDetail)
     {
         ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
         ServiceFault? detail = emptyDetail ? new ServiceFault() : null;
@@ -24,7 +24,35 @@ public sealed class ServiceCallerTests
             (_, _) => throw new FaultException<ServiceFault>(detail!), string.Empty);
 
         Assert.False(result.IsSuccess);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Call_IncompleteServiceFault_MatchesFailureUnexpected(bool emptyDetail)
+    {
+        ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
+        ServiceFault? detail = emptyDetail ? new ServiceFault() : null;
+
+        ClientResult<string> result = caller.Call<IStatisticsService, string, string>(
+            ServiceEndpoints.StatisticsServicePath,
+            (_, _) => throw new FaultException<ServiceFault>(detail!), string.Empty);
+
         Assert.Equal(FailureKind.Unexpected, result.Failure);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Call_IncompleteServiceFault_LeavesMessageKeyEmpty(bool emptyDetail)
+    {
+        ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
+        ServiceFault? detail = emptyDetail ? new ServiceFault() : null;
+
+        ClientResult<string> result = caller.Call<IStatisticsService, string, string>(
+            ServiceEndpoints.StatisticsServicePath,
+            (_, _) => throw new FaultException<ServiceFault>(detail!), string.Empty);
+
         Assert.Empty(result.MessageKey);
     }
 

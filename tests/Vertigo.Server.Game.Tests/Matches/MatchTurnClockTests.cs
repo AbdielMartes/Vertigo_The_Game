@@ -18,16 +18,17 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 3);
-        MatchObservation opening = game.ReadBoard(matchId)!;
+        MatchObservation opening = TestValue.Require(game.ReadBoard(matchId));
         Guid active = opening.CurrentTurnPlayerId;
         if (duringGrace)
         {
-            clock.Set(opening.TurnDeadlineUtc!.Value);
+            clock.Set(TestValue.Require(opening.TurnDeadlineUtc));
             Assert.Equal(active, game.TryExpireTurn(matchId));
         }
 
-        MatchObservation before = game.ReadBoard(matchId)!;
-        DateTimeOffset deadline = duringGrace ? before.PresenceDeadlinesUtc[active] : before.TurnDeadlineUtc!.Value;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
+        DateTimeOffset deadline = duringGrace ? before.PresenceDeadlinesUtc[active] : TestValue
+            .Require(before.TurnDeadlineUtc);
         DateTimeOffset failure = deadline.AddSeconds(-18);
         clock.Set(deadline);
         Assert.Null(game.TryExpireTurn(matchId, failure));
@@ -38,9 +39,9 @@ public sealed class MatchTurnClockTests
         Assert.False(game.TrySetInfrastructureAvailability(matchId, false, clock.GetUtcNow()));
         Assert.True(game.TrySetInfrastructureAvailability(matchId, true, clock.GetUtcNow()));
 
-        MatchObservation recovered = game.ReadBoard(matchId)!;
+        MatchObservation recovered = TestValue.Require(game.ReadBoard(matchId));
         DateTimeOffset resumed = duringGrace
-            ? recovered.PresenceDeadlinesUtc[active] : recovered.TurnDeadlineUtc!.Value;
+            ? recovered.PresenceDeadlinesUtc[active] : TestValue.Require(recovered.TurnDeadlineUtc);
         Assert.Equal(clock.GetUtcNow().AddSeconds(18), resumed);
         Assert.Equal(before.CurrentTurnPlayerId, recovered.CurrentTurnPlayerId);
         Assert.Empty(recovered.InactivePlayerIds);
@@ -53,12 +54,12 @@ public sealed class MatchTurnClockTests
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 3);
         Guid otherId = StartMatch(game, 3);
-        MatchObservation unaffected = game.ReadBoard(otherId)!;
+        MatchObservation unaffected = TestValue.Require(game.ReadBoard(otherId));
         clock.Set(StartTime.AddSeconds(8));
 
         Assert.True(game.TrySetInfrastructureAvailability(matchId, false, clock.GetUtcNow()));
-        Assert.True(game.TryDisconnect(matchId, game.ReadBoard(matchId)!.CurrentTurnPlayerId));
-        clock.Set(unaffected.TurnDeadlineUtc!.Value);
+        Assert.True(game.TryDisconnect(matchId, TestValue.Require(game.ReadBoard(matchId)).CurrentTurnPlayerId));
+        clock.Set(TestValue.Require(unaffected.TurnDeadlineUtc));
 
         Assert.Null(game.TryExpireTurn(matchId));
         Assert.Equal(unaffected.CurrentTurnPlayerId, game.TryExpireTurn(otherId));
@@ -77,8 +78,8 @@ public sealed class MatchTurnClockTests
             using (RecoveryDirectory writer = new(directory.FullName))
             {
                 var (game, matchId) = StartMatch(clock, 3, writer);
-                Guid player = game.ReadBoard(matchId)!.CurrentTurnPlayerId;
-                initial = (matchId, player, game.GetPrivateHand(matchId, player)!.Cards.ToArray());
+                Guid player = TestValue.Require(game.ReadBoard(matchId)).CurrentTurnPlayerId;
+                initial = (matchId, player, TestValue.Require(game.GetPrivateHand(matchId, player)).Cards.ToArray());
                 clock.Set(StartTime.AddSeconds(12));
                 if (shutdown)
                 {
@@ -98,10 +99,11 @@ public sealed class MatchTurnClockTests
             Assert.Equal(!shutdown,
                 recovered.TrySetInfrastructureAvailability(initial.MatchId, true, clock.GetUtcNow()));
 
-            MatchObservation board = recovered.ReadBoard(initial.MatchId)!;
+            MatchObservation board = TestValue.Require(recovered.ReadBoard(initial.MatchId));
             Assert.Equal(initial.Player, board.CurrentTurnPlayerId);
             Assert.Equal(clock.GetUtcNow().AddSeconds(18), board.TurnDeadlineUtc);
-            Assert.Equal(initial.Hand, recovered.GetPrivateHand(initial.MatchId, initial.Player)!.Cards);
+            Assert.Equal(initial.Hand, TestValue.Require(recovered.GetPrivateHand(initial.MatchId,
+                initial.Player)).Cards);
             Assert.Empty(board.RecentMoves);
         }
         finally
@@ -115,14 +117,15 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 3);
-        MatchObservation board = game.ReadBoard(matchId)!;
-        Guid departing = board.Players.First(player => player.PlayerId != board.CurrentTurnPlayerId).PlayerId;
-        clock.Set(board.TurnDeadlineUtc!.Value);
+        MatchObservation board = TestValue.Require(game.ReadBoard(matchId));
+        Guid departing = board.Players.First(player => player.PlayerId
+            != board.CurrentTurnPlayerId).PlayerId;
+        clock.Set(TestValue.Require(board.TurnDeadlineUtc));
 
         MatchDepartureResult result = game.TryLeaveMatch(matchId, departing, expireDueTurn: false);
 
         Assert.True(result.IsAccepted);
-        MatchObservation after = game.ReadBoard(matchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(departing, Assert.Single(after.RecentMoves).PlayerId);
         Assert.Equal(MatchBoardActionKind.LeftMatch, after.RecentMoves[0].ActionKind);
         Assert.Empty(after.PresenceDeadlinesUtc);
@@ -133,25 +136,26 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 3);
-        MatchObservation before = game.ReadBoard(matchId)!;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
         Guid active = before.CurrentTurnPlayerId;
         Guid[] order = before.Players.Select(player => player.PlayerId).ToArray();
         Guid nextPlayer = order[(Array.IndexOf(order, active) + 1) % order.Length];
 
         Assert.Equal(StartTime.AddSeconds(30), before.TurnDeadlineUtc);
         Assert.Equal(StartTime, before.ServerTimeUtc);
-        clock.Set(before.TurnDeadlineUtc!.Value.AddTicks(-1));
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc).AddTicks(-1));
         Assert.Null(game.TryExpireTurn(matchId));
-        Assert.Equal(before.Revision, game.ReadBoard(matchId)!.Revision);
+        Assert.Equal(before.Revision, TestValue.Require(game.ReadBoard(matchId)).Revision);
 
-        clock.Set(before.TurnDeadlineUtc!.Value);
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc));
         Assert.Equal(active, game.TryExpireTurn(matchId));
         Assert.Null(game.TryExpireTurn(matchId));
 
-        MatchObservation after = game.ReadBoard(matchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(before.Revision + 1, after.Revision);
         Assert.Equal(nextPlayer, after.CurrentTurnPlayerId);
-        Assert.Equal(clock.GetUtcNow() + (before.TurnDeadlineUtc!.Value - StartTime), after.TurnDeadlineUtc);
+        Assert.Equal(clock.GetUtcNow() + (TestValue.Require(before.TurnDeadlineUtc) - StartTime),
+            after.TurnDeadlineUtc);
         Assert.Equal(clock.GetUtcNow(), after.ServerTimeUtc);
         Assert.Equal(MatchEndReason.None, after.EndReason);
         Assert.Equal(clock.GetUtcNow().AddSeconds(30), after.PresenceDeadlinesUtc[active]);
@@ -168,7 +172,7 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 2);
-        MatchObservation before = game.ReadBoard(matchId)!;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
         Guid active = before.CurrentTurnPlayerId;
 
         clock.Set(StartTime.AddSeconds(8));
@@ -178,7 +182,7 @@ public sealed class MatchTurnClockTests
         Assert.Equal(MatchPlacementResult.StaleRevision,
             game.TryPlace(matchId, active, new MatchPlacement(1, 1, before.Revision - 1)));
 
-        MatchObservation after = game.ReadBoard(matchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(before.CurrentTurnPlayerId, after.CurrentTurnPlayerId);
         Assert.Equal(before.TurnDeadlineUtc, after.TurnDeadlineUtc);
         Assert.Equal(before.Revision, after.Revision);
@@ -189,17 +193,18 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 2);
-        MatchObservation before = game.ReadBoard(matchId)!;
-        Guid remaining = before.Players.Single(player => player.PlayerId != before.CurrentTurnPlayerId).PlayerId;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
+        Guid remaining = before.Players.Single(player => player.PlayerId
+            != before.CurrentTurnPlayerId).PlayerId;
 
-        clock.Set(before.TurnDeadlineUtc!.Value);
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc));
         Assert.Equal(before.CurrentTurnPlayerId, game.TryExpireTurn(matchId));
-        clock.Set(game.ReadBoard(matchId)!.PresenceDeadlinesUtc[before.CurrentTurnPlayerId]);
+        clock.Set(TestValue.Require(game.ReadBoard(matchId)).PresenceDeadlinesUtc[before.CurrentTurnPlayerId]);
         Assert.False(game.TryConfirmPresence(matchId, before.CurrentTurnPlayerId));
         Assert.Equal(MatchReconnectResult.Rejected, game.TryReconnect(matchId, before.CurrentTurnPlayerId));
         Assert.Equal(before.CurrentTurnPlayerId, game.TryExpireTurn(matchId));
 
-        MatchObservation after = game.ReadBoard(matchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(before.CurrentTurnPlayerId, Assert.Single(after.InactivePlayerIds));
         Assert.Empty(after.PresenceDeadlinesUtc);
         Assert.Equal(MatchLifecycleStatus.Finished, game.ReadLifecycle(matchId)?.Status);
@@ -217,21 +222,22 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 2);
-        MatchObservation board = game.ReadBoard(matchId)!;
+        MatchObservation board = TestValue.Require(game.ReadBoard(matchId));
         clock.Set(StartTime.AddSeconds(12));
-        Assert.All(board.Players, player => Assert.True(game.TryDisconnect(matchId, player.PlayerId)));
+        Assert.All(board.Players, player => Assert.True(game.TryDisconnect(matchId,
+            player.PlayerId)));
         Assert.Equal(MatchLifecycleStatus.Suspended, game.ReadLifecycle(matchId)?.Status);
-        clock.Set(board.TurnDeadlineUtc!.Value.AddSeconds(-1));
+        clock.Set(TestValue.Require(board.TurnDeadlineUtc).AddSeconds(-1));
         Assert.Null(game.TryExpireTurn(matchId));
-        clock.Set(board.TurnDeadlineUtc!.Value);
+        clock.Set(TestValue.Require(board.TurnDeadlineUtc));
 
         Assert.Equal(board.CurrentTurnPlayerId, game.TryExpireTurn(matchId));
-        MatchObservation skipped = game.ReadBoard(matchId)!;
+        MatchObservation skipped = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(MatchEndReason.None, skipped.EndReason);
         Assert.Equal(MatchLifecycleStatus.Suspended, game.ReadLifecycle(matchId)?.Status);
         clock.Set(skipped.PresenceDeadlinesUtc[board.CurrentTurnPlayerId]);
         Assert.Equal(board.CurrentTurnPlayerId, game.TryExpireTurn(matchId));
-        Assert.Equal(MatchEndReason.Abandonment, game.ReadBoard(matchId)!.EndReason);
+        Assert.Equal(MatchEndReason.Abandonment, TestValue.Require(game.ReadBoard(matchId)).EndReason);
     }
 
     [Fact]
@@ -239,17 +245,17 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 3);
-        MatchObservation before = game.ReadBoard(matchId)!;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
         Func<bool> playTurn = GetLegalTurn(game, before);
         bool played = false;
         Guid? skipped = null;
-        clock.Set(before.TurnDeadlineUtc!.Value);
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc));
 
         Parallel.Invoke(() => played = playTurn(), () => skipped = game.TryExpireTurn(matchId));
 
         Assert.False(played);
         Assert.Equal(before.CurrentTurnPlayerId, skipped);
-        MatchObservation after = game.ReadBoard(matchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(before.Revision + 1, after.Revision);
         Assert.Equal(MatchBoardActionKind.TurnSkipped, Assert.Single(after.RecentMoves).ActionKind);
         Assert.Equal(before.Piles.Select(pile => (pile.TopCardNumber, pile.CardCount)),
@@ -261,7 +267,7 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 3);
-        MatchObservation before = game.ReadBoard(matchId)!;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
         Guid playerId = before.CurrentTurnPlayerId;
         Func<bool> playTurn = GetLegalTurn(game, before);
         MatchSyncUpdate? read = null;
@@ -278,7 +284,7 @@ public sealed class MatchTurnClockTests
         Assert.Equal(matchId, read.Hand.MatchId);
         Assert.Equal(read.Revision, read.Hand.Revision);
         Assert.InRange(read.Revision, before.Revision, before.Revision + 1);
-        Assert.Equal(before.Revision + 1, game.ReadBoard(matchId)!.Revision);
+        Assert.Equal(before.Revision + 1, TestValue.Require(game.ReadBoard(matchId)).Revision);
         Assert.Null(game.ReadUpdate(matchId, Guid.NewGuid(), null));
     }
 
@@ -287,10 +293,10 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         (InMemoryMatchSessionStarter game, Guid matchId) = StartMatch(clock, 3);
-        MatchObservation before = game.ReadBoard(matchId)!;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
         Guid active = before.CurrentTurnPlayerId;
-        MatchPrivateHand hand = game.GetPrivateHand(matchId, active)!;
-        clock.Set(before.TurnDeadlineUtc!.Value);
+        MatchPrivateHand hand = TestValue.Require(game.GetPrivateHand(matchId, active));
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc));
 
         MatchPlacementResult placement = game.TryPlace(
             matchId, active, new MatchPlacement(hand.Cards[0], 1, before.Revision));
@@ -301,12 +307,12 @@ public sealed class MatchTurnClockTests
         Assert.Equal(MatchPlacementResult.TurnExpired, placement);
         Assert.Equal(MatchPlacementResult.TurnExpired, plan);
         Assert.Equal(MatchDismantleResult.TurnExpired, dismantle);
-        MatchObservation after = game.ReadBoard(matchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(before.Revision, after.Revision);
         Assert.Equal(before.CurrentTurnPlayerId, after.CurrentTurnPlayerId);
         Assert.Equal(before.TurnDeadlineUtc, after.TurnDeadlineUtc);
         Assert.Empty(after.RecentMoves);
-        Assert.Equal(hand.Cards, game.GetPrivateHand(matchId, active)!.Cards);
+        Assert.Equal(hand.Cards, TestValue.Require(game.GetPrivateHand(matchId, active)).Cards);
     }
 
     [Fact]
@@ -314,16 +320,17 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 3);
-        MatchObservation before = game.ReadBoard(matchId)!;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
         Func<bool> playTurn = GetLegalTurn(game, before);
-        clock.Set(before.TurnDeadlineUtc!.Value.AddSeconds(-1));
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc).AddSeconds(-1));
 
         Assert.True(playTurn());
-        clock.Set(before.TurnDeadlineUtc!.Value);
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc));
         Assert.Null(game.TryExpireTurn(matchId));
 
-        MatchObservation after = game.ReadBoard(matchId)!;
-        Assert.Equal(before.TurnDeadlineUtc!.Value.AddSeconds(-1) + (before.TurnDeadlineUtc.Value - StartTime),
+        MatchObservation after = TestValue.Require(game.ReadBoard(matchId));
+        Assert.Equal(TestValue.Require(before.TurnDeadlineUtc).AddSeconds(-1) + (TestValue.Require(
+            before.TurnDeadlineUtc) - StartTime),
             after.TurnDeadlineUtc);
         Assert.Equal(before.Revision + 1, after.Revision);
         Assert.Empty(after.ExpelledPlayerIds);
@@ -346,8 +353,8 @@ public sealed class MatchTurnClockTests
             .Concat(Enumerable.Range(41, 10)).Concat(new[] { 90, 95 }).ToArray();
         MatchRecord record = new(session, StartTime, (_ => new MatchDeck(modules), _ => 0, true));
         MatchObservation board = record.ToBoard();
-        int expectedReturnedModule = record.ToPrivateHand(board.CurrentTurnPlayerId)!.Cards[0];
-        DateTimeOffset now = board.TurnDeadlineUtc!.Value.AddSeconds(1);
+        int expectedReturnedModule = TestValue.Require(record.ToPrivateHand(board.CurrentTurnPlayerId)).Cards[0];
+        DateTimeOffset now = TestValue.Require(board.TurnDeadlineUtc).AddSeconds(1);
 
         Assert.Equal(board.CurrentTurnPlayerId, record.TryExpireTurn(now));
         now = record.ToBoard().PresenceDeadlinesUtc[board.CurrentTurnPlayerId];
@@ -365,21 +372,21 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 3);
-        MatchObservation before = game.ReadBoard(matchId)!;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
         Guid active = before.CurrentTurnPlayerId;
         Assert.True(game.TryDisconnect(matchId, active));
-        clock.Set(before.TurnDeadlineUtc!.Value.AddSeconds(2));
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc).AddSeconds(2));
         Assert.Equal(active, game.TryExpireTurn(matchId));
-        MatchObservation skipped = game.ReadBoard(matchId)!;
+        MatchObservation skipped = TestValue.Require(game.ReadBoard(matchId));
         Assert.False(game.TryConfirmPresence(matchId, active));
 
         Assert.Equal(MatchReconnectResult.Reconnected, game.TryReconnect(matchId, active));
-        Assert.Equal(before.TurnDeadlineUtc.Value.AddSeconds(30),
-            game.ReadBoard(matchId)!.PresenceDeadlinesUtc[active]);
+        Assert.Equal(TestValue.Require(before.TurnDeadlineUtc).AddSeconds(30),
+            TestValue.Require(game.ReadBoard(matchId)).PresenceDeadlinesUtc[active]);
         Assert.True(game.TryConfirmPresence(matchId, active));
         Assert.False(game.TryConfirmPresence(matchId, active));
 
-        MatchObservation confirmed = game.ReadBoard(matchId)!;
+        MatchObservation confirmed = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(skipped.CurrentTurnPlayerId, confirmed.CurrentTurnPlayerId);
         Assert.Equal(skipped.TurnDeadlineUtc, confirmed.TurnDeadlineUtc);
         Assert.Empty(confirmed.PresenceDeadlinesUtc);
@@ -395,22 +402,22 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 2);
-        MatchObservation before = game.ReadBoard(matchId)!;
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
         Guid skippedPlayer = before.CurrentTurnPlayerId;
-        clock.Set(before.TurnDeadlineUtc!.Value);
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc));
         Assert.Equal(skippedPlayer, game.TryExpireTurn(matchId));
-        MatchObservation skipped = game.ReadBoard(matchId)!;
+        MatchObservation skipped = TestValue.Require(game.ReadBoard(matchId));
         DateTimeOffset deadline = skipped.PresenceDeadlinesUtc[skippedPlayer];
         clock.Set(deadline.AddSeconds(-20));
         Assert.True(GetLegalTurn(game, skipped)());
 
-        MatchObservation returned = game.ReadBoard(matchId)!;
+        MatchObservation returned = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(skippedPlayer, returned.CurrentTurnPlayerId);
         Assert.Equal(deadline, returned.TurnDeadlineUtc);
         Assert.False(game.TryConfirmPresence(matchId, skippedPlayer));
         Assert.Equal(MatchPlacementResult.CardNotOwned,
             game.TryPlace(matchId, skippedPlayer, new MatchPlacement(0, 1, returned.Revision)));
-        Assert.Equal(deadline, game.ReadBoard(matchId)!.PresenceDeadlinesUtc[skippedPlayer]);
+        Assert.Equal(deadline, TestValue.Require(game.ReadBoard(matchId)).PresenceDeadlinesUtc[skippedPlayer]);
 
         if (play)
         {
@@ -420,7 +427,7 @@ public sealed class MatchTurnClockTests
 
         clock.Set(deadline);
         Assert.Equal(play ? (Guid?)null : skippedPlayer, game.TryExpireTurn(matchId));
-        MatchObservation after = game.ReadBoard(matchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(matchId));
         Assert.Empty(after.PresenceDeadlinesUtc);
         Assert.Equal(!play, after.InactivePlayerIds.Contains(skippedPlayer));
     }
@@ -430,14 +437,14 @@ public sealed class MatchTurnClockTests
     {
         ManualClock clock = new();
         var (game, matchId) = StartMatch(clock, 3);
-        MatchObservation before = game.ReadBoard(matchId)!;
-        clock.Set(before.TurnDeadlineUtc!.Value);
+        MatchObservation before = TestValue.Require(game.ReadBoard(matchId));
+        clock.Set(TestValue.Require(before.TurnDeadlineUtc));
         Assert.Equal(before.CurrentTurnPlayerId, game.TryExpireTurn(matchId));
-        MatchObservation skipped = game.ReadBoard(matchId)!;
+        MatchObservation skipped = TestValue.Require(game.ReadBoard(matchId));
         DateTimeOffset deadline = skipped.PresenceDeadlinesUtc[before.CurrentTurnPlayerId];
         clock.Set(deadline.AddSeconds(-20));
         Assert.True(GetLegalTurn(game, skipped)());
-        MatchObservation next = game.ReadBoard(matchId)!;
+        MatchObservation next = TestValue.Require(game.ReadBoard(matchId));
 
         clock.Set(deadline);
         Guid inactive = before.CurrentTurnPlayerId;
@@ -447,9 +454,9 @@ public sealed class MatchTurnClockTests
             game.TryVoteToExpel(matchId, inactive, new MatchExpulsionVote(active, next.VotingRevision)));
         Assert.Equal(MatchExpulsionVoteResult.TurnExpired,
             game.TryVoteToExpel(matchId, active, new MatchExpulsionVote(inactive, next.VotingRevision)));
-        Assert.Equal(next.Revision, game.ReadBoard(matchId)!.Revision);
+        Assert.Equal(next.Revision, TestValue.Require(game.ReadBoard(matchId)).Revision);
         Assert.Equal(inactive, game.TryExpireTurn(matchId));
-        MatchObservation after = game.ReadBoard(matchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(matchId));
         Assert.Equal(next.CurrentTurnPlayerId, after.CurrentTurnPlayerId);
         Assert.Equal(next.TurnDeadlineUtc, after.TurnDeadlineUtc);
         Assert.Equal(before.CurrentTurnPlayerId, Assert.Single(after.InactivePlayerIds));
@@ -466,7 +473,7 @@ public sealed class MatchTurnClockTests
     private static Func<bool> GetLegalTurn(InMemoryMatchSessionStarter game, MatchObservation board)
     {
         Guid active = board.CurrentTurnPlayerId;
-        MatchPrivateHand hand = game.GetPrivateHand(board.MatchId, active)!;
+        MatchPrivateHand hand = TestValue.Require(game.GetPrivateHand(board.MatchId, active));
         (int Card, int Pile) placement = (from card in hand.Cards
                                          from pile in board.Piles
                                          where pile.TopCardNumber is int top && MatchPlacementRules.IsValid(top, card)

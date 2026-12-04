@@ -60,7 +60,8 @@ public sealed class AccountServiceTests
     public void ChangePassword_LegacyRoute_AlwaysRequiresVerifiedFlow(string username, string password)
     {
         RecordingPlayerRepository repository = new();
-        AccountService service = new(new PlayerProfileService(repository, new RecordingSessionResolver(Guid.NewGuid())));
+        AccountService service = new(new PlayerProfileService(repository, new RecordingSessionResolver(Guid.NewGuid(
+            ))));
         PasswordChange change = new()
         {
             Username = username, CurrentPassword = password, NewPassword = UpdatedPassword
@@ -73,8 +74,11 @@ public sealed class AccountServiceTests
         Assert.Empty(repository.SavedPlayers);
     }
 
-    private static AccountService CreateService(RecordingPlayerRepository repository) =>
-        new(new PlayerProfileService(repository, null!));
+    private static AccountService CreateService(RecordingPlayerRepository repository)
+    {
+        RecordingSessionResolver sessions = new(Guid.NewGuid());
+        return new(new PlayerProfileService(repository, sessions));
+    }
 
     private sealed class RecordingSessionResolver : ISessionIdentityResolver
     {
@@ -107,14 +111,14 @@ public sealed class AccountServiceTests
         public string? CheckedUsername { get; private set; }
         public string? CheckedEmail { get; private set; }
 
-        public bool UsernameExists(string username)
+        public bool HasUsername(string username)
         {
             CheckedUsername = username;
 
             return false;
         }
 
-        public bool EmailExists(string email)
+        public bool HasEmail(string email)
         {
             CheckedEmail = email;
 
@@ -133,19 +137,35 @@ public sealed class AccountServiceTests
             return SavedPlayers.Find(player => player.PlayerId == playerId);
         }
 
-        public Player? GetPlayerByUsername(string username) => throw new NotSupportedException();
+        public Player? GetPlayerByUsername(string username)
+        {
+            throw new NotSupportedException();
+        }
 
-        public Player? GetPlayerByEmail(string email) => throw new NotSupportedException();
+        public Player? GetPlayerByEmail(string email)
+        {
+            throw new NotSupportedException();
+        }
 
         public List<Player> SearchPlayersByUsername(string searchTerm, Guid excludedPlayerId, int maximumResults)
-            => throw new NotSupportedException();
+        {
+            throw new NotSupportedException();
+        }
 
-        public bool UpdatePasswordAndRevokeSessions(Guid playerId, string passwordHash, string passwordSalt) =>
+        public bool UpdatePasswordAndRevokeSessions(Guid playerId, string passwordHash, string passwordSalt)
+        {
             throw new InvalidOperationException("The legacy route must not mutate credentials.");
+        }
 
         public Vertigo.Server.DataAccess.Repositories.PlayerProfileUpdateResult UpdateProfile(
-            Guid playerId, PlayerProfileChanges changes) => throw new NotSupportedException();
+            Guid playerId, PlayerProfileChanges changes)
+        {
+            throw new NotSupportedException();
+        }
 
-        public bool UpdateLastLogin(Guid playerId, DateTime lastLoginAt) => throw new NotSupportedException();
+        public bool UpdateLastLogin(Guid playerId, DateTime lastLoginAt)
+        {
+            throw new NotSupportedException();
+        }
     }
 }

@@ -35,7 +35,6 @@ internal static class EmailServiceRegistration
         }
         catch (InvalidOperationException)
         {
-            // The binder may include the configured value in nested exception messages.
             throw new InvalidOperationException(
                 $"Invalid SMTP configuration ({SmtpSettings.SectionName}). "
                 + "Check the port, security and timeout values.");

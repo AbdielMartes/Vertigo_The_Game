@@ -8,27 +8,27 @@
              x:CompileBindings="True">
     <StackPanel Spacing="{DynamicResource Space12}">
         <Image Source="{StaticResource IllustrationAccessVerification}" Height="106" Stretch="Uniform"/>
-        <TextBlock Classes="vertigo-title access-title" AutomationProperties.HeadingLevel="1"
-                   Text="{Binding VerificationTitle}" TextWrapping="Wrap"/>
-        <TextBlock Classes="vertigo-body" Text="{Binding VerificationAddress}" TextWrapping="Wrap"/>
+        <TextBlock AutomationProperties.HeadingLevel="1" Classes="vertigo-title access-title"
+                   TextWrapping="Wrap" Text="{Binding VerificationTitle}"/>
+        <TextBlock Classes="vertigo-body" TextWrapping="Wrap" Text="{Binding VerificationAddress}"/>
         <StackPanel Spacing="{DynamicResource Space4}">
             <TextBlock Classes="vertigo-label" Text="{Binding CodeText}"/>
-            <controls:LimitedTextBox x:Name="txtVerificationCode" Classes="vertigo-input"
-                     AutomationProperties.Name="{Binding CodeText}"
-                     Text="{Binding VerificationCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+            <controls:LimitedTextBox x:Name="txtVerificationCode" AutomationProperties.Name="{Binding CodeText}"
+                     Classes="vertigo-input"
                      MaxLength="{x:Static models:VerificationCodeRules.Length}"
-                     RejectOversizedPaste="True">
+                     IsOversizedPasteRejected="True"
+                     Text="{Binding VerificationCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
                 <TextBox.KeyBindings>
                     <KeyBinding Gesture="Enter" Command="{Binding VerifyCodeCommand}"/>
                 </TextBox.KeyBindings>
             </controls:LimitedTextBox>
         </StackPanel>
-        <TextBlock Classes="vertigo-body" Text="{Binding ExpiryText}" TextWrapping="Wrap"/>
-        <CheckBox IsVisible="{Binding CanOfferTrust}" IsChecked="{Binding TrustDevice, Mode=TwoWay}"
+        <TextBlock Classes="vertigo-body" TextWrapping="Wrap" Text="{Binding ExpiryText}"/>
+        <CheckBox IsVisible="{Binding CanOfferTrust}" IsChecked="{Binding HasDeviceTrustConsent, Mode=TwoWay}"
                   Content="{Binding TrustDeviceText}"/>
         <Button Classes="vertigo-button primary" IsEnabled="{Binding CanVerifyCode}"
                 Command="{Binding VerifyCodeCommand}" Content="{Binding VerifyCodeText}"/>
-        <TextBlock Classes="vertigo-body" Text="{Binding ResendStatusText}" TextWrapping="Wrap"/>
+        <TextBlock Classes="vertigo-body" TextWrapping="Wrap" Text="{Binding ResendStatusText}"/>
         <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space8}">
             <Button Classes="vertigo-button neutral" IsEnabled="{Binding CanResendCode}"
                     Command="{Binding ResendCodeCommand}" Content="{Binding ResendCodeText}"/>

@@ -8,7 +8,6 @@ namespace Vertigo.Client.Networking.Callbacks;
 [CallbackBehavior(ConcurrencyMode = ConcurrencyMode.Single, UseSynchronizationContext = false)]
 public sealed class LobbyCallbackHandler(long? sessionGeneration = null) : ILobbyCallback
 {
-    public long? SessionGeneration { get; } = sessionGeneration;
 
     public event EventHandler<LobbyMember>? PlayerJoined;
 
@@ -21,6 +20,7 @@ public sealed class LobbyCallbackHandler(long? sessionGeneration = null) : ILobb
     public event EventHandler<MatchBoardChanged>? MatchBoardUpdated;
 
     public event EventHandler? StateInvalidated;
+    public long? SessionGeneration { get; } = sessionGeneration;
 
     void ILobbyCallback.Notify(LobbyNotification notification)
     {

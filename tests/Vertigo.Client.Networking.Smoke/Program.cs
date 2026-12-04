@@ -117,8 +117,8 @@ static int CheckGuestCannotHost(ServiceProvider services, string token)
     {
         services.GetRequiredService<ILobbyClient>().CreateLobby(true, 2, token);
     }
-    catch (System.ServiceModel.FaultException<ServiceFault> fault)
-        when (fault.Detail.ErrorCode == Vertigo.Contracts.Faults.ServiceErrorCodes.LobbyRegisteredHostRequired)
+    catch (System.ServiceModel.FaultException<ServiceFault> ex)
+        when (ex.Detail.ErrorCode == Vertigo.Contracts.Faults.ServiceErrorCodes.LobbyRegisteredHostRequired)
     {
         Console.WriteLine("Guest hosting correctly rejected.");
         return 0;

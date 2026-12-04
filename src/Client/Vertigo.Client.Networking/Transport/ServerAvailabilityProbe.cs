@@ -68,7 +68,6 @@ public sealed class ServerAvailabilityProbe : IServerAvailabilityProbe
 
     private static void VerifyTcpReachability(Uri endpoint, CancellationToken cancellation)
     {
-        // WCF can wait for the OS TCP connect timeout before a channel exists to abort.
         using Socket socket = new(SocketType.Stream, ProtocolType.Tcp);
         socket.ConnectAsync(endpoint.IdnHost, endpoint.Port, cancellation).AsTask().GetAwaiter().GetResult();
     }

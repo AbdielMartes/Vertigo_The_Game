@@ -36,7 +36,7 @@ public sealed class MatchInitialBoardTests
         MatchBoardPile pile = Assert.Single(board.Piles);
         Assert.Equal(1, pile.Position);
         Assert.Equal(1, pile.CardCount);
-        Assert.InRange(pile.TopCardNumber!.Value, 1, 100);
+        Assert.InRange(TestValue.Require(pile.TopCardNumber), 1, 100);
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class MatchInitialBoardTests
 
         MatchObservation? board = game.ReadBoard(matchId);
         Assert.NotNull(board);
-        List<int> dealt = board.Piles.Select(pile => pile.TopCardNumber!.Value).ToList();
+        List<int> dealt = board.Piles.Select(pile => TestValue.Require(pile.TopCardNumber)).ToList();
         Assert.Single(dealt);
         foreach (Guid player in players)
         {

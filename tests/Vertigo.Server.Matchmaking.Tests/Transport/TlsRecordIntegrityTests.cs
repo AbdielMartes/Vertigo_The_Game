@@ -47,7 +47,7 @@ public sealed class TlsRecordIntegrityTests
         Assert.True(receiver.IsEncrypted && receiver.IsSigned);
         Assert.Equal(SslProtocols.Tls12, receiver.SslProtocol);
 
-        outgoing.CorruptNextWrite = true;
+        outgoing.IsNextWriteCorrupted = true;
         sender.Write("test record"u8);
 
         Assert.True(outgoing.DidCorruptWrite);
@@ -80,14 +80,14 @@ public sealed class TlsRecordIntegrityTests
         {
         }
 
-        internal bool CorruptNextWrite { get; set; }
+        internal bool IsNextWriteCorrupted { get; set; }
         internal bool DidCorruptWrite { get; private set; }
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            if (CorruptNextWrite && !buffer.IsEmpty)
+            if (IsNextWriteCorrupted && !buffer.IsEmpty)
             {
-                CorruptNextWrite = false;
+                IsNextWriteCorrupted = false;
                 DidCorruptWrite = true;
                 byte[] copy = buffer.ToArray();
                 copy[^1] ^= 1;

@@ -10,12 +10,41 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels.Social;
 
-public sealed class LobbyInvitationsViewModel : SocialViewModelBase
+public sealed partial class LobbyInvitationsViewModel : SocialViewModelBase
 {
     private readonly ILobbyInvitationClient _client;
     private readonly LobbyViewModel _lobby;
     private string _declinedCode = string.Empty;
     private string _acceptedCode = string.Empty;
+
+    public PagedDirectory<LobbyInvitationEntry, LobbyInvitationCursor> InvitationsPage { get; }
+    public IAsyncRelayCommand RefreshCommand { get; }
+    public IAsyncRelayCommand DeclineCommand { get; }
+    public IAsyncRelayCommand AcceptCommand { get; }
+
+    public ObservableCollection<LobbyInvitationEntry> PendingInvitations => InvitationsPage.Items;
+    public string DeclinedCode
+    {
+        get
+        {
+            return _declinedCode;
+        }
+        set
+        {
+            SetProperty(ref _declinedCode, value);
+        }
+    }
+    public string AcceptedCode
+    {
+        get
+        {
+            return _acceptedCode;
+        }
+        set
+        {
+            SetProperty(ref _acceptedCode, value);
+        }
+    }
 
     public LobbyInvitationsViewModel(ILobbyInvitationClient client, SocialOperation operation,
         LobbyInvitationContext context) : base(operation, context.Text)
@@ -35,29 +64,12 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
         AcceptCommand = new AsyncRelayCommand(AcceptAsync);
     }
 
-    public PagedDirectory<LobbyInvitationEntry, LobbyInvitationCursor> InvitationsPage { get; }
-
-    public ObservableCollection<LobbyInvitationEntry> PendingInvitations => InvitationsPage.Items;
-    public string DeclinedCode { get => _declinedCode; set => SetProperty(ref _declinedCode, value); }
-    public string AcceptedCode { get => _acceptedCode; set => SetProperty(ref _acceptedCode, value); }
-    public IAsyncRelayCommand RefreshCommand { get; }
-    public IAsyncRelayCommand DeclineCommand { get; }
-    public IAsyncRelayCommand AcceptCommand { get; }
-
-    private Task RetryAsync()
-    {
-        ClearError();
-        return RefreshAsync();
-    }
-
     public Task RefreshAsync()
     {
         return Operation.GetRegisteredGeneration() is { } session
             ? InvitationsPage.RefreshAsync(session) : Task.CompletedTask;
     }
 
-    // Joining the lobby is the server-side acceptance of an invitation.
-    // The server checks the invitation, room capacity and session before admitting the player.
     public async Task<bool> AcceptInvitationAsync(string code)
     {
         bool accepted = false;
@@ -119,6 +131,21 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
         return accepted;
     }
 
+    public void Reset()
+    {
+        IsBusy = false;
+        InvitationsPage.Reset();
+        DeclinedCode = string.Empty;
+        AcceptedCode = string.Empty;
+        ClearError();
+    }
+
+    private Task RetryAsync()
+    {
+        ClearError();
+        return RefreshAsync();
+    }
+
     private async Task AcceptAsync()
     {
         await AcceptInvitationAsync(AcceptedCode);
@@ -132,7 +159,7 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
             && Operation.GetRegisteredGeneration() is { } session)
         {
             mutation = RunMutationAndRefreshAsync(session, token => _client.DeclineLobbyInvitation(code, token),
-                ("Social.InvitationFailed", RefreshAsync));
+                ("Social.InvitationFailed", RefreshAsync, null));
         }
         else
         {
@@ -140,14 +167,5 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
         }
 
         return mutation;
-    }
-
-    public void Reset()
-    {
-        IsBusy = false;
-        InvitationsPage.Reset();
-        DeclinedCode = string.Empty;
-        AcceptedCode = string.Empty;
-        ClearError();
     }
 }

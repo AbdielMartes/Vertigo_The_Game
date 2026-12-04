@@ -12,9 +12,9 @@ internal sealed class MatchExpulsionVoting
     private MatchVoting _voting = new();
     private bool _isOpen;
 
-    internal Guid? LocalPlayerId => _localPlayerId;
-
     public List<MatchBoardPlayer> Players { get; private set; } = new();
+
+    internal Guid? LocalPlayerId => _localPlayerId;
 
     public List<MatchExpulsionVoteSummary> Ballots => _voting.Ballots;
 

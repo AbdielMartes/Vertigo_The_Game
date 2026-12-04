@@ -61,7 +61,10 @@ public sealed class MatchBoardRetryTests
 
         public override long TimestampFrequency => 1;
 
-        public override long GetTimestamp() => _timestamp;
+        public override long GetTimestamp()
+        {
+            return _timestamp;
+        }
 
         public void Advance(int seconds)
         {

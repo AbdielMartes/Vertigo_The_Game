@@ -2,7 +2,6 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Testing;
 
-// Test assertions can observe multiple groups together after a protocol read.
 public sealed class MatchObservation
 {
     public Guid MatchId { get; set; }

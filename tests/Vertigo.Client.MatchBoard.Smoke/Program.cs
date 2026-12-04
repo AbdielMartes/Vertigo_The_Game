@@ -354,8 +354,8 @@ static async Task VerifyMatchChatDeliveryAsync(IChatClient chat, MatchChatReques
 {
     Channel<LobbyChatMessage> senderMessages = Channel.CreateUnbounded<LobbyChatMessage>();
     Channel<LobbyChatMessage> receiverMessages = Channel.CreateUnbounded<LobbyChatMessage>();
-    players.Sender.Lobby.MessageReceived += OnSenderMessage;
-    players.Receiver.Lobby.MessageReceived += OnReceiverMessage;
+    players.Sender.Lobby.MessageReceived += HandleSenderLobbyMessageReceived;
+    players.Receiver.Lobby.MessageReceived += HandleReceiverLobbyMessageReceived;
     try
     {
         Require(chat.SendMatchMessage(request).Value, "The server rejected a 30-character match message.");
@@ -371,13 +371,19 @@ static async Task VerifyMatchChatDeliveryAsync(IChatClient chat, MatchChatReques
     }
     finally
     {
-        players.Sender.Lobby.MessageReceived -= OnSenderMessage;
-        players.Receiver.Lobby.MessageReceived -= OnReceiverMessage;
+        players.Sender.Lobby.MessageReceived -= HandleSenderLobbyMessageReceived;
+        players.Receiver.Lobby.MessageReceived -= HandleReceiverLobbyMessageReceived;
     }
 
-    void OnSenderMessage(object? sender, LobbyChatMessage message) => senderMessages.Writer.TryWrite(message);
+    void HandleSenderLobbyMessageReceived(object? sender, LobbyChatMessage eventArgs)
+    {
+        senderMessages.Writer.TryWrite(eventArgs);
+    }
 
-    void OnReceiverMessage(object? sender, LobbyChatMessage message) => receiverMessages.Writer.TryWrite(message);
+    void HandleReceiverLobbyMessageReceived(object? sender, LobbyChatMessage eventArgs)
+    {
+        receiverMessages.Writer.TryWrite(eventArgs);
+    }
 }
 
 static async Task RunExpulsionVoteAsync()
@@ -389,7 +395,8 @@ static async Task RunExpulsionVoteAsync()
     using ILobbyClient outsiderLobby = outsider.GetRequiredService<ILobbyClient>();
     string outsiderToken = CreateGuest(outsider).Token;
     SmokeParticipant[] clients = new[] { first, second, third }.Select((provider, index) =>
-        new SmokeParticipant(provider.GetRequiredService<ILobbyClient>(), index == 0 ? CreateRegistered(provider) : CreateGuest(provider))).ToArray();
+        new SmokeParticipant(provider.GetRequiredService<ILobbyClient>(), index == 0 ? CreateRegistered(
+            provider) : CreateGuest(provider))).ToArray();
 
     SmokeParticipant host = clients[0];
     string lobbyCode = StartSmokeMatch(host, clients[1..]).LobbyCode;
@@ -742,8 +749,11 @@ static ServiceProvider CreateClient()
     return services.BuildServiceProvider();
 }
 
-static UserSession CreateRegistered(ServiceProvider provider) =>
-    SmokeVerifiedAccess.CreateRegistered(provider.GetRequiredService<ISessionCoordinator>(), provider.GetRequiredService<IAccountClient>());
+static UserSession CreateRegistered(ServiceProvider provider)
+{
+    return SmokeVerifiedAccess.CreateRegistered(provider.GetRequiredService<ISessionCoordinator>(), provider
+        .GetRequiredService<IAccountClient>());
+}
 
 static UserSession CreateGuest(ServiceProvider provider)
 {

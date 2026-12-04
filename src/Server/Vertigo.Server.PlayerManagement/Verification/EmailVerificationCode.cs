@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -6,8 +7,8 @@ using System.Text;
 using Vertigo.Contracts.Models;
 using Vertigo.Registration;
 using Vertigo.Server.CrossCutting.Email.Models;
-using Vertigo.Server.DataAccess.Verification;
 using Vertigo.Server.DataAccess.Entities.Identity;
+using Vertigo.Server.DataAccess.Verification;
 
 namespace Vertigo.Server.PlayerManagement.Verification;
 
@@ -27,17 +28,22 @@ public sealed class EmailVerificationCode
         _key = key.ToArray();
     }
 
-    internal static string Generate() => Format(RandomNumberGenerator.GetInt32(ExclusiveCodeLimit));
+    internal static string Generate()
+    {
+        return Format(RandomNumberGenerator.GetInt32(ExclusiveCodeLimit));
+    }
 
-    internal static string Format(int code) =>
-        code.ToString($"D{VerificationCodeRules.Length}", CultureInfo.InvariantCulture);
+    internal static string Format(int code)
+    {
+        return code.ToString($"D{VerificationCodeRules.Length}", CultureInfo.InvariantCulture);
+    }
 
-    internal bool TryBind(EmailVerificationIntent intent, out EmailVerificationScope scope)
+    internal bool TryBind(EmailVerificationIntent intent, [NotNullWhen(true)] out EmailVerificationScope? scope)
     {
         bool valid = intent.OperationId != Guid.Empty && IsValidIdentity(intent)
             && RegistrationRules.ValidateEmail(intent.Recipient) == FieldValidationError.None
             && EmailMessage.IsMailboxAddress(intent.Recipient);
-        scope = null!;
+        scope = null;
         if (valid)
         {
             scope = new EmailVerificationScope(intent.Purpose, intent.OperationId)
@@ -50,20 +56,6 @@ public sealed class EmailVerificationCode
 
         return valid;
     }
-
-    private static bool IsValidIdentity(EmailVerificationIntent intent)
-    {
-        return intent.Purpose switch
-        {
-            EmailVerificationPurpose.Registration => intent.AccountId is null && intent.SessionId is null,
-            EmailVerificationPurpose.SignIn => IsIdentity(intent.AccountId) && intent.SessionId is null,
-            EmailVerificationPurpose.PasswordChange or EmailVerificationPurpose.CurrentEmail
-                or EmailVerificationPurpose.NewEmail => IsIdentity(intent.AccountId) && IsIdentity(intent.SessionId),
-            _ => false
-        };
-    }
-
-    private static bool IsIdentity(Guid? id) => id.HasValue && id != Guid.Empty;
 
     internal string SourceKey(IPAddress address)
     {
@@ -79,30 +71,58 @@ public sealed class EmailVerificationCode
 
     internal byte[] CreateVerifier(Guid id, EmailVerificationScope scope, string code)
     {
-        string binding = FormattableString.Invariant(
-            $"{id:N}|{(byte)scope.Purpose}|{scope.OperationId:N}|{scope.AccountId:N}|{scope.SessionId:N}|{scope.RecipientKey}|{code}");
+        string context = FormattableString.Invariant($"{id:N}|{(byte)scope.Purpose}|{scope.OperationId:N}");
+        string recipient = FormattableString.Invariant(
+            $"{scope.AccountId:N}|{scope.SessionId:N}|{scope.RecipientKey}|{code}");
+        string binding = context + "|" + recipient;
         return Digest("code", binding);
     }
 
-    internal bool Matches(EmailVerificationChallenge challenge, EmailVerificationScope scope, string? code)
+    internal bool IsCodeMatch(EmailVerificationChallenge challenge, EmailVerificationScope scope, string? code)
     {
         return VerificationCodeRules.HasValidFormat(code)
             && CryptographicOperations.FixedTimeEquals(
                 challenge.Verifier, CreateVerifier(challenge.ChallengeId, scope, code));
     }
 
-    internal bool MatchesIssuedCode(EmailVerificationChallenge challenge, string code) =>
-        Matches(challenge, new EmailVerificationScope(challenge.Purpose, challenge.OperationId)
+    internal bool IsIssuedCodeMatch(EmailVerificationChallenge challenge, string code)
+    {
+        return IsCodeMatch(challenge, new EmailVerificationScope(challenge.Purpose, challenge.OperationId)
+            {
+                AccountId = challenge.AccountId,
+                SessionId = challenge.SessionId,
+                RecipientKey = challenge.RecipientKey
+            }, code);
+    }
+
+    internal byte[] AccessBinding(Player player)
+    {
+        return Digest("account-access",
+            FormattableString.Invariant(
+                $"{player.PlayerId:N}|{player.PasswordHash}|{player.PasswordSalt}|{player.Email}"));
+    }
+
+    internal string DeviceKey(string credential)
+    {
+        return Convert.ToHexString(Digest("trusted-device", credential));
+    }
+
+    private static bool IsValidIdentity(EmailVerificationIntent intent)
+    {
+        return intent.Purpose switch
         {
-            AccountId = challenge.AccountId,
-            SessionId = challenge.SessionId,
-            RecipientKey = challenge.RecipientKey
-        }, code);
+            EmailVerificationPurpose.Registration => intent.AccountId is null && intent.SessionId is null,
+            EmailVerificationPurpose.SignIn => IsIdentity(intent.AccountId) && intent.SessionId is null,
+            EmailVerificationPurpose.PasswordChange or EmailVerificationPurpose.CurrentEmail
+                or EmailVerificationPurpose.NewEmail => IsIdentity(intent.AccountId) && IsIdentity(intent.SessionId),
+            _ => false
+        };
+    }
 
-    internal byte[] AccessBinding(Player player) => Digest("account-access",
-        FormattableString.Invariant($"{player.PlayerId:N}|{player.PasswordHash}|{player.PasswordSalt}|{player.Email}"));
-
-    internal string DeviceKey(string credential) => Convert.ToHexString(Digest("trusted-device", credential));
+    private static bool IsIdentity(Guid? id)
+    {
+        return id.HasValue && id != Guid.Empty;
+    }
 
     private byte[] Digest(string domain, string payload)
     {

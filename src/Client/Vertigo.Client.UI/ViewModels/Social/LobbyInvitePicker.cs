@@ -15,36 +15,12 @@ namespace Vertigo.Client.UI.ViewModels.Social;
 public sealed class LobbyInvitePicker : SocialViewModelBase
 {
     private readonly ILobbyInvitationClient _client;
+    private readonly HashSet<Guid> _sent = new();
     private string _lobbyCode = string.Empty;
     private bool _isOpen;
     private long _roomGeneration;
     private long? _sessionGeneration;
-    private readonly HashSet<Guid> _sent = new();
     private string _confirmation = string.Empty;
-
-    public LobbyInvitePicker(ILobbyInvitationClient client, SocialOperation operation, ITextLocalizer text)
-        : base(operation, text)
-    {
-        _client = client;
-        Page = new(new(
-            input => _client.GetInvitableFriendsPage(DirectoryPageItems.Request(input.Cursor), input.Scope,
-                input.Token),
-            friend => DirectoryPageItems.Player(friend.Username, friend.PlayerId),
-            (cursor, friend, room) => DirectoryPageItems.MatchesPlayer(cursor, PlayerDirectoryKind.InvitableFriends,
-                (friend.Username, friend.PlayerId, room))), operation, "Social.InvitationFailed");
-        ToggleCommand = new AsyncRelayCommand(ToggleAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
-        InviteCommand = new AsyncRelayCommand<FriendEntry>(InviteAsync, CanSend);
-        RefreshCommand = new AsyncRelayCommand(RefreshIfOpenAsync);
-        Page.PropertyChanged += (_, _) => RefreshOptions();
-        Page.Items.CollectionChanged += (_, _) => RefreshOptions();
-        PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName is nameof(IsBusy) or nameof(IsOpen))
-            {
-                RefreshOptions();
-            }
-        };
-    }
 
     public PagedDirectory<FriendEntry, PlayerDirectoryCursor> Page { get; }
     public IAsyncRelayCommand ToggleCommand { get; }
@@ -55,11 +31,15 @@ public sealed class LobbyInvitePicker : SocialViewModelBase
     public string InviteText => Text.Get("Lobby.InvitePlayer");
     public string LoadMoreText => Text.Get("Directory.LoadMore");
 
-    public bool CanInvite => _lobbyCode.Length > 0 && _sessionGeneration is long session && Operation.IsCurrent(session);
+    public bool CanInvite => _lobbyCode.Length > 0 && _sessionGeneration is long session && Operation.IsCurrent(
+        session);
 
     public bool IsOpen
     {
-        get => _isOpen;
+        get
+        {
+            return _isOpen;
+        }
         private set
         {
             if (SetProperty(ref _isOpen, value))
@@ -77,8 +57,38 @@ public sealed class LobbyInvitePicker : SocialViewModelBase
 
     public string Confirmation
     {
-        get => _confirmation;
-        private set => SetProperty(ref _confirmation, value);
+        get
+        {
+            return _confirmation;
+        }
+        private set
+        {
+            SetProperty(ref _confirmation, value);
+        }
+    }
+
+    public LobbyInvitePicker(ILobbyInvitationClient client, SocialOperation operation, ITextLocalizer text)
+        : base(operation, text)
+    {
+        _client = client;
+        Page = new(new(
+            input => _client.GetInvitableFriendsPage(DirectoryPageItems.Request(input.Cursor), input.Scope,
+                input.Token),
+            friend => DirectoryPageItems.Player(friend.Username, friend.PlayerId),
+            (cursor, friend, room) => DirectoryPageItems.IsMatchingPlayer(cursor, PlayerDirectoryKind.InvitableFriends,
+                (friend.Username, friend.PlayerId, room))), operation, "Social.InvitationFailed");
+        ToggleCommand = new AsyncRelayCommand(ToggleAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
+        InviteCommand = new AsyncRelayCommand<FriendEntry>(InviteAsync, CanSend);
+        RefreshCommand = new AsyncRelayCommand(RefreshIfOpenAsync);
+        Page.PropertyChanged += (_, _) => RefreshOptions();
+        Page.Items.CollectionChanged += (_, _) => RefreshOptions();
+        PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(IsBusy) or nameof(IsOpen))
+            {
+                RefreshOptions();
+            }
+        };
     }
 
     internal void SetRoom(string? code)

@@ -18,7 +18,7 @@ public sealed class ChatLanguageFilterTests
     [InlineData("co\u006E\u0303o")]
     public void ContainsBlockedLanguage_CommonVariations_NormalizesBeforeMatching(string text)
     {
-        Assert.True(_filter.ContainsBlockedLanguage(text));
+        Assert.True(_filter.HasBlockedLanguage(text));
     }
 
     [Theory]
@@ -31,7 +31,7 @@ public sealed class ChatLanguageFilterTests
     [InlineData("Un diseño impecable.")]
     public void ContainsBlockedLanguage_SubstringsAndOrdinaryMessages_AllowsText(string text)
     {
-        Assert.False(_filter.ContainsBlockedLanguage(text));
+        Assert.False(_filter.HasBlockedLanguage(text));
     }
 
     [Fact]
@@ -39,9 +39,9 @@ public sealed class ChatLanguageFilterTests
     {
         ChatLanguageFilter custom = new(["torre 51", "a b"]);
 
-        Assert.True(custom.ContainsBlockedLanguage("torre 51"));
-        Assert.False(custom.ContainsBlockedLanguage("torre si"));
-        Assert.True(custom.ContainsBlockedLanguage("a.b"));
+        Assert.True(custom.HasBlockedLanguage("torre 51"));
+        Assert.False(custom.HasBlockedLanguage("torre si"));
+        Assert.True(custom.HasBlockedLanguage("a.b"));
     }
 
     [Fact]
@@ -49,8 +49,8 @@ public sealed class ChatLanguageFilterTests
     {
         ChatLanguageFilter custom = new(["frase prohibida", " ", "FRASE PROHIBIDA"]);
 
-        Assert.True(custom.ContainsBlockedLanguage("Usó la frase, prohibida."));
-        Assert.False(custom.ContainsBlockedLanguage("mierda"));
-        Assert.True(new ChatLanguageFilter([" "]).ContainsBlockedLanguage("mierda"));
+        Assert.True(custom.HasBlockedLanguage("Usó la frase, prohibida."));
+        Assert.False(custom.HasBlockedLanguage("mierda"));
+        Assert.True(new ChatLanguageFilter([" "]).HasBlockedLanguage("mierda"));
     }
 }

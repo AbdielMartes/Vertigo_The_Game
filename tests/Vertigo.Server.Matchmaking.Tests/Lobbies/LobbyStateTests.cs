@@ -38,10 +38,9 @@ public sealed class LobbyStateTests
         Add(lobby, third, "c");
 
         Assert.True(lobby.Remove(host));
-
         Assert.Equal(second, lobby.HostPlayerId);
-        Assert.False(lobby.Contains(host));
-        Assert.True(lobby.Contains(third));
+        Assert.False(lobby.HasMember(host));
+        Assert.True(lobby.HasMember(third));
     }
 
     [Fact]
@@ -58,8 +57,8 @@ public sealed class LobbyStateTests
         List<Guid> removed = lobby.RemoveSession("second");
 
         Assert.Equal(new[] { second }, removed);
-        Assert.True(lobby.Contains(host));
-        Assert.True(lobby.Contains(third));
+        Assert.True(lobby.HasMember(host));
+        Assert.True(lobby.HasMember(third));
     }
 
     [Fact]
@@ -72,7 +71,6 @@ public sealed class LobbyStateTests
         lobby.Invite(second, Guid.NewGuid());
 
         Assert.True(lobby.CancelInvitation(first));
-
         Assert.False(lobby.IsInvited(first));
         Assert.True(lobby.IsInvited(second));
     }

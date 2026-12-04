@@ -17,8 +17,8 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
     private const string EnvironmentPrefix = "VERTIGO_SERVER_";
     private const string HostKey = "HOST";
     private const string PortKey = "PORT";
-    public ServerDestination Destination { get; }
     private readonly ServerCertificateValidator _certificateValidator;
+    public ServerDestination Destination { get; }
 
     public ClientNetTcpTransport(string host, int port)
         : this(host, port, ServerCertificateValidator.DefaultRootPath)

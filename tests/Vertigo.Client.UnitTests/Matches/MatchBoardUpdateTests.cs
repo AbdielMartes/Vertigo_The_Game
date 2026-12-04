@@ -1,5 +1,9 @@
+using System.Diagnostics.Tracing;
+using Vertigo.Client.UI.Utilities.Localization.Services;
+using Vertigo.Client.UI.ViewModels;
 using Vertigo.Contracts.Models;
 using Vertigo.Contracts.Synchronization;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.UnitTests.Matches;
 
@@ -8,7 +12,7 @@ public sealed class MatchBoardUpdateTests
     [Theory]
     [InlineData(7)]
     [InlineData(8)]
-    public void Validate_ExpandedBoardDelta_AcceptsPublicPileAndDeckGroups(int count)
+    public void Validate_ExpandedBoardDelta_LeavesHandUnset(int count)
     {
         MatchSyncCursor known = CreateCursor();
         MatchSyncUpdate update = CreateBoardDelta(known, count);
@@ -16,6 +20,18 @@ public sealed class MatchBoardUpdateTests
         MatchUpdateRules.Validate(update, (known.MatchId, known.PlayerId), known);
 
         Assert.Null(update.Hand);
+    }
+
+    [Theory]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void Validate_ExpandedBoardDelta_MatchesRemainingDeckModules(int count)
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate update = CreateBoardDelta(known, count);
+
+        MatchUpdateRules.Validate(update, (known.MatchId, known.PlayerId), known);
+
         Assert.Equal(0, update.RemainingDeckModules);
     }
 
@@ -27,7 +43,7 @@ public sealed class MatchBoardUpdateTests
         MatchSyncUpdate legacy = CreateBoardDelta(known, MatchBoardLimits.LegacyMaximumPiles + 1);
         legacy.PileLimit = MatchBoardLimits.LegacyMaximumPiles;
         MatchSyncUpdate repeated = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles);
-        repeated.Piles![^1].Position = 1;
+        TestValue.Require(repeated.Piles)[^1].Position = 1;
 
         var identity = (known.MatchId, known.PlayerId);
         InvalidDataException badCount = Assert.Throws<InvalidDataException>(() =>
@@ -45,7 +61,7 @@ public sealed class MatchBoardUpdateTests
     {
         MatchSyncCursor known = CreateCursor();
         MatchSyncUpdate update = CreateBoardDelta(known, 1);
-        update.Cursor!.RecentMoves++;
+        TestValue.Require(update.Cursor).RecentMoves++;
         update.RecentMoves =
         [
             new MatchBoardMove
@@ -66,19 +82,60 @@ public sealed class MatchBoardUpdateTests
     {
         MatchSyncCursor known = CreateCursor();
         MatchSyncUpdate update = CreateBoardDelta(known, 1);
-        update.Cursor!.Rounds++;
+        TestValue.Require(update.Cursor).Rounds++;
         update.Rounds =
         [
             new MatchRoundSummary
             {
                 RoundNumber = 1,
-                ClosedWithoutMoves = true,
+                IsClosedWithoutMoves = true,
                 GlobalClosureRevision = update.Revision + 1
             }
         ];
 
         Assert.Throws<InvalidDataException>(() =>
             MatchUpdateRules.Validate(update, (known.MatchId, known.PlayerId), known));
+    }
+
+    [Fact]
+    public void ApplyMatchUpdate_ContradictoryBoard_RecordsLocalFailureOnce()
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate update = CreateBoardDelta(known, 1);
+        update.Turn = new MatchTurn { CurrentTurnPlayerId = known.PlayerId, DeadlineUtc = DateTimeOffset.UtcNow };
+        MatchViewModel model = new(new TextLocalizer());
+        model.Activate(known.MatchId, "BOARD");
+        using LocalBoardEvents events = new();
+
+        Assert.Throws<InvalidDataException>(() => model.ApplyMatchUpdate(update, null, known));
+
+        IReadOnlyList<object?> entry = Assert.Single(events.Failures);
+        Assert.Equal("ApplyMatchUpdate", entry[0]);
+        Assert.Equal(nameof(InvalidDataException), entry[1]);
+        Assert.IsType<int>(entry[2]);
+    }
+
+    private sealed class LocalBoardEvents : EventListener
+    {
+        private readonly int _threadId = Environment.CurrentManagedThreadId;
+        internal List<IReadOnlyList<object?>> Failures { get; } = new();
+
+        protected override void OnEventSourceCreated(EventSource eventSource)
+        {
+            if (eventSource.Name == "Vertigo-Client")
+            {
+                EnableEvents(eventSource, EventLevel.Error);
+            }
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs eventArgs)
+        {
+            if (Environment.CurrentManagedThreadId == _threadId && eventArgs.EventId == 3105
+                && eventArgs.Payload is { Count: 3 } payload && Equals(payload[0], "ApplyMatchUpdate"))
+            {
+                Failures.Add(payload);
+            }
+        }
     }
 
     private static MatchSyncUpdate CreateBoardDelta(MatchSyncCursor known, int count)

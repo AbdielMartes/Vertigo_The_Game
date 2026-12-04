@@ -9,7 +9,6 @@ namespace Vertigo.Server.PlayerManagement.Authentication.Services;
 public sealed class GuestSessionRegistry : IGuestSessionRegistry
 {
     private const int GuestDurationHours = 12;
-    private sealed record GuestCredential(Guid PlayerId, string Username, DateTime ExpiresAt);
     private readonly string? _directory;
     private readonly object _writeLock = new();
 
@@ -28,29 +27,7 @@ public sealed class GuestSessionRegistry : IGuestSessionRegistry
         {
             _directory = Path.Combine(recovery.Root, "guests-v1");
             Directory.CreateDirectory(_directory);
-            RestoreGuests();
-        }
-    }
-
-    private void RestoreGuests()
-    {
-        foreach (string file in Directory.EnumerateFiles(_directory!, "*.json"))
-        {
-            GuestCredential credential = RecoveryDirectory.Read<GuestCredential>(file);
-            if (credential.ExpiresAt > _timeProvider.GetUtcNow().UtcDateTime)
-            {
-                _sessions.TryAdd(Path.GetFileNameWithoutExtension(file), new AuthenticatedSession
-                {
-                    PlayerId = credential.PlayerId,
-                    Username = credential.Username,
-                    ExpiresAt = credential.ExpiresAt,
-                    IsGuest = true
-                });
-            }
-            else
-            {
-                File.Delete(file);
-            }
+            RestoreGuests(_directory);
         }
     }
 
@@ -120,4 +97,27 @@ public sealed class GuestSessionRegistry : IGuestSessionRegistry
 
         return revoked;
     }
+
+    private void RestoreGuests(string directory)
+    {
+        foreach (string file in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            GuestCredential credential = RecoveryDirectory.Read<GuestCredential>(file);
+            if (credential.ExpiresAt > _timeProvider.GetUtcNow().UtcDateTime)
+            {
+                _sessions.TryAdd(Path.GetFileNameWithoutExtension(file), new AuthenticatedSession
+                {
+                    PlayerId = credential.PlayerId,
+                    Username = credential.Username,
+                    ExpiresAt = credential.ExpiresAt,
+                    IsGuest = true
+                });
+            }
+            else
+            {
+                File.Delete(file);
+            }
+        }
+    }
+    private sealed record GuestCredential(Guid PlayerId, string Username, DateTime ExpiresAt);
 }

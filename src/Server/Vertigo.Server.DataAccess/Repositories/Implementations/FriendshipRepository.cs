@@ -60,34 +60,6 @@ public class FriendshipRepository : IFriendshipRepository
         return ReadPlayerPage(players, query);
     }
 
-    private IQueryable<Player> AcceptedFriends(Guid playerId)
-    {
-        return _context.Players.AsNoTracking().Where(player => _context.Friendships.Any(friendship =>
-            friendship.Status == FriendshipStatus.Accepted &&
-            ((friendship.PlayerRequesterId == playerId && friendship.PlayerAddresseeId == player.PlayerId)
-                || (friendship.PlayerAddresseeId == playerId && friendship.PlayerRequesterId == player.PlayerId))));
-    }
-
-    private static List<DirectoryPlayerRow> ReadPlayerPage(IQueryable<Player> players, PlayerNamePageQuery query)
-    {
-        if (query.CandidateIds is { } candidates)
-        {
-            players = players.Where(player => candidates.Contains(player.PlayerId));
-        }
-
-        if (query.AfterUsername is { } username)
-        {
-            players = players.Where(player => player.Username.CompareTo(username) > 0
-                || (player.Username == username && player.PlayerId.CompareTo(query.AfterPlayerId) > 0));
-        }
-
-        return players.OrderBy(player => player.Username)
-            .ThenBy(player => player.PlayerId)
-            .Take(query.TakeCount)
-            .Select(player => new DirectoryPlayerRow(player.PlayerId, player.Username, player.AvatarId))
-            .ToList();
-    }
-
     public bool CreatePendingFriendship(Guid requesterId, Guid addresseeId)
     {
         Friendship friendship = new Friendship
@@ -134,6 +106,34 @@ public class FriendshipRepository : IFriendshipRepository
             .ExecuteDelete();
 
         return affectedRows == ExpectedAffectedRows;
+    }
+
+    private IQueryable<Player> AcceptedFriends(Guid playerId)
+    {
+        return _context.Players.AsNoTracking().Where(player => _context.Friendships.Any(friendship =>
+            friendship.Status == FriendshipStatus.Accepted &&
+            ((friendship.PlayerRequesterId == playerId && friendship.PlayerAddresseeId == player.PlayerId)
+                || (friendship.PlayerAddresseeId == playerId && friendship.PlayerRequesterId == player.PlayerId))));
+    }
+
+    private static List<DirectoryPlayerRow> ReadPlayerPage(IQueryable<Player> players, PlayerNamePageQuery query)
+    {
+        if (query.CandidateIds is { } candidates)
+        {
+            players = players.Where(player => candidates.Contains(player.PlayerId));
+        }
+
+        if (query.AfterUsername is { } username)
+        {
+            players = players.Where(player => player.Username.CompareTo(username) > 0
+                || (player.Username == username && player.PlayerId.CompareTo(query.AfterPlayerId) > 0));
+        }
+
+        return players.OrderBy(player => player.Username)
+            .ThenBy(player => player.PlayerId)
+            .Take(query.TakeCount)
+            .Select(player => new DirectoryPlayerRow(player.PlayerId, player.Username, player.AvatarId))
+            .ToList();
     }
 
 }

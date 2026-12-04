@@ -1,12 +1,13 @@
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.UnitTests.Sessions;
 
 public sealed class PlayerSessionTests
 {
     [Fact]
-    public void SetSession_ValidSession_OwnsItsValues()
+    public void SetSession_ValidSession_MatchesPlayerIdPlayerId()
     {
         PlayerSession state = new(TimeProvider.System);
         UserSession response = CreateSession("token-a");
@@ -15,7 +16,29 @@ public sealed class PlayerSessionTests
         response.Token = "changed-after-login";
 
         Assert.Equal(response.PlayerId, state.PlayerId);
+    }
+
+    [Fact]
+    public void SetSession_ValidSession_SetsFindGeneration()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        UserSession response = CreateSession("token-a");
+
+        state.SetSession(response);
+        response.Token = "changed-after-login";
+
         Assert.NotNull(state.FindGeneration("token-a"));
+    }
+
+    [Fact]
+    public void SetSession_ValidSession_LeavesFindGenerationUnset()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        UserSession response = CreateSession("token-a");
+
+        state.SetSession(response);
+        response.Token = "changed-after-login";
+
         Assert.Null(state.FindGeneration(response.Token));
     }
 
@@ -30,17 +53,30 @@ public sealed class PlayerSessionTests
     }
 
     [Fact]
-    public void Clear_OlderGeneration_DoesNotCloseNewSession()
+    public void Clear_OlderGeneration_MatchesPlayerIdPlayerId()
     {
         PlayerSession state = new(TimeProvider.System);
         state.SetSession(CreateSession("token-a"));
-        long previous = state.Generation!.Value;
+        long previous = TestValue.Require(state.Generation);
         UserSession next = CreateSession("token-b");
         state.SetSession(next);
 
         state.Clear(previous);
 
         Assert.Equal(next.PlayerId, state.PlayerId);
+    }
+
+    [Fact]
+    public void Clear_OlderGeneration_MatchesGetTokenEmpty()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        state.SetSession(CreateSession("token-a"));
+        long previous = TestValue.Require(state.Generation);
+        UserSession next = CreateSession("token-b");
+        state.SetSession(next);
+
+        state.Clear(previous);
+
         Assert.Equal(string.Empty, state.GetToken(previous));
     }
 
@@ -49,9 +85,9 @@ public sealed class PlayerSessionTests
     {
         PlayerSession state = new(TimeProvider.System);
         state.SetSession(CreateSession("token-a"));
-        long previous = state.Generation!.Value;
+        long previous = TestValue.Require(state.Generation);
         state.SetSession(CreateSession("token-b"));
-        long current = state.Generation!.Value;
+        long current = TestValue.Require(state.Generation);
 
         Assert.False(state.UpdateProfile(previous, "Obsolete", 2));
         Assert.True(state.UpdateProfile(current, "NewName", 6));
@@ -70,7 +106,7 @@ public sealed class PlayerSessionTests
         PlayerSession state = new(TimeProvider.System);
         UserSession response = CreateSession("token-a");
         state.SetSession(response);
-        long first = state.Generation!.Value;
+        long first = TestValue.Require(state.Generation);
         if (replaceCredential)
         {
             response.Token = "token-b";
@@ -84,15 +120,26 @@ public sealed class PlayerSessionTests
     }
 
     [Fact]
-    public void Clear_CurrentGeneration_EndsSession()
+    public void Clear_CurrentGeneration_RejectsIsAuthenticated()
     {
         PlayerSession state = new(TimeProvider.System);
         state.SetSession(CreateSession("token-a"));
-        long generation = state.Generation!.Value;
+        long generation = TestValue.Require(state.Generation);
 
         state.Clear(generation);
 
         Assert.False(state.IsAuthenticated);
+    }
+
+    [Fact]
+    public void Clear_CurrentGeneration_ConfirmsHasEnded()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        state.SetSession(CreateSession("token-a"));
+        long generation = TestValue.Require(state.Generation);
+
+        state.Clear(generation);
+
         Assert.True(state.HasEnded(generation));
     }
 
@@ -102,7 +149,7 @@ public sealed class PlayerSessionTests
         ManualTimeProvider clock = new();
         PlayerSession state = new(clock);
         state.SetSession(CreateSession("token-a", clock.UtcNow.UtcDateTime.AddMinutes(1)));
-        long generation = state.Generation!.Value;
+        long generation = TestValue.Require(state.Generation);
 
         clock.UtcNow = clock.UtcNow.AddMinutes(1);
         Assert.Null(state.Generation);
@@ -120,7 +167,7 @@ public sealed class PlayerSessionTests
         PlayerSession state = new(TimeProvider.System);
         UserSession response = CreateSession("same-token");
         state.SetSession(response);
-        long original = state.Generation!.Value;
+        long original = TestValue.Require(state.Generation);
 
         long? reserved = state.RunWithToken(original, token =>
         {
@@ -149,6 +196,9 @@ public sealed class PlayerSessionTests
     {
         public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UnixEpoch;
 
-        public override DateTimeOffset GetUtcNow() => UtcNow;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return UtcNow;
+        }
     }
 }

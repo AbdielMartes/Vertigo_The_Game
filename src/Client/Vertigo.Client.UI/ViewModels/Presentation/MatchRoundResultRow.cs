@@ -8,5 +8,5 @@ public sealed record MatchRoundResultRow(
     int RoundNumber, string Title, IReadOnlyList<MatchRoundPlayerScore> Scores)
 {
     public Guid? ClosedByPlayerId { get; init; }
-    public bool ClosedWithoutMoves { get; init; }
+    public bool IsClosedWithoutMoves { get; init; }
 }

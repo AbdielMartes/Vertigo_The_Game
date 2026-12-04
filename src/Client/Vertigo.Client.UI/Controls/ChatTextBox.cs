@@ -17,18 +17,24 @@ public sealed class ChatTextBox : LimitedTextBox
     public static readonly StyledProperty<ICommand?> SendCommandProperty =
         AvaloniaProperty.Register<ChatTextBox, ICommand?>(nameof(SendCommand));
 
+    public ICommand? SendCommand
+    {
+        get
+        {
+            return GetValue(SendCommandProperty);
+        }
+        set
+        {
+            SetValue(SendCommandProperty, value);
+        }
+    }
+
     public ChatTextBox()
     {
         AcceptsReturn = true;
         MaxLines = 1;
         MaxLength = MatchChatRules.MaximumInputLength;
         ScrollViewer.SetHorizontalScrollBarVisibility(this, ScrollBarVisibility.Hidden);
-    }
-
-    public ICommand? SendCommand
-    {
-        get => GetValue(SendCommandProperty);
-        set => SetValue(SendCommandProperty, value);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -47,9 +53,9 @@ public sealed class ChatTextBox : LimitedTextBox
         }
     }
 
-    protected override bool FitsInput(ReadOnlySpan<char> input, string text, (int Start, int End) selection)
+    protected override bool CanFitInput(ReadOnlySpan<char> input, string text, (int Start, int End) selection)
     {
-        return base.FitsInput(input, text, selection)
+        return base.CanFitInput(input, text, selection)
             && MatchChatRules.Validate(string.Concat(text.AsSpan(0, selection.Start), input,
                 text.AsSpan(selection.End))).Length is <= MatchChatRules.MaximumLength;
     }
@@ -58,7 +64,6 @@ public sealed class ChatTextBox : LimitedTextBox
     {
         if (input.Contains(DeleteControl))
         {
-            // Preserve DEL so the chat validator can reject it before sending.
             string text = Text ?? string.Empty;
             int start = Math.Min(SelectionStart, SelectionEnd);
             int end = Math.Max(SelectionStart, SelectionEnd);

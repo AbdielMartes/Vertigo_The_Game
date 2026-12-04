@@ -6,6 +6,7 @@ using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Game.Matches.Models;
 using Vertigo.Server.Game.Matches.Recovery;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -22,24 +23,25 @@ public sealed class MatchSpecialActionsTests
         MatchSyncUpdate peer = Read(match, Players[1]);
 
         MatchPlacementResult result = Recycle(match, Players[0], 30);
-        MatchSyncUpdate after = match.ReadUpdate(Players[0], before.Cursor, Now)!;
-        MatchSyncUpdate peerDelta = match.ReadUpdate(Players[1], peer.Cursor, Now)!;
+        MatchSyncUpdate after = TestValue.Require(match.ReadUpdate(Players[0], before.Cursor, Now));
+        MatchSyncUpdate peerDelta = TestValue.Require(match.ReadUpdate(Players[1], peer.Cursor, Now));
 
         Assert.Equal(MatchPlacementResult.Applied, result);
-        Assert.Equal(before.Hand!.Cards.Count, after.Hand!.Cards.Count);
-        Assert.DoesNotContain(30, after.Hand.Cards);
-        Assert.Contains(11, after.Hand.Cards);
-        Assert.Equal(1, after.Hand.RecyclesRemaining);
-        Assert.Equal(2, peerDelta.Hand!.RecyclesRemaining);
-        Assert.Equal(peer.Hand!.Cards, peerDelta.Hand.Cards);
+        Assert.Equal(TestValue.Require(before.Hand).Cards.Count, TestValue.Require(after.Hand).Cards.Count);
+        Assert.DoesNotContain(30, TestValue.Require(after.Hand).Cards);
+        MatchPrivateHand confirmedHand = TestValue.Require(after.Hand);
+        Assert.Contains(11, confirmedHand.Cards);
+        Assert.Equal(1, confirmedHand.RecyclesRemaining);
+        Assert.Equal(2, TestValue.Require(peerDelta.Hand).RecyclesRemaining);
+        Assert.Equal(TestValue.Require(peer.Hand).Cards, TestValue.Require(peerDelta.Hand).Cards);
         Assert.Equal(2, after.RemainingDeckModules);
-        Assert.Equal(Players[1], after.Turn!.CurrentTurnPlayerId);
-        MatchBoardMove move = Assert.Single(after.RecentMoves!);
+        Assert.Equal(Players[1], TestValue.Require(after.Turn).CurrentTurnPlayerId);
+        MatchBoardMove move = Assert.Single(TestValue.Require(after.RecentMoves));
         Assert.Equal(MatchBoardActionKind.Recycled, move.ActionKind);
         Assert.Empty(move.CardNumbers);
         Assert.Null(move.PreviousTop);
         Assert.Equal(0, move.PilePosition);
-        Assert.All(Read(match, Players[0]).Players!, player => Assert.Equal(0, player.FloorsBuilt));
+        Assert.All(TestValue.Require(Read(match, Players[0]).Players), player => Assert.Equal(0, player.FloorsBuilt));
     }
 
     [Theory]
@@ -74,7 +76,7 @@ public sealed class MatchSpecialActionsTests
 
         Assert.Equal(MatchPlacementResult.RecycleLimitReached, result);
         Assert.Equal(1, match.RemainingDeckCount);
-        Assert.Equal(0, Read(match, Players[0]).Hand!.RecyclesRemaining);
+        Assert.Equal(0, TestValue.Require(Read(match, Players[0]).Hand).RecyclesRemaining);
     }
 
     [Fact]
@@ -84,7 +86,7 @@ public sealed class MatchSpecialActionsTests
 
         Assert.Equal(MatchPlacementResult.NotYourTurn, Recycle(match, Players[1], 60));
         Assert.Equal(MatchPlacementResult.RecycleDeckEmpty, Recycle(match, Players[0], 30));
-        Assert.Equal(MatchAvailableActions.Dismantle, Read(match, Players[0]).Hand!.AvailableActions);
+        Assert.Equal(MatchAvailableActions.Dismantle, TestValue.Require(Read(match, Players[0]).Hand).AvailableActions);
     }
 
     [Theory]
@@ -118,10 +120,10 @@ public sealed class MatchSpecialActionsTests
         Assert.Equal(MatchDismantleResult.Applied,
             match.TryDismantle(Players[0], new MatchDismantle(1, match.BoardRevision), Now));
         MatchSyncUpdate next = Read(match, Players[0]);
-        Assert.True(Assert.Single(next.Rounds!).ClosedWithoutMoves);
-        Assert.True(next.Hand!.InversionAvailable);
-        Assert.False(Read(match, Players[1]).Hand!.InversionAvailable);
-        Assert.Equal(2, next.Hand.RecyclesRemaining);
+        Assert.True(Assert.Single(TestValue.Require(next.Rounds)).IsClosedWithoutMoves);
+        Assert.True(TestValue.Require(next.Hand).IsInversionAvailable);
+        Assert.False(TestValue.Require(Read(match, Players[1]).Hand).IsInversionAvailable);
+        Assert.Equal(2, TestValue.Require(next.Hand).RecyclesRemaining);
 
         Place(match, Players[1], 10);
         Place(match, Players[0], 20);
@@ -136,9 +138,9 @@ public sealed class MatchSpecialActionsTests
         Assert.Equal(MatchPlacementResult.Applied, Recycle(match, Players[1], 81));
 
         MatchSyncUpdate result = Read(match, Players[0]);
-        Assert.Equal(35, Assert.Single(result.Piles!).TopCardNumber);
-        Assert.False(result.Hand!.InversionAvailable);
-        Assert.All(result.Players!, player => Assert.Equal(0, player.FloorsBuilt));
+        Assert.Equal(35, Assert.Single(TestValue.Require(result.Piles)).TopCardNumber);
+        Assert.False(TestValue.Require(result.Hand).IsInversionAvailable);
+        Assert.All(TestValue.Require(result.Players), player => Assert.Equal(0, player.FloorsBuilt));
         Assert.Equal(MatchPlacementResult.InversionUnavailable,
             match.TryInvert(Players[0], new MatchInversion(36, 1, result.Revision), Now));
     }
@@ -152,7 +154,7 @@ public sealed class MatchSpecialActionsTests
         MatchPlacementResult result = Recycle(match, Players[0], 30);
 
         Assert.Equal(MatchPlacementResult.MatchUnavailable, result);
-        Assert.Equal(2, Read(match, Players[0]).Hand!.RecyclesRemaining);
+        Assert.Equal(2, TestValue.Require(Read(match, Players[0]).Hand).RecyclesRemaining);
         Assert.Equal(1, match.RemainingDeckCount);
     }
 
@@ -163,8 +165,8 @@ public sealed class MatchSpecialActionsTests
         MatchCreation creation = CreateMatch();
         MatchJournal.Header header = new(creation, null, new Guid(7, 0, 0, new byte[8]))
         {
-            CurrentRules = true,
-            SpecialActions = true
+            HasCurrentRules = true,
+            HasSpecialActions = true
         };
         try
         {
@@ -176,22 +178,22 @@ public sealed class MatchSpecialActionsTests
                 new MatchJournal(writer).Start(header);
                 InMemoryMatchSessionStarter starter = new(new FixedClock(), writer);
                 Assert.Equal(MatchReconnectResult.Reconnected, starter.TryReconnect(creation.MatchId, Players[0]));
-                MatchSyncUpdate board = starter.ReadUpdate(creation.MatchId, Players[0], null)!;
-                current = board.Turn!.CurrentTurnPlayerId;
+                MatchSyncUpdate board = TestValue.Require(starter.ReadUpdate(creation.MatchId, Players[0], null));
+                current = TestValue.Require(board.Turn).CurrentTurnPlayerId;
                 Assert.Equal(MatchReconnectResult.Reconnected, starter.TryReconnect(creation.MatchId, current));
-                MatchPrivateHand hand = starter.GetPrivateHand(creation.MatchId, current)!;
+                MatchPrivateHand hand = TestValue.Require(starter.GetPrivateHand(creation.MatchId, current));
                 move = new(hand.Cards.First(card => card > 11), board.Revision);
                 MatchPlacementResult[] results = await Task.WhenAll(
                     Task.Run(() => starter.TryRecycle(creation.MatchId, current, move)),
                     Task.Run(() => starter.TryRecycle(creation.MatchId, current, move)));
                 Assert.Single(results, result => result == MatchPlacementResult.Applied);
-                confirmed = starter.GetPrivateHand(creation.MatchId, current)!;
+                confirmed = TestValue.Require(starter.GetPrivateHand(creation.MatchId, current));
             }
 
             using RecoveryDirectory reader = new(directory.FullName);
             InMemoryMatchSessionStarter restarted = new(new FixedClock(), reader);
             Assert.Equal(MatchReconnectResult.Reconnected, restarted.TryReconnect(creation.MatchId, current));
-            MatchPrivateHand replay = restarted.GetPrivateHand(creation.MatchId, current)!;
+            MatchPrivateHand replay = TestValue.Require(restarted.GetPrivateHand(creation.MatchId, current));
             Assert.Equal(1, replay.RecyclesRemaining);
             Assert.Equal(confirmed.Cards, replay.Cards);
             Assert.DoesNotContain(move.CardNumber, replay.Cards);
@@ -214,19 +216,19 @@ public sealed class MatchSpecialActionsTests
         ArrangeBoardWithoutTowers(match, roster);
         MatchSyncUpdate before = Read(match, roster[0]);
 
-        MatchPlacementResult result = Recycle(match, roster[0], before.Hand!.Cards[0]);
+        MatchPlacementResult result = Recycle(match, roster[0], TestValue.Require(before.Hand).Cards[0]);
         MatchSyncUpdate after = Read(match, roster[0]);
 
         Assert.Equal(MatchPlacementResult.Applied, result);
-        Assert.Equal(roster[3], after.Turn!.CurrentTurnPlayerId);
-        Assert.Empty(after.Presence!.Inactive);
-        Assert.Empty(after.Presence.DeadlinesUtc);
-        Assert.Equal(roster[1..3], after.RecentMoves!
+        Assert.Equal(roster[3], TestValue.Require(after.Turn).CurrentTurnPlayerId);
+        Assert.Empty(TestValue.Require(after.Presence).Inactive);
+        Assert.Empty(TestValue.Require(after.Presence).DeadlinesUtc);
+        Assert.Equal(roster[1..3], TestValue.Require(after.RecentMoves)
             .Where(move => move.ActionKind == MatchBoardActionKind.TurnSkippedNoMoves)
             .Select(move => move.PlayerId));
-        Assert.Equal(0, Read(match, roster[1]).Hand!.RecyclesRemaining);
-        Assert.Equal(0, Read(match, roster[2]).Hand!.RecyclesRemaining);
-        Assert.All(after.Players!, player => Assert.Equal(0, player.FloorsBuilt));
+        Assert.Equal(0, TestValue.Require(Read(match, roster[1]).Hand).RecyclesRemaining);
+        Assert.Equal(0, TestValue.Require(Read(match, roster[2]).Hand).RecyclesRemaining);
+        Assert.All(TestValue.Require(after.Players), player => Assert.Equal(0, player.FloorsBuilt));
     }
 
     [Fact]
@@ -254,27 +256,27 @@ public sealed class MatchSpecialActionsTests
         int[] initial = [.. Enumerable.Range(30, 10), .. Enumerable.Range(60, 10)];
         MatchRecord match = new(CreateMatch(), Now, (_ => new MatchDeck(initial), _ => 0,
             MatchRules.ExpandedBoard));
-        Assert.Null(Read(match, Players[0]).Hand!.RecyclesRemaining);
+        Assert.Null(TestValue.Require(Read(match, Players[0]).Hand).RecyclesRemaining);
 
         Assert.True(match.ScheduleSpecialActions());
         Assert.Equal(MatchPlacementResult.SpecialActionUnavailable, Recycle(match, Players[0], 30));
         Assert.Equal(MatchDismantleResult.Applied,
             match.TryDismantle(Players[0], new MatchDismantle(1, match.BoardRevision), Now));
 
-        Assert.Equal(2, Read(match, Players[0]).Turn!.RoundNumber);
-        Assert.Equal(2, Read(match, Players[0]).Hand!.RecyclesRemaining);
-        Assert.True(Read(match, Players[0]).Hand!.InversionAvailable);
+        Assert.Equal(2, TestValue.Require(Read(match, Players[0]).Turn).RoundNumber);
+        Assert.Equal(2, TestValue.Require(Read(match, Players[0]).Hand).RecyclesRemaining);
+        Assert.True(TestValue.Require(Read(match, Players[0]).Hand).IsInversionAvailable);
         Assert.False(match.ScheduleSpecialActions());
     }
 
     private static void ArrangeBoardWithoutTowers(MatchRecord match, Guid[] roster)
     {
-        // Exercise the skip branch with a central draw available and no occupied towers.
         const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var piles = (List<MatchBoardPile>)typeof(MatchRecord).GetField("_piles", Flags)!.GetValue(match)!;
+        FieldInfo pileField = TestValue.Require(typeof(MatchRecord).GetField("_piles", Flags));
+        List<MatchBoardPile> piles = Assert.IsType<List<MatchBoardPile>>(pileField.GetValue(match));
         piles.Clear();
-        var uses = (Dictionary<Guid, int>)typeof(MatchRecord)
-            .GetField("_remainingRecycles", Flags)!.GetValue(match)!;
+        FieldInfo recycleField = TestValue.Require(typeof(MatchRecord).GetField("_remainingRecycles", Flags));
+        Dictionary<Guid, int> uses = Assert.IsType<Dictionary<Guid, int>>(recycleField.GetValue(match));
         uses[roster[1]] = 0;
         uses[roster[2]] = 0;
     }
@@ -300,7 +302,7 @@ public sealed class MatchSpecialActionsTests
 
     private static MatchSyncUpdate Read(MatchRecord record, Guid player)
     {
-        return record.ReadUpdate(player, null, Now)!;
+        return TestValue.Require(record.ReadUpdate(player, null, Now));
     }
 
     private static MatchPlacementResult Recycle(MatchRecord record, Guid player, int card)
@@ -316,6 +318,9 @@ public sealed class MatchSpecialActionsTests
 
     private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 }

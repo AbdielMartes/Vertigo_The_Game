@@ -6,7 +6,7 @@ namespace Vertigo.Server.Game.Tests.Matches;
 public sealed class MatchLifecycleTests
 {
     [Fact]
-    public void Start_ValidRequest_EntersRunningWithRevisionOne()
+    public void Start_ValidRequest_CreatesLifecycle()
     {
         InMemoryMatchSessionStarter starter = new(TimeProvider.System);
         MatchStartRequest request = CreateRequest();
@@ -15,8 +15,39 @@ public sealed class MatchLifecycleTests
         var state = starter.ReadLifecycle(session.MatchId);
 
         Assert.NotNull(state);
-        Assert.Equal(MatchLifecycleStatus.Running, state.Value.Status);
-        Assert.Equal(1, state.Value.Revision);
+    }
+
+    [Fact]
+    public void Start_ValidRequest_SetsRunningStatus()
+    {
+        InMemoryMatchSessionStarter starter = new(TimeProvider.System);
+        MatchStartRequest request = CreateRequest();
+        MatchCreation session = starter.Start(request);
+
+        var state = starter.ReadLifecycle(session.MatchId);
+
+        Assert.Equal(MatchLifecycleStatus.Running, state?.Status);
+    }
+
+    [Fact]
+    public void Start_ValidRequest_StartsAtRevisionOne()
+    {
+        InMemoryMatchSessionStarter starter = new(TimeProvider.System);
+        MatchStartRequest request = CreateRequest();
+        MatchCreation session = starter.Start(request);
+
+        var state = starter.ReadLifecycle(session.MatchId);
+
+        Assert.Equal(1, state?.Revision);
+    }
+
+    [Fact]
+    public void Start_ValidRequest_PreservesLobbyInstanceId()
+    {
+        InMemoryMatchSessionStarter starter = new(TimeProvider.System);
+        MatchStartRequest request = CreateRequest();
+        MatchCreation session = starter.Start(request);
+
         Assert.Equal(request.LobbyInstanceId, session.LobbyInstanceId);
     }
 
@@ -46,7 +77,7 @@ public sealed class MatchLifecycleTests
     }
 
     [Fact]
-    public void TryFinish_FinishedMatch_LeavesRevisionUnchanged()
+    public void TryFinish_FinishedMatch_RejectsRepeated()
     {
         InMemoryMatchSessionStarter starter = new(TimeProvider.System);
         Guid matchId = starter.Start(CreateRequest()).MatchId;
@@ -55,11 +86,22 @@ public sealed class MatchLifecycleTests
         bool repeated = starter.TryFinish(matchId);
 
         Assert.False(repeated);
+    }
+
+    [Fact]
+    public void TryFinish_FinishedMatch_MatchesReadLifecycle()
+    {
+        InMemoryMatchSessionStarter starter = new(TimeProvider.System);
+        Guid matchId = starter.Start(CreateRequest()).MatchId;
+        starter.TryFinish(matchId);
+
+        bool repeated = starter.TryFinish(matchId);
+
         Assert.Equal(2, starter.ReadLifecycle(matchId)?.Revision);
     }
 
     [Fact]
-    public void TryCancel_FinishedMatch_DoesNotChangeTerminalStatus()
+    public void TryCancel_FinishedMatch_RejectsCancelled()
     {
         InMemoryMatchSessionStarter starter = new(TimeProvider.System);
         Guid matchId = starter.Start(CreateRequest()).MatchId;
@@ -68,6 +110,17 @@ public sealed class MatchLifecycleTests
         bool cancelled = starter.TryCancel(matchId);
 
         Assert.False(cancelled);
+    }
+
+    [Fact]
+    public void TryCancel_FinishedMatch_MatchesReadLifecycleFinished()
+    {
+        InMemoryMatchSessionStarter starter = new(TimeProvider.System);
+        Guid matchId = starter.Start(CreateRequest()).MatchId;
+        starter.TryFinish(matchId);
+
+        bool cancelled = starter.TryCancel(matchId);
+
         Assert.Equal(MatchLifecycleStatus.Finished, starter.ReadLifecycle(matchId)?.Status);
     }
 
@@ -101,7 +154,7 @@ public sealed class MatchLifecycleTests
     }
 
     [Fact]
-    public void PurgeTerminated_RunningMatch_KeepsSession()
+    public void PurgeTerminated_RunningMatch_MatchesRemoved()
     {
         FakeClock clock = new();
         InMemoryMatchSessionStarter starter = new(clock);
@@ -111,11 +164,23 @@ public sealed class MatchLifecycleTests
         int removed = starter.PurgeTerminated(TimeSpan.Zero);
 
         Assert.Equal(0, removed);
+    }
+
+    [Fact]
+    public void PurgeTerminated_RunningMatch_SetsReadLifecycle()
+    {
+        FakeClock clock = new();
+        InMemoryMatchSessionStarter starter = new(clock);
+        Guid matchId = starter.Start(CreateRequest()).MatchId;
+        clock.Advance(TimeSpan.FromDays(30));
+
+        int removed = starter.PurgeTerminated(TimeSpan.Zero);
+
         Assert.NotNull(starter.ReadLifecycle(matchId));
     }
 
     [Fact]
-    public void PurgeTerminated_BeforeRetention_KeepsFinishedSession()
+    public void PurgeTerminated_BeforeRetention_MatchesRemoved()
     {
         FakeClock clock = new();
         InMemoryMatchSessionStarter starter = new(clock);
@@ -126,11 +191,24 @@ public sealed class MatchLifecycleTests
         int removed = starter.PurgeTerminated(TimeSpan.FromMinutes(10));
 
         Assert.Equal(0, removed);
+    }
+
+    [Fact]
+    public void PurgeTerminated_BeforeRetention_SetsReadLifecycle()
+    {
+        FakeClock clock = new();
+        InMemoryMatchSessionStarter starter = new(clock);
+        Guid matchId = starter.Start(CreateRequest()).MatchId;
+        starter.TryFinish(matchId);
+        clock.Advance(TimeSpan.FromMinutes(9));
+
+        int removed = starter.PurgeTerminated(TimeSpan.FromMinutes(10));
+
         Assert.NotNull(starter.ReadLifecycle(matchId));
     }
 
     [Fact]
-    public void PurgeTerminated_AtRetention_RemovesFinishedSession()
+    public void PurgeTerminated_AtRetention_MatchesRemoved()
     {
         FakeClock clock = new();
         InMemoryMatchSessionStarter starter = new(clock);
@@ -142,6 +220,20 @@ public sealed class MatchLifecycleTests
         int removed = starter.PurgeTerminated(TimeSpan.FromMinutes(10));
 
         Assert.Equal(1, removed);
+    }
+
+    [Fact]
+    public void PurgeTerminated_AtRetention_LeavesReadLifecycleUnset()
+    {
+        FakeClock clock = new();
+        InMemoryMatchSessionStarter starter = new(clock);
+        MatchStartRequest request = CreateRequest();
+        Guid matchId = starter.Start(request).MatchId;
+        starter.TryFinish(matchId);
+        clock.Advance(TimeSpan.FromMinutes(10));
+
+        int removed = starter.PurgeTerminated(TimeSpan.FromMinutes(10));
+
         Assert.Null(starter.ReadLifecycle(matchId));
     }
 

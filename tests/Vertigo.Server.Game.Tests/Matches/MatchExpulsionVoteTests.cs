@@ -28,29 +28,29 @@ public sealed class MatchExpulsionVoteTests
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(initial.MatchId, next, vote));
         Assert.Equal(MatchExpulsionVoteResult.AlreadyVoted, game.TryVoteToExpel(initial.MatchId, next, vote));
 
-        MatchObservation pending = game.ReadBoard(initial.MatchId)!;
+        MatchObservation pending = TestValue.Require(game.ReadBoard(initial.MatchId));
         MatchExpulsionVoteSummary count = Assert.Single(pending.ExpulsionVotes);
         Assert.Equal(target, count.TargetPlayerId);
         Assert.Equal(1, count.VoteCount);
         Assert.Equal(initial.Revision + 1, pending.Revision);
         Assert.Equal(initial.TurnDeadlineUtc, pending.TurnDeadlineUtc);
         Assert.Empty(pending.RecentMoves);
-        MatchPrivateHand votedHand = game.GetPrivateHand(initial.MatchId, next)!;
+        MatchPrivateHand votedHand = TestValue.Require(game.GetPrivateHand(initial.MatchId, next));
         Assert.Equal(pending.VotingRevision, votedHand.VotingRevision);
         Assert.Equal(target, Assert.Single(votedHand.VotedExpulsionTargetIds));
-        Assert.Empty(game.GetPrivateHand(initial.MatchId, other)!.VotedExpulsionTargetIds);
+        Assert.Empty(TestValue.Require(game.GetPrivateHand(initial.MatchId, other)).VotedExpulsionTargetIds);
         Assert.Equal(MatchExpulsionVoteResult.Expelled, game.TryVoteToExpel(initial.MatchId, other, vote));
 
-        MatchObservation after = game.ReadBoard(initial.MatchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(initial.MatchId));
         Assert.Equal(next, after.CurrentTurnPlayerId);
-        Assert.Equal(clock.Now + (initial.TurnDeadlineUtc!.Value - Start), after.TurnDeadlineUtc);
+        Assert.Equal(clock.Now + (TestValue.Require(initial.TurnDeadlineUtc) - Start), after.TurnDeadlineUtc);
         Assert.Equal(initial.Revision + 2, after.Revision);
         Assert.Equal(target, Assert.Single(after.ExpelledPlayerIds));
         Assert.Equal(target, Assert.Single(after.ExpelledByVotePlayerIds));
         Assert.Equal(MatchBoardActionKind.ExpelledByVote, Assert.Single(after.RecentMoves).ActionKind);
         Assert.Empty(after.ExpulsionVotes);
         Assert.Null(game.GetPrivateHand(initial.MatchId, target));
-        MatchPrivateHand afterHand = game.GetPrivateHand(initial.MatchId, next)!;
+        MatchPrivateHand afterHand = TestValue.Require(game.GetPrivateHand(initial.MatchId, next));
         Assert.Equal(after.VotingRevision, afterHand.VotingRevision);
         Assert.Empty(afterHand.VotedExpulsionTargetIds);
     }
@@ -72,10 +72,10 @@ public sealed class MatchExpulsionVoteTests
             game.TryVoteToExpel(initial.MatchId, voters[0], oldVoteForAnotherPlayer));
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(initial.MatchId, voters[0], vote));
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(initial.MatchId, voters[1], vote));
-        Assert.Empty(game.ReadBoard(initial.MatchId)!.ExpelledPlayerIds);
+        Assert.Empty(TestValue.Require(game.ReadBoard(initial.MatchId)).ExpelledPlayerIds);
         Assert.Equal(MatchExpulsionVoteResult.Expelled, game.TryVoteToExpel(initial.MatchId, voters[2], vote));
 
-        MatchObservation after = game.ReadBoard(initial.MatchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(initial.MatchId));
         Assert.Equal(initial.CurrentTurnPlayerId, after.CurrentTurnPlayerId);
         Assert.Equal(initial.TurnDeadlineUtc, after.TurnDeadlineUtc);
         Assert.Equal(initial.VotingRevision + 1, after.VotingRevision);
@@ -104,7 +104,7 @@ public sealed class MatchExpulsionVoteTests
 
         Assert.Single(results, result => result == MatchExpulsionVoteResult.Recorded);
         Assert.Single(results, result => result == MatchExpulsionVoteResult.Expelled);
-        MatchObservation after = game.ReadBoard(board.MatchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(board.MatchId));
         Assert.Equal(board.Revision + 2, after.Revision);
         Assert.Equal(board.VotingRevision + 1, after.VotingRevision);
         Assert.Equal(target, Assert.Single(after.ExpelledPlayerIds));
@@ -113,7 +113,7 @@ public sealed class MatchExpulsionVoteTests
     }
 
     [Fact]
-    public void TryVoteToExpel_TwoPlayers_CannotReachMajority()
+    public void TryVoteToExpel_TwoPlayers_MatchesResultTooFewPlayers()
     {
         InMemoryMatchSessionStarter game = new(new ManualClock());
         MatchObservation board = StartMatch(game, 2);
@@ -124,8 +124,34 @@ public sealed class MatchExpulsionVoteTests
             board.MatchId, voter, new MatchExpulsionVote(target, board.VotingRevision));
 
         Assert.Equal(MatchExpulsionVoteResult.TooFewPlayers, result);
-        Assert.Equal(board.Revision, game.ReadBoard(board.MatchId)!.Revision);
-        Assert.Empty(game.ReadBoard(board.MatchId)!.ExpulsionVotes);
+    }
+
+    [Fact]
+    public void TryVoteToExpel_TwoPlayers_MatchesRevisionRevision()
+    {
+        InMemoryMatchSessionStarter game = new(new ManualClock());
+        MatchObservation board = StartMatch(game, 2);
+        Guid voter = board.Players[0].PlayerId;
+        Guid target = board.Players[1].PlayerId;
+
+        MatchExpulsionVoteResult result = game.TryVoteToExpel(
+            board.MatchId, voter, new MatchExpulsionVote(target, board.VotingRevision));
+
+        Assert.Equal(board.Revision, TestValue.Require(game.ReadBoard(board.MatchId)).Revision);
+    }
+
+    [Fact]
+    public void TryVoteToExpel_TwoPlayers_LeavesExpulsionVotesEmpty()
+    {
+        InMemoryMatchSessionStarter game = new(new ManualClock());
+        MatchObservation board = StartMatch(game, 2);
+        Guid voter = board.Players[0].PlayerId;
+        Guid target = board.Players[1].PlayerId;
+
+        MatchExpulsionVoteResult result = game.TryVoteToExpel(
+            board.MatchId, voter, new MatchExpulsionVote(target, board.VotingRevision));
+
+        Assert.Empty(TestValue.Require(game.ReadBoard(board.MatchId)).ExpulsionVotes);
     }
 
     [Fact]
@@ -138,9 +164,9 @@ public sealed class MatchExpulsionVoteTests
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
         MatchExpulsionVote vote = new(target, board.VotingRevision);
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(board.MatchId, voters[0], vote));
-        clock.Now = board.TurnDeadlineUtc!.Value;
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
         Assert.Equal(target, game.TryExpireTurn(board.MatchId));
-        clock.Now = game.ReadBoard(board.MatchId)!.PresenceDeadlinesUtc[target];
+        clock.Now = TestValue.Require(game.ReadBoard(board.MatchId)).PresenceDeadlinesUtc[target];
         MatchExpulsionVoteResult result = default;
         Guid? expired = null;
 
@@ -150,7 +176,7 @@ public sealed class MatchExpulsionVoteTests
 
         Assert.True(result is MatchExpulsionVoteResult.TurnExpired or MatchExpulsionVoteResult.StaleVotingRevision);
         Assert.Equal(target, expired);
-        MatchObservation after = game.ReadBoard(board.MatchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(board.MatchId));
         Assert.Equal(board.Revision + 3, after.Revision);
         Assert.Equal(target, Assert.Single(after.ExpelledPlayerIds));
         Assert.Equal(MatchBoardActionKind.TurnExpired, after.RecentMoves.Last().ActionKind);
@@ -164,7 +190,7 @@ public sealed class MatchExpulsionVoteTests
         MatchObservation board = StartMatch(game, 3);
         Guid active = board.CurrentTurnPlayerId;
         Guid voter = board.Players.First(player => player.PlayerId != active).PlayerId;
-        MatchPrivateHand hand = game.GetPrivateHand(board.MatchId, active)!;
+        MatchPrivateHand hand = TestValue.Require(game.GetPrivateHand(board.MatchId, active));
         (int Card, int Pile) position = (from card in hand.Cards
                                         from pile in board.Piles
                                         where pile.TopCardNumber is int top && MatchPlacementRules.IsValid(top, card)
@@ -185,7 +211,7 @@ public sealed class MatchExpulsionVoteTests
             Assert.Equal(MatchPlacementResult.StaleRevision, game.TryPlace(board.MatchId, active, move));
         }
 
-        Assert.Equal(board.Revision + 2, game.ReadBoard(board.MatchId)!.Revision);
+        Assert.Equal(board.Revision + 2, TestValue.Require(game.ReadBoard(board.MatchId)).Revision);
     }
 
     [Fact]
@@ -198,27 +224,29 @@ public sealed class MatchExpulsionVoteTests
         MatchExpulsionVote request = new(target, board.VotingRevision, MatchExpulsionDecision.Request);
 
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(board.MatchId, voters[0], request));
-        MatchExpulsionVoteSummary open = Assert.Single(game.ReadBoard(board.MatchId)!.ExpulsionVotes);
-        MatchExpulsionVote reject = new(target, board.VotingRevision, MatchExpulsionDecision.Reject, open.BallotId);
+        MatchExpulsionVoteSummary open = Assert.Single(TestValue.Require(game.ReadBoard(board.MatchId)).ExpulsionVotes);
+        MatchExpulsionVote reject = new(target, board.VotingRevision,
+            MatchExpulsionDecision.Reject) { BallotId = open.BallotId };
         Assert.Equal(MatchExpulsionVoteResult.InvalidTarget, game.TryVoteToExpel(board.MatchId, target, reject));
         Assert.Equal(MatchExpulsionVoteResult.AlreadyVoted, game.TryVoteToExpel(board.MatchId, voters[0], reject));
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(board.MatchId, voters[1], reject));
 
-        MatchObservation after = game.ReadBoard(board.MatchId)!;
+        MatchObservation after = TestValue.Require(game.ReadBoard(board.MatchId));
         MatchExpulsionVoteSummary closed = Assert.Single(after.ExpulsionVotes);
         Assert.True(closed.IsRejected);
         Assert.Equal(1, closed.VoteCount);
         Assert.Equal(1, closed.RejectedCount);
         Assert.Empty(after.ExpelledPlayerIds);
         Assert.Empty(after.RecentMoves);
-        Assert.Equal(target, Assert.Single(game.GetPrivateHand(board.MatchId, voters[1])!.VotedExpulsionTargetIds));
+        Assert.Equal(target, Assert.Single(TestValue.Require(game.GetPrivateHand(board.MatchId,
+            voters[1])).VotedExpulsionTargetIds));
 
         MatchExpulsionVote legacyVote = new(target, board.VotingRevision);
         Assert.Equal(MatchExpulsionVoteResult.StaleVotingRevision,
             game.TryVoteToExpel(board.MatchId, voters[0], request));
         Assert.Equal(MatchExpulsionVoteResult.StaleVotingRevision,
             game.TryVoteToExpel(board.MatchId, voters[1], legacyVote));
-        Assert.Equal(after.Revision, game.ReadBoard(board.MatchId)!.Revision);
+        Assert.Equal(after.Revision, TestValue.Require(game.ReadBoard(board.MatchId)).Revision);
 
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(board.MatchId, voters[0], reopen));
@@ -227,12 +255,14 @@ public sealed class MatchExpulsionVoteTests
             game.TryVoteToExpel(board.MatchId, voters[1], reject));
         Assert.Equal(MatchExpulsionVoteResult.StaleVotingRevision,
             game.TryVoteToExpel(board.MatchId, voters[1], legacyVote));
-        MatchExpulsionVoteSummary reopened = Assert.Single(game.ReadBoard(board.MatchId)!.ExpulsionVotes);
+        MatchExpulsionVoteSummary reopened = Assert.Single(TestValue.Require(game.ReadBoard(
+            board.MatchId)).ExpulsionVotes);
         Assert.NotEqual(open.BallotId, reopened.BallotId);
         Assert.False(reopened.IsRejected);
         Assert.Equal(1, reopened.VoteCount);
         Assert.Equal(0, reopened.RejectedCount);
-        MatchExpulsionVote accept = new(target, board.VotingRevision, MatchExpulsionDecision.Accept, reopened.BallotId);
+        MatchExpulsionVote accept = new(target, board.VotingRevision,
+            MatchExpulsionDecision.Accept) { BallotId = reopened.BallotId };
         Assert.Equal(MatchExpulsionVoteResult.Expelled, game.TryVoteToExpel(board.MatchId, voters[1], accept));
     }
 
@@ -249,11 +279,13 @@ public sealed class MatchExpulsionVoteTests
                 target,
                 board.VotingRevision,
                 MatchExpulsionDecision.Request)));
-        MatchExpulsionVoteSummary open = Assert.Single(game.ReadBoard(board.MatchId)!.ExpulsionVotes);
-        MatchExpulsionVote reject = new(target, board.VotingRevision, MatchExpulsionDecision.Reject, open.BallotId);
+        MatchExpulsionVoteSummary open = Assert.Single(TestValue.Require(game.ReadBoard(board.MatchId)).ExpulsionVotes);
+        MatchExpulsionVote reject = new(target, board.VotingRevision,
+            MatchExpulsionDecision.Reject) { BallotId = open.BallotId };
 
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(board.MatchId, voters[1], reject));
-        MatchExpulsionVoteSummary pending = Assert.Single(game.ReadBoard(board.MatchId)!.ExpulsionVotes);
+        MatchExpulsionVoteSummary pending = Assert.Single(TestValue.Require(game.ReadBoard(
+            board.MatchId)).ExpulsionVotes);
         Assert.False(pending.IsRejected);
         Assert.Equal(1, pending.RejectedCount);
 
@@ -296,7 +328,7 @@ public sealed class MatchExpulsionVoteTests
             PlayerIds = players
         });
 
-        return game.ReadBoard(session.MatchId)!;
+        return TestValue.Require(game.ReadBoard(session.MatchId));
     }
 
     private sealed class ManualClock : TimeProvider

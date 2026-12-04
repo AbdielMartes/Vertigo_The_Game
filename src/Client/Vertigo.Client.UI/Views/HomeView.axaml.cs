@@ -1,7 +1,6 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.VisualTree;
 using Vertigo.Client.UI.ViewModels;
 
 namespace Vertigo.Client.UI.Views;
@@ -23,7 +22,7 @@ public partial class HomeView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnNotificationsOpened(object? sender, EventArgs args)
+    private void HandleNotificationsOpened(object? sender, EventArgs eventArgs)
     {
         if (DataContext is HomeViewModel home)
         {
@@ -31,10 +30,10 @@ public partial class HomeView : UserControl
         }
     }
 
-    private void OnHomeSizeChanged(object? sender, SizeChangedEventArgs args)
+    private void HandleHomeSizeChanged(object? sender, SizeChangedEventArgs eventArgs)
     {
-        bool compactBody = args.NewSize.Width < CompactContentWidth;
-        bool compactHeader = args.NewSize.Width < CompactHeaderWidth;
+        bool compactBody = eventArgs.NewSize.Width < CompactContentWidth;
+        bool compactHeader = eventArgs.NewSize.Width < CompactHeaderWidth;
         txtLogout.IsVisible = !compactHeader;
         pathProfile.IsVisible = !compactHeader;
         gridHomeMenu.ColumnDefinitions[1].Width = new GridLength(compactBody ? 0 : 1.7, GridUnitType.Star);
@@ -43,6 +42,6 @@ public partial class HomeView : UserControl
         Grid.SetColumn(brdConstruction, compactBody ? 0 : 1);
         Grid.SetRow(brdConstruction, compactBody ? 1 : 0);
         gridHomeMenu.RowSpacing = compactBody ? 16 : 0;
-        scrollNotifications.MaxHeight = Math.Clamp(args.NewSize.Height - NotificationMenuChrome, 84, 312);
+        scrollNotifications.MaxHeight = Math.Clamp(eventArgs.NewSize.Height - NotificationMenuChrome, 84, 312);
     }
 }

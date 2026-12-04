@@ -3,7 +3,6 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Vertigo.Client.UI.ViewModels.Security;
 
 namespace Vertigo.Client.UI.Views;
@@ -45,19 +44,19 @@ public partial class AccountSecurityView : UserControl
     {
         if (_security is not null)
         {
-            _security.PropertyChanged -= OnSecurityPropertyChanged;
+            _security.PropertyChanged -= HandleSecurityPropertyChanged;
         }
 
         _security = security;
         if (_security is not null)
         {
-            _security.PropertyChanged += OnSecurityPropertyChanged;
+            _security.PropertyChanged += HandleSecurityPropertyChanged;
         }
     }
 
-    private void OnSecurityPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private void HandleSecurityPropertyChanged(object? sender, PropertyChangedEventArgs eventArgs)
     {
-        if (e.PropertyName == nameof(AccountSecurityViewModel.ShowChange))
+        if (eventArgs.PropertyName == nameof(AccountSecurityViewModel.ShowChange))
         {
             txtSecurityCurrentPassword.RevealPassword = false;
             txtSecurityNewPassword.RevealPassword = false;
@@ -67,7 +66,9 @@ public partial class AccountSecurityView : UserControl
                 Dispatcher.UIThread.Post(() => txtSecurityCurrentPassword.Focus());
             }
         }
-        else if (e.PropertyName == nameof(AccountSecurityViewModel.ShowVerification) && _security?.ShowVerification == true)
+        else if (eventArgs.PropertyName == nameof(AccountSecurityViewModel.ShowVerification)
+            && _security?.ShowVerification
+            == true)
         {
             Dispatcher.UIThread.Post(securityVerification.FocusCode);
         }

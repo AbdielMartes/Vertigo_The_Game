@@ -137,8 +137,10 @@ public sealed class MatchSyncLongGameNetTcpTests
             ICompletedMatchSource source = server.Services.GetRequiredService<ICompletedMatchSource>();
             CompletedMatch rejected = source.GetPendingResults(16).Single(result => result.MatchId == first);
             TimeProvider clock = new FixedClock(new DateTimeOffset(rejected.CompletedAt).AddHours(2));
-            using MatchStatisticsWorker worker = new(source, server.Services.GetRequiredService<IServiceScopeFactory>(),
+            MatchStatisticsDiagnostics diagnostics = new(
                 server.Services.GetRequiredService<ILogger<MatchStatisticsWorker>>(), clock);
+            using MatchStatisticsWorker worker = new(source, server.Services.GetRequiredService<IServiceScopeFactory>(),
+                diagnostics);
             using IServiceScope scope = server.Services.CreateScope();
             var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
             var connection = (SqliteConnection)database.Database.GetDbConnection();
@@ -147,7 +149,7 @@ public sealed class MatchSyncLongGameNetTcpTests
                 "CREATE TRIGGER RejectOneResult BEFORE INSERT ON MatchHistory "
                 + "WHEN BlockedResult(NEW.MatchId) BEGIN SELECT RAISE(ABORT, 'rejected result'); END;");
 
-            await worker.ProcessPendingAsync(CancellationToken.None);
+            worker.ProcessPending(CancellationToken.None);
 
             Assert.Equal(new[] { second, first }, source.GetPendingResults(16).Select(result => result.MatchId));
             Assert.Empty(await database.MatchHistory.ToListAsync());
@@ -156,7 +158,7 @@ public sealed class MatchSyncLongGameNetTcpTests
             Assert.Contains("7200 seconds", warning, StringComparison.Ordinal);
             Assert.DoesNotContain("rejected result", warning, StringComparison.Ordinal);
 
-            await worker.ProcessPendingAsync(CancellationToken.None);
+            worker.ProcessPending(CancellationToken.None);
 
             Assert.Equal(second, (await database.MatchHistory.SingleAsync()).MatchId);
             Assert.Equal(first, Assert.Single(source.GetPendingResults(16)).MatchId);
@@ -165,13 +167,13 @@ public sealed class MatchSyncLongGameNetTcpTests
             string blockedMarker = Path.Combine(directory.FullName, "matches-v1", first.ToString("N"),
                 "statistics-recorded.json.pending");
             Directory.CreateDirectory(blockedMarker);
-            await worker.ProcessPendingAsync(CancellationToken.None);
+            worker.ProcessPending(CancellationToken.None);
 
             Assert.Equal(2, await database.MatchHistory.CountAsync());
             Assert.Equal(first, Assert.Single(source.GetPendingResults(16)).MatchId);
 
             Directory.Delete(blockedMarker);
-            await worker.ProcessPendingAsync(CancellationToken.None);
+            worker.ProcessPending(CancellationToken.None);
 
             Assert.Empty(source.GetPendingResults(16));
             Assert.Equal(2, await database.MatchHistory.CountAsync());
@@ -231,7 +233,7 @@ public sealed class MatchSyncLongGameNetTcpTests
             server.Services.GetRequiredService<ICompletedMatchSource>().GetPendingResults(16));
         CompletedMatchPlayer player = Assert.Single(result.Players);
         Assert.Equal(host.PlayerId, player.PlayerId);
-        Assert.Equal(board.WinnerIds.Contains(host.PlayerId), player.Won);
+        Assert.Equal(board.WinnerIds.Contains(host.PlayerId), player.IsWinner);
         Assert.Equal(board.RoundSummaries.SelectMany(round => round.Players)
             .Where(score => score.PlayerId == host.PlayerId).Sum(score => score.FloorsBuilt), player.FloorsBuilt);
         await RecordResultsAsync(server, result, failFirstWrite: true);
@@ -272,14 +274,14 @@ public sealed class MatchSyncLongGameNetTcpTests
             await database.Database.ExecuteSqlRawAsync(
                 "CREATE TRIGGER RejectStatistics BEFORE INSERT ON PlayerStats "
                 + "BEGIN SELECT RAISE(ABORT, 'statistics unavailable'); END;");
-            await Assert.ThrowsAsync<DbUpdateException>(() => recorder.RecordAsync(result, CancellationToken.None));
+            Assert.Throws<DbUpdateException>(() => recorder.Record(result, CancellationToken.None));
             database.ChangeTracker.Clear();
             Assert.Empty(await database.MatchHistory.ToListAsync());
             Assert.Empty(await database.PlayerStats.ToListAsync());
             await database.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectStatistics");
         }
 
-        await recorder.RecordAsync(result, CancellationToken.None);
+        recorder.Record(result, CancellationToken.None);
         Assert.Equal(result.MatchId, (await database.MatchHistory.SingleAsync()).MatchId);
         Assert.Equal(1, (await database.PlayerStats.SingleAsync()).MatchesPlayed);
     }
@@ -299,7 +301,7 @@ public sealed class MatchSyncLongGameNetTcpTests
                 () => channel.GetMyRecord(guest));
             Assert.Equal(ServiceErrorCodes.Unauthorized, denied.Detail.ErrorCode);
             Assert.Equal(expected.FloorsBuilt, entry.FloorsBuilt);
-            Assert.Equal(expected.Won ? 1 : 0, entry.MatchesWon);
+            Assert.Equal(expected.IsWinner ? 1 : 0, entry.MatchesWon);
             Assert.Equal((1, entry.MatchesWon), (record.MatchesPlayed, record.MatchesWon));
 
             using IServiceScope scope = server.Services.CreateScope();

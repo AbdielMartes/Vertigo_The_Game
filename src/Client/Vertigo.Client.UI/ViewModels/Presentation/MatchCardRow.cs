@@ -12,7 +12,10 @@ public sealed class MatchCardRow : ObservableObject
 
     public int? PlanOrder
     {
-        get => _planOrder;
+        get
+        {
+            return _planOrder;
+        }
         internal set
         {
             if (SetProperty(ref _planOrder, value))

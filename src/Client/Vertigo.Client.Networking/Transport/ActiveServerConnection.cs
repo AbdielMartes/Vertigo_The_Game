@@ -9,8 +9,10 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.Networking.Transport;
 
-public sealed class ActiveServerConnection(PlayerSession sessions) : IClientTransportSource
+public sealed class ActiveServerConnection : IClientTransportSource
 {
+    private readonly PlayerSession _sessions;
+
     private readonly object _sync = new();
     private readonly Dictionary<string, ServerDestination> _issuedTokens = new(StringComparer.Ordinal);
     private ClientNetTcpTransport? _current;
@@ -29,6 +31,11 @@ public sealed class ActiveServerConnection(PlayerSession sessions) : IClientTran
         }
     }
 
+    public ActiveServerConnection(PlayerSession sessions)
+    {
+        _sessions = sessions;
+    }
+
     public bool IsLocalNetworkUnavailable()
     {
         return IsLocalNetworkUnavailable(Destination, NetworkInterface.GetIsNetworkAvailable);
@@ -45,17 +52,10 @@ public sealed class ActiveServerConnection(PlayerSession sessions) : IClientTran
             }
             catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
             {
-                // Without an observation, the transport failure keeps its generic presentation.
             }
         }
 
         return unavailable;
-    }
-
-    private static bool IsLoopback(string host)
-    {
-        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
-            || (IPAddress.TryParse(host, out IPAddress? address) && IPAddress.IsLoopback(address));
     }
 
     public ServerConnectionChange? TryBeginChange()
@@ -63,7 +63,7 @@ public sealed class ActiveServerConnection(PlayerSession sessions) : IClientTran
         ServerConnectionChange? change = null;
         lock (_sync)
         {
-            if (_change is null && _calls == 0 && _access == 0 && !sessions.IsAuthenticated && !sessions.IsRetiring)
+            if (_change is null && _calls == 0 && _access == 0 && !_sessions.IsAuthenticated && !_sessions.IsRetiring)
             {
                 change = _change = new ServerConnectionChange(this);
             }
@@ -80,23 +80,6 @@ public sealed class ActiveServerConnection(PlayerSession sessions) : IClientTran
     internal TransportOperation? TryReserveLogout()
     {
         return ReserveAccess(null, allowExistingSession: true);
-    }
-
-    private TransportOperation? ReserveAccess(string? resumptionToken, bool allowExistingSession)
-    {
-        TransportOperation? reservation = null;
-        lock (_sync)
-        {
-            if (_current is { } current && _change is null && !sessions.IsRetiring
-                && (allowExistingSession || !sessions.IsAuthenticated)
-                && CanResumeOn(current.Destination, resumptionToken))
-            {
-                _access++;
-                reservation = new TransportOperation(current, ReleaseAccess);
-            }
-        }
-
-        return reservation;
     }
 
     public TransportOperation Acquire(string? sessionToken = null)
@@ -129,7 +112,7 @@ public sealed class ActiveServerConnection(PlayerSession sessions) : IClientTran
     {
         lock (_sync)
         {
-            if (_change is null && ReferenceEquals(_current, operation.Transport) && !sessions.IsAuthenticated)
+            if (_change is null && ReferenceEquals(_current, operation.Transport) && !_sessions.IsAuthenticated)
             {
                 _current = null;
             }
@@ -160,15 +143,44 @@ public sealed class ActiveServerConnection(PlayerSession sessions) : IClientTran
         }
     }
 
+    internal long? FindGeneration(string token)
+    {
+        return _sessions.FindGeneration(token);
+    }
+
+    internal bool IsCurrent(long? generation)
+    {
+        return generation is long value && _sessions.IsCurrent(value);
+    }
+
+    private static bool IsLoopback(string host)
+    {
+        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || (IPAddress.TryParse(host, out IPAddress? address) && IPAddress.IsLoopback(address));
+    }
+
+    private TransportOperation? ReserveAccess(string? resumptionToken, bool allowExistingSession)
+    {
+        TransportOperation? reservation = null;
+        lock (_sync)
+        {
+            if (_current is { } current && _change is null && !_sessions.IsRetiring
+                && (allowExistingSession || !_sessions.IsAuthenticated)
+                && CanResumeOn(current.Destination, resumptionToken))
+            {
+                _access++;
+                reservation = new TransportOperation(current, ReleaseAccess);
+            }
+        }
+
+        return reservation;
+    }
+
     private bool CanResumeOn(ServerDestination current, string? token)
     {
         return string.IsNullOrEmpty(token) || !_issuedTokens.TryGetValue(Fingerprint(token), out var destination)
             || destination == current;
     }
-
-    internal long? FindGeneration(string token) => sessions.FindGeneration(token);
-
-    internal bool IsCurrent(long? generation) => generation is long value && sessions.IsCurrent(value);
 
     private long? ValidateOperation(string? token)
     {
@@ -177,7 +189,7 @@ public sealed class ActiveServerConnection(PlayerSession sessions) : IClientTran
             throw new ClientTransportConfigurationException("An access operation must be reserved first.");
         }
 
-        long? generation = token is null ? null : sessions.FindGeneration(token);
+        long? generation = token is null ? null : _sessions.FindGeneration(token);
         if (token is not null && generation is null)
         {
             ServiceFault fault = new() { ErrorCode = ServiceErrorCodes.Unauthorized,

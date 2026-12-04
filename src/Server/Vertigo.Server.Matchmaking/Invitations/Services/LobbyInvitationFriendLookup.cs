@@ -4,11 +4,18 @@ using Vertigo.Server.DataAccess.Repositories.Interfaces;
 
 namespace Vertigo.Server.Matchmaking.Invitations.Services;
 
-public sealed class LobbyInvitationFriendLookup(IFriendshipRepository repository)
+public sealed class LobbyInvitationFriendLookup
 {
+    private readonly IFriendshipRepository _repository;
+
+    public LobbyInvitationFriendLookup(IFriendshipRepository repository)
+    {
+        _repository = repository;
+    }
+
     internal List<FriendEntry> ReadBatch(Guid playerId, PlayerNamePageQuery query)
     {
-        List<DirectoryPlayerRow> players = repository.GetUnblockedFriendsPage(playerId, query);
+        List<DirectoryPlayerRow> players = _repository.GetUnblockedFriendsPage(playerId, query);
         return players.Select(MapFriend).ToList();
     }
 

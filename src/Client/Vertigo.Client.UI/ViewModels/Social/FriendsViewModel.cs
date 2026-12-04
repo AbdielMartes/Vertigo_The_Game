@@ -13,7 +13,7 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels.Social;
 
-public sealed class FriendsViewModel : SocialViewModelBase
+public sealed partial class FriendsViewModel : SocialViewModelBase
 {
     private readonly IFriendshipClient _client;
     private string _searchTerm = string.Empty;
@@ -27,6 +27,139 @@ public sealed class FriendsViewModel : SocialViewModelBase
     private bool _hasSearch;
     private bool _isSearching;
 
+    public PagedDirectory<FriendEntry, PlayerDirectoryCursor> FriendsPage { get; }
+    public ObservableCollection<PlayerSearchEntry> SearchResults { get; } = new();
+    public PagedDirectory<FriendshipInvitationEntry, PlayerDirectoryCursor> RequestsPage { get; }
+    public IAsyncRelayCommand ReloadFriendsCommand { get; }
+    public IAsyncRelayCommand ReloadRequestsCommand { get; }
+    public IAsyncRelayCommand RefreshCommand { get; }
+    public IAsyncRelayCommand SearchCommand { get; }
+    public IAsyncRelayCommand SendRequestCommand { get; }
+    public IAsyncRelayCommand AcceptCommand { get; }
+    public IAsyncRelayCommand RejectCommand { get; }
+    public IAsyncRelayCommand RemoveCommand { get; }
+    public ObservableCollection<FriendEntry> Friends => FriendsPage.Items;
+    public IReadOnlyList<FriendEntry> FriendsByPresence => Friends.OrderByDescending(friend => friend.IsOnline == true)
+        .ToArray();
+    public string OnlineText => Text.Get("Friends.Online");
+    public string OfflineText => Text.Get("Friends.Offline");
+    public ObservableCollection<FriendshipInvitationEntry> PendingRequests => RequestsPage.Items;
+    public string SearchTerm
+    {
+        get
+        {
+            return _searchTerm;
+        }
+        set
+        {
+            if (SetProperty(ref _searchTerm, value))
+            {
+                InvalidateSearch();
+            }
+        }
+    }
+
+    public string RequestError
+    {
+        get
+        {
+            return _requestError;
+        }
+        private set
+        {
+            SetProperty(ref _requestError, value);
+        }
+    }
+
+    public string SearchError
+    {
+        get
+        {
+            return _searchError;
+        }
+        private set
+        {
+            if (SetProperty(ref _searchError, value))
+            {
+                NotifySearch();
+            }
+        }
+    }
+
+    public bool HasSearchResults => SearchResults.Count > 0;
+    public bool IsSearching => _isSearching;
+    public string SearchStatus
+    {
+        get
+        {
+            string status = string.Empty;
+            if (IsSearching)
+            {
+                status = Text.Get("SocialUi.Searching");
+            }
+            else if (_hasSearch && !HasSearchResults)
+            {
+                status = Text.Get("SocialUi.NoResults");
+            }
+
+            return status;
+        }
+    }
+
+    public string SelectedRelationText => SearchResults.FirstOrDefault(row => row.PlayerId == SelectedSearchPlayerId)
+        is { } item ? DescribeRelation(item) : string.Empty;
+
+    public bool CanSendRequest => !IsBusy
+        && SearchResults.FirstOrDefault(item => item.PlayerId == SelectedSearchPlayerId)
+            is { Relation: PlayerRelation.None } row && !PendingRequests.Any(request => request.SenderId
+                == row.PlayerId)
+        && !Friends.Any(friend => friend.PlayerId == row.PlayerId);
+    public bool CanRemoveFriend => !IsBusy && SelectedPlayerId != Guid.Empty;
+    public bool CanRespond => !IsBusy && PendingSenderId != Guid.Empty;
+    public Guid SelectedSearchPlayerId
+    {
+        get
+        {
+            return _selectedSearchPlayerId;
+        }
+        set
+        {
+            if (SetProperty(ref _selectedSearchPlayerId, value))
+            {
+                NotifyActions();
+            }
+        }
+    }
+
+    public Guid SelectedPlayerId
+    {
+        get
+        {
+            return _selectedPlayerId;
+        }
+        set
+        {
+            if (SetProperty(ref _selectedPlayerId, value))
+            {
+                NotifyActions();
+            }
+        }
+    }
+    public Guid PendingSenderId
+    {
+        get
+        {
+            return _pendingSenderId;
+        }
+        set
+        {
+            if (SetProperty(ref _pendingSenderId, value))
+            {
+                NotifyActions();
+            }
+        }
+    }
+
     public FriendsViewModel(IFriendshipClient client, SocialOperation operation, ITextLocalizer text)
         : base(operation, text)
     {
@@ -34,12 +167,12 @@ public sealed class FriendsViewModel : SocialViewModelBase
         FriendsPage = new(new(
             page => _client.GetFriendsPage(DirectoryPageItems.Request(page.Cursor), page.Token),
             friend => DirectoryPageItems.Player(friend.Username, friend.PlayerId),
-            (cursor, friend, _) => DirectoryPageItems.MatchesPlayer(cursor, PlayerDirectoryKind.Friends,
+            (cursor, friend, _) => DirectoryPageItems.IsMatchingPlayer(cursor, PlayerDirectoryKind.Friends,
                 (friend.Username, friend.PlayerId, null))), operation, "Social.FriendsFailed");
         RequestsPage = new(new(
             page => _client.GetPendingFriendRequestsPage(DirectoryPageItems.Request(page.Cursor), page.Token),
             request => DirectoryPageItems.Player(request.SenderUsername, request.SenderId),
-            (cursor, request, _) => DirectoryPageItems.MatchesPlayer(cursor, PlayerDirectoryKind.PendingRequests,
+            (cursor, request, _) => DirectoryPageItems.IsMatchingPlayer(cursor, PlayerDirectoryKind.PendingRequests,
                 (request.SenderUsername, request.SenderId, null))), operation, "Social.FriendsFailed");
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         SearchCommand = new AsyncRelayCommand(SearchAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
@@ -57,105 +190,10 @@ public sealed class FriendsViewModel : SocialViewModelBase
             }
         };
         FriendsPage.PageApplied += (_, _) => OnPropertyChanged(nameof(FriendsByPresence));
-        Friends.CollectionChanged += OnFriendsChanged;
+        Friends.CollectionChanged += HandleFriendsCollectionChanged;
         PendingRequests.CollectionChanged += (_, _) => NotifyActions();
         SearchResults.CollectionChanged += (_, _) => NotifySearch();
     }
-
-    public PagedDirectory<FriendEntry, PlayerDirectoryCursor> FriendsPage { get; }
-    public ObservableCollection<FriendEntry> Friends => FriendsPage.Items;
-    public IReadOnlyList<FriendEntry> FriendsByPresence => Friends.OrderByDescending(friend => friend.IsOnline == true).ToArray();
-    public string OnlineText => Text.Get("Friends.Online");
-    public string OfflineText => Text.Get("Friends.Offline");
-    public ObservableCollection<PlayerSearchEntry> SearchResults { get; } = new();
-    public PagedDirectory<FriendshipInvitationEntry, PlayerDirectoryCursor> RequestsPage { get; }
-    public ObservableCollection<FriendshipInvitationEntry> PendingRequests => RequestsPage.Items;
-    public string SearchTerm
-    {
-        get => _searchTerm;
-        set
-        {
-            if (SetProperty(ref _searchTerm, value))
-            {
-                InvalidateSearch();
-            }
-        }
-    }
-
-    public string RequestError
-    {
-        get => _requestError;
-        private set => SetProperty(ref _requestError, value);
-    }
-
-    public string SearchError
-    {
-        get => _searchError;
-        private set
-        {
-            if (SetProperty(ref _searchError, value))
-            {
-                NotifySearch();
-            }
-        }
-    }
-
-    public bool HasSearchResults => SearchResults.Count > 0;
-    public bool IsSearching => _isSearching;
-    public string SearchStatus => IsSearching ? Text.Get("SocialUi.Searching")
-        : _hasSearch && !HasSearchResults ? Text.Get("SocialUi.NoResults") : string.Empty;
-
-    public string SelectedRelationText => SearchResults.FirstOrDefault(row => row.PlayerId == SelectedSearchPlayerId)
-        is { } item ? DescribeRelation(item) : string.Empty;
-
-    public bool CanSendRequest => !IsBusy
-        && SearchResults.FirstOrDefault(item => item.PlayerId == SelectedSearchPlayerId)
-            is { Relation: PlayerRelation.None } row && !PendingRequests.Any(request => request.SenderId == row.PlayerId)
-        && !Friends.Any(friend => friend.PlayerId == row.PlayerId);
-    public bool CanRemoveFriend => !IsBusy && SelectedPlayerId != Guid.Empty;
-    public bool CanRespond => !IsBusy && PendingSenderId != Guid.Empty;
-    public IAsyncRelayCommand ReloadFriendsCommand { get; }
-    public IAsyncRelayCommand ReloadRequestsCommand { get; }
-    public Guid SelectedSearchPlayerId
-    {
-        get => _selectedSearchPlayerId;
-        set
-        {
-            if (SetProperty(ref _selectedSearchPlayerId, value))
-            {
-                NotifyActions();
-            }
-        }
-    }
-
-    public Guid SelectedPlayerId
-    {
-        get => _selectedPlayerId;
-        set
-        {
-            if (SetProperty(ref _selectedPlayerId, value))
-            {
-                NotifyActions();
-            }
-        }
-    }
-    public Guid PendingSenderId
-    {
-        get => _pendingSenderId;
-        set
-        {
-            if (SetProperty(ref _pendingSenderId, value))
-            {
-                NotifyActions();
-            }
-        }
-    }
-    public IAsyncRelayCommand RefreshCommand { get; }
-    public IAsyncRelayCommand SearchCommand { get; }
-    public IAsyncRelayCommand SendRequestCommand { get; }
-    public IAsyncRelayCommand AcceptCommand { get; }
-    public IAsyncRelayCommand RejectCommand { get; }
-    public IAsyncRelayCommand RemoveCommand { get; }
 
     public async Task RefreshAsync()
     {
@@ -168,12 +206,6 @@ public sealed class FriendsViewModel : SocialViewModelBase
                 await RequestsPage.RefreshAsync(session);
             }
         }
-    }
-
-    private Task RefreshFriendsAsync()
-    {
-        return Operation.GetRegisteredGeneration() is { } session
-            ? FriendsPage.RefreshAsync(session) : Task.CompletedTask;
     }
 
     internal Task RefreshRequestsAsync()
@@ -190,6 +222,31 @@ public sealed class FriendsViewModel : SocialViewModelBase
         ClearError();
         FriendsPage.Reset();
         RequestsPage.Reset();
+    }
+
+    internal void ClearRequestError()
+    {
+        if (!IsBusy)
+        {
+            RequestError = string.Empty;
+        }
+    }
+
+    public void Reset()
+    {
+        IsBusy = false;
+        ResetPages();
+        SearchResults.Clear();
+        SelectedPlayerId = Guid.Empty;
+        SelectedSearchPlayerId = Guid.Empty;
+        PendingSenderId = Guid.Empty;
+        SearchTerm = string.Empty; ClearError();
+    }
+
+    private Task RefreshFriendsAsync()
+    {
+        return Operation.GetRegisteredGeneration() is { } session
+            ? FriendsPage.RefreshAsync(session) : Task.CompletedTask;
     }
 
     private Task SearchAsync()
@@ -212,14 +269,16 @@ public sealed class FriendsViewModel : SocialViewModelBase
             NotifySearch();
             try
             {
-                var result = await Operation.RunAsync(session, token => _client.SearchPlayers(query, token));
+                ClientResult<List<PlayerSearchEntry>>? result = await Operation.RunAsync(session, token => _client
+                    .SearchPlayers(query, token));
                 if (revision == _searchRevision && Operation.Check(result, session))
                 {
                     ApplySearch(result);
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                SocialOperation.RecordUnexpected(ex, nameof(ReadSearchAsync));
                 if (revision == _searchRevision && Operation.IsCurrent(session))
                 {
                     SearchError = Text.Get("Social.SearchFailed");
@@ -270,10 +329,10 @@ public sealed class FriendsViewModel : SocialViewModelBase
         NotifyActions();
     }
 
-    private void OnFriendsChanged(object? sender, NotifyCollectionChangedEventArgs args)
+    private void HandleFriendsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs eventArgs)
     {
         NotifyActions();
-        if (args.Action == NotifyCollectionChangedAction.Reset)
+        if (eventArgs.Action == NotifyCollectionChangedAction.Reset)
         {
             OnPropertyChanged(nameof(FriendsByPresence));
         }
@@ -320,23 +379,12 @@ public sealed class FriendsViewModel : SocialViewModelBase
                 }
                 if (navigation == _pageGeneration && search == _searchRevision)
                 {
-                    if (result.IsSuccess)
-                    {
-                        PlayerSearchEntry? row = SearchResults.FirstOrDefault(item => item.PlayerId == targetPlayerId);
-                        if (row is not null)
-                        {
-                            row.Relation = result.Value;
-                            NotifyActions();
-                        }
-                    }
-                    else
-                    {
-                        ErrorMessage = Operation.Error(result, "Social.RequestFailed");
-                    }
+                    ApplyFriendRequestResult(targetPlayerId, result);
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                SocialOperation.RecordUnexpected(ex, nameof(SendRequestAsync));
                 if (navigation == _pageGeneration && search == _searchRevision && Operation.IsCurrent(session))
                 {
                     ErrorMessage = Text.Get("Social.RequestFailed");
@@ -346,6 +394,23 @@ public sealed class FriendsViewModel : SocialViewModelBase
             {
                 CompleteOperation(session);
             }
+        }
+    }
+
+    private void ApplyFriendRequestResult(Guid targetPlayerId, ClientResult<PlayerRelation> result)
+    {
+        if (result.IsSuccess)
+        {
+            PlayerSearchEntry? row = SearchResults.FirstOrDefault(item => item.PlayerId == targetPlayerId);
+            if (row is not null)
+            {
+                row.Relation = result.Value;
+                NotifyActions();
+            }
+        }
+        else
+        {
+            ErrorMessage = Operation.Error(result, "Social.RequestFailed");
         }
     }
 
@@ -359,8 +424,8 @@ public sealed class FriendsViewModel : SocialViewModelBase
             long generation = _pageGeneration;
             mutation = RunMutationAndRefreshAsync(session,
                 token => _client.RespondToFriendship(playerId, accept, token),
-                ("Social.RequestFailed", () => RefreshIfCurrent(generation)),
-                message => SetMutationError(generation, message, request: true));
+                ("Social.RequestFailed", () => RefreshIfCurrent(generation),
+                message => SetMutationError(generation, message, request: true)));
         }
         else
         {
@@ -379,8 +444,8 @@ public sealed class FriendsViewModel : SocialViewModelBase
             Guid playerId = SelectedPlayerId;
             long generation = _pageGeneration;
             mutation = RunMutationAndRefreshAsync(session, token => _client.RemoveFriendship(playerId, token),
-                ("Social.RequestFailed", () => RefreshIfCurrent(generation)),
-                message => SetMutationError(generation, message, request: false));
+                ("Social.RequestFailed", () => RefreshIfCurrent(generation),
+                message => SetMutationError(generation, message, request: false)));
         }
         else
         {
@@ -408,24 +473,5 @@ public sealed class FriendsViewModel : SocialViewModelBase
                 ErrorMessage = message;
             }
         }
-    }
-
-    internal void ClearRequestError()
-    {
-        if (!IsBusy)
-        {
-            RequestError = string.Empty;
-        }
-    }
-
-    public void Reset()
-    {
-        IsBusy = false;
-        ResetPages();
-        SearchResults.Clear();
-        SelectedPlayerId = Guid.Empty;
-        SelectedSearchPlayerId = Guid.Empty;
-        PendingSenderId = Guid.Empty;
-        SearchTerm = string.Empty; ClearError();
     }
 }

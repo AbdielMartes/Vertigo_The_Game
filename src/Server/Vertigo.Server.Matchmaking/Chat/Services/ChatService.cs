@@ -50,7 +50,7 @@ public sealed class ChatService : IChatService
 
     private bool Publish(SessionIdentity sender, (string LobbyCode, string Text, Guid? MatchId) content)
     {
-        if (_dependencies.LanguageFilter.ContainsBlockedLanguage(content.Text))
+        if (_dependencies.LanguageFilter.HasBlockedLanguage(content.Text))
         {
             throw CreateFault(ServiceErrorCodes.ChatLanguageBlocked, ServiceMessageKeys.ChatLanguageBlocked);
         }

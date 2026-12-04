@@ -14,10 +14,15 @@ internal sealed partial class MacDeviceVault : IDeviceVault
 
     private readonly IntPtr _keychain;
 
-    internal MacDeviceVault(IntPtr keychain = default) => _keychain = keychain;
+    internal MacDeviceVault(IntPtr keychain = default)
+    {
+        _keychain = keychain;
+    }
 
-    public bool IsAvailable() =>
-        GetStatus(_keychain, out uint status) == 0 && (status & UnlockedReadWrite) == UnlockedReadWrite;
+    public bool IsAvailable()
+    {
+        return GetStatus(_keychain, out uint status) == 0 && (status & UnlockedReadWrite) == UnlockedReadWrite;
+    }
 
     public string? Read(string key)
     {
@@ -69,14 +74,6 @@ internal sealed partial class MacDeviceVault : IDeviceVault
         }
     }
 
-    private static void Release(IntPtr item)
-    {
-        if (item != IntPtr.Zero)
-        {
-            CFRelease(item);
-        }
-    }
-
     [LibraryImport(Security, EntryPoint = "SecKeychainGetStatus")]
     private static partial int GetStatus(IntPtr keychain, out uint status);
 
@@ -103,4 +100,12 @@ internal sealed partial class MacDeviceVault : IDeviceVault
 
     [LibraryImport(CoreFoundation)]
     private static partial void CFRelease(IntPtr item);
+
+    private static void Release(IntPtr item)
+    {
+        if (item != IntPtr.Zero)
+        {
+            CFRelease(item);
+        }
+    }
 }

@@ -66,10 +66,10 @@ public sealed class ServiceCaller : IServiceCaller
             EndpointAddress endpoint = transport.CreateEndpoint(servicePath);
             NetTcpBinding binding = transport.CreateBinding();
             channelFactory = new ChannelFactory<TChannel>(binding, endpoint);
-            abortFactory = RegisterAbort(request.Cancellation, channelFactory);
+            abortFactory = RegisterAbort(channelFactory, request.Cancellation);
             transport.ConfigureFactory(channelFactory);
             channel = channelFactory.CreateChannel();
-            abortChannel = RegisterAbort(request.Cancellation, channel as ICommunicationObject);
+            abortChannel = RegisterAbort(channel as ICommunicationObject, request.Cancellation);
             request.Cancellation.ThrowIfCancellationRequested();
             TResult value = operation(channel, request.Argument);
             result = ClientResult<TResult>.Success(value);
@@ -102,8 +102,8 @@ public sealed class ServiceCaller : IServiceCaller
         return result;
     }
 
-    private static CancellationTokenRegistration RegisterAbort(CancellationToken cancellation,
-        ICommunicationObject? communication)
+    private static CancellationTokenRegistration RegisterAbort(ICommunicationObject? communication,
+        CancellationToken cancellation)
     {
         return cancellation.Register(static value => CommunicationCleanup.Abort(value as ICommunicationObject),
             communication);

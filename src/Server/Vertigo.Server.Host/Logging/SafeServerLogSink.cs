@@ -4,23 +4,30 @@ using Serilog.Parsing;
 
 namespace Vertigo.Server.Host.Logging;
 
-internal sealed class SafeServerLogSink(Logger destination) : ILogEventSink, IDisposable
+internal sealed class SafeServerLogSink : ILogEventSink, IDisposable
 {
+
     private static readonly MessageTemplate FrameworkTemplate = new MessageTemplateParser()
         .Parse("Framework diagnostic from {SourceContext}. Cause: {ErrorType} ({HResult}).");
+    private readonly Logger _destination;
+
+    public SafeServerLogSink(Logger destination)
+    {
+        _destination = destination;
+    }
 
     public void Emit(LogEvent logEvent)
     {
-        LogEvent safe = RequiresSanitizing(logEvent) ? Sanitize(logEvent) : logEvent;
-        destination.Write(safe);
+        LogEvent safe = IsSanitizationRequired(logEvent) ? Sanitize(logEvent) : logEvent;
+        _destination.Write(safe);
     }
 
     public void Dispose()
     {
-        destination.Dispose();
+        _destination.Dispose();
     }
 
-    private static bool RequiresSanitizing(LogEvent logEvent)
+    private static bool IsSanitizationRequired(LogEvent logEvent)
     {
         return logEvent.Exception is not null
             || (logEvent.Properties.TryGetValue("SourceContext", out LogEventPropertyValue? source)
@@ -42,6 +49,11 @@ internal sealed class SafeServerLogSink(Logger destination) : ILogEventSink, IDi
         if (original.Properties.TryGetValue(LoggingSettings.EventCategoryProperty, out LogEventPropertyValue? category))
         {
             properties.Add(new LogEventProperty(LoggingSettings.EventCategoryProperty, category));
+        }
+
+        if (FindProperty(original, LoggingSettings.CorrelationProperty) is ScalarValue { Value: Guid } correlation)
+        {
+            properties.Add(new LogEventProperty(LoggingSettings.CorrelationProperty, correlation));
         }
 
         return new LogEvent(original.Timestamp, original.Level, null, FrameworkTemplate, properties,

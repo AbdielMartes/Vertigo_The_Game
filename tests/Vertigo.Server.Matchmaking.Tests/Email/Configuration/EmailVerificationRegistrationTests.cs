@@ -68,7 +68,7 @@ public sealed class EmailVerificationRegistrationTests
     }
 
     [Fact]
-    public void ResolveVerificationText_EveryOutcomeHasSpanishAndEnglishResources()
+    public void ResolveVerificationText_EveryOutcome_HasSpanishAndEnglishResources()
     {
         EmailTemplates templates = new();
         CultureInfo spanish = CultureInfo.GetCultureInfo("es-MX");
@@ -83,9 +83,11 @@ public sealed class EmailVerificationRegistrationTests
         Assert.Throws<ArgumentException>(() => templates.ResolveVerificationText("Email.Footer", spanish));
     }
 
-    private static IConfiguration Configure((string Key, string Value) setting) =>
-        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            [Prefix + setting.Key] = setting.Value
-        }).Build();
+    private static IConfiguration Configure((string Key, string Value) setting)
+    {
+        return new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [Prefix + setting.Key] = setting.Value
+            }).Build();
+    }
 }

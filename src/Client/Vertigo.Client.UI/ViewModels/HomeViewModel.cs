@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Media;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
@@ -14,12 +13,12 @@ using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
-using Vertigo.Client.UI.ViewModels.Social;
 using Vertigo.Client.UI.ViewModels.Presentation;
+using Vertigo.Client.UI.ViewModels.Social;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed class HomeViewModel : ObservableObject, INavigationAware
+public sealed partial class HomeViewModel : ViewModelBase, INavigationAware
 {
     private static readonly string[] GlossaryTopics =
     [
@@ -30,54 +29,15 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
     private readonly ISessionCoordinator _sessions;
     private readonly PlayerSession _playerSession;
     private readonly INavigator _navigation;
-    private readonly LobbyViewModel _lobby;
     private readonly IClientErrorText _errors;
     private readonly ISessionGuard _coordinator;
     private readonly ITextLocalizer _text;
+    private readonly SocialViewModel _social;
     private string _errorMessage = string.Empty;
     private bool _isBusy;
-    private readonly SocialViewModel _social;
-
-    public HomeViewModel(HomeContext context, LobbyViewModel lobby, PlayViewModel play,
-        HomeNotificationsViewModel notifications)
-    {
-        _sessions = context.Sessions;
-        _playerSession = context.PlayerSession;
-        _navigation = context.Ui.Navigation;
-        _lobby = lobby;
-        Play = play;
-        _errors = context.Ui.Services.Errors;
-        _coordinator = context.Ui.Services.SessionGuard;
-        _text = context.Ui.Services.Text;
-        LogoutCommand = new AsyncRelayCommand(LogoutAsync);
-        OpenSocialCommand = new RelayCommand(OpenSocial);
-        OpenPlayCommand = new RelayCommand(OpenPlay);
-        _social = context.Social;
-        Notifications = notifications;
-        OpenNotificationCommand = new RelayCommand<HomeNotification>(OpenNotification);
-        OpenProfileCommand = new RelayCommand(OpenProfile);
-        OpenRankingCommand = new RelayCommand(OpenRanking);
-        OpenSettingsCommand = new RelayCommand(OpenSettings);
-    }
 
     public PlayViewModel Play { get; }
     public IRelayCommand OpenPlayCommand { get; }
-
-    public string Username => _playerSession.Username ?? string.Empty;
-    public IImage? Avatar => AvatarCatalog.Resolve(_playerSession.AvatarId);
-    public bool IsGuest => _playerSession.IsGuest;
-
-    public string ErrorMessage
-    {
-        get => _errorMessage;
-        private set => SetProperty(ref _errorMessage, value);
-    }
-
-    public bool IsBusy
-    {
-        get => _isBusy;
-        private set => SetProperty(ref _isBusy, value);
-    }
 
     public IAsyncRelayCommand LogoutCommand { get; }
     public IRelayCommand OpenSocialCommand { get; }
@@ -86,6 +46,34 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
     public IRelayCommand OpenProfileCommand { get; }
     public IRelayCommand OpenRankingCommand { get; }
     public IRelayCommand OpenSettingsCommand { get; }
+
+    public string Username => _playerSession.Username ?? string.Empty;
+    public IImage? Avatar => AvatarCatalog.Resolve(_playerSession.AvatarId);
+    public bool IsGuest => _playerSession.IsGuest;
+
+    public string ErrorMessage
+    {
+        get
+        {
+            return _errorMessage;
+        }
+        private set
+        {
+            SetProperty(ref _errorMessage, value);
+        }
+    }
+
+    public bool IsBusy
+    {
+        get
+        {
+            return _isBusy;
+        }
+        private set
+        {
+            SetProperty(ref _isBusy, value);
+        }
+    }
 
     public bool CanUseSocial => !IsGuest;
     public string RequestText => _text.Get("Home.NotificationFriendRequest");
@@ -107,6 +95,27 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
 
     public string GlossaryText => _text.Get("Home.Glossary");
     public string LogoutText => _text.Get("Home.Logout");
+
+    public HomeViewModel(HomeContext context, PlayViewModel play,
+        HomeNotificationsViewModel notifications)
+    {
+        _sessions = context.Sessions;
+        _playerSession = context.NavigationContext.Session;
+        _navigation = context.NavigationContext.Ui.Navigation;
+        Play = play;
+        _errors = context.NavigationContext.Ui.Services.Errors;
+        _coordinator = context.NavigationContext.Ui.Services.SessionGuard;
+        _text = context.NavigationContext.Ui.Services.Text;
+        LogoutCommand = new AsyncRelayCommand(LogoutAsync);
+        OpenSocialCommand = new RelayCommand(OpenSocial);
+        OpenPlayCommand = new RelayCommand(OpenPlay);
+        _social = context.Social;
+        Notifications = notifications;
+        OpenNotificationCommand = new RelayCommand<HomeNotification>(OpenNotification);
+        OpenProfileCommand = new RelayCommand(OpenProfile);
+        OpenRankingCommand = new RelayCommand(OpenRanking);
+        OpenSettingsCommand = new RelayCommand(OpenSettings);
+    }
 
 
     public void OnNavigatedTo()
@@ -216,7 +225,7 @@ public sealed class HomeViewModel : ObservableObject, INavigationAware
 
     private async Task LogoutAsync()
     {
-        if (!IsBusy && string.IsNullOrEmpty(_lobby.LobbyCode) && _coordinator.HasActiveSession()
+        if (!IsBusy && !Play.HasActiveLobby && _coordinator.HasActiveSession()
             && _playerSession.Generation is long session)
         {
             IsBusy = true;

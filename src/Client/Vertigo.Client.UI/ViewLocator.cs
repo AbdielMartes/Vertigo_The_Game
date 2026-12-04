@@ -17,9 +17,9 @@ public class ViewLocator : IDataTemplate
     public Control? Build(object? param)
     {
         Control? result = null;
-        if (param is not null)
+        if (param?.GetType().FullName is string qualifiedName)
         {
-            string name = param.GetType().FullName!.Replace("ViewModel", "View", StringComparison.Ordinal);
+            string name = qualifiedName.Replace("ViewModel", "View", StringComparison.Ordinal);
             Type? type = Type.GetType(name);
             if (type is null)
             {

@@ -46,7 +46,8 @@ internal sealed class ChatTimeline
         else
         {
             isNew = Rows.All(row => row.IsNotice || row.Sequence > 0 || row.SentAt != message.SentAt
-                || row.SenderId != message.SenderId || row.Sender != message.SenderUsername || row.Text != message.Text);
+                || row.SenderId != message.SenderId || row.Sender != message.SenderUsername || row.Text
+                    != message.Text);
         }
 
         return isNew;

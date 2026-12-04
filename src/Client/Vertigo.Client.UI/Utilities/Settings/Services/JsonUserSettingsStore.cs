@@ -75,12 +75,17 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
         lock (_sync)
         {
             UserSettings current = Read();
-            return host is null && port is null || Write(current with
+            return (host is null && port is null) || Write(current with
             {
                 ServerHost = host ?? current.ServerHost,
                 ServerPort = port ?? current.ServerPort
             });
         }
+    }
+
+    public static bool IsSupportedLanguage(string? language)
+    {
+        return language is "es" or "en";
     }
 
     private UserSettings Read()
@@ -143,10 +148,5 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
             }
         }
         return success;
-    }
-
-    public static bool IsSupportedLanguage(string? language)
-    {
-        return language is "es" or "en";
     }
 }

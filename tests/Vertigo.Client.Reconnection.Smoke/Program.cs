@@ -11,8 +11,6 @@ using Vertigo.Contracts.Models;
 using Vertigo.Testing;
 using static Vertigo.Testing.SmokeDiagnostic;
 
-// Integration smoke: requires a running Vertigo.Server.Host with Fase 7B + Codex fixes.
-// Each ServiceProvider has its own WCF duplex client and its own guest identity.
 using ServiceProvider host = CreateClient();
 using ServiceProvider guest = CreateClient();
 using ServiceProvider outsider = CreateClient();
@@ -31,7 +29,8 @@ string? code = null;
 int exitCode = 0;
 try
 {
-    string hostToken = SmokeVerifiedAccess.CreateRegistered(host.GetRequiredService<ISessionCoordinator>(), host.GetRequiredService<IAccountClient>()).Token;
+    string hostToken = SmokeVerifiedAccess.CreateRegistered(host.GetRequiredService<ISessionCoordinator>(), host
+        .GetRequiredService<IAccountClient>()).Token;
     string guestToken = CreateGuest(guest);
     string outsiderToken = CreateGuest(outsider);
     Guid hostId = host.GetRequiredService<PlayerSession>().PlayerId
@@ -50,17 +49,14 @@ try
     long revision = started.Revision;
     Console.WriteLine("PASS: MATCH STARTED WITH STABLE ID");
 
-    // An unrelated account cannot enter an in-progress match.
     RequireFault(() => outsiderLobby.JoinLobby(code, outsiderToken), ServiceErrorCodes.LobbyAlreadyStarted);
     Console.WriteLine("PASS: THIRD PLAYER REJECTED");
 
-    // Voluntary exit is not yet supported in active games; neither participant should be removed.
     Require(!guestLobby.LeaveLobby(code, guestToken), "LeaveLobby was accepted during a match");
     Require(guestLobby.GetPreparation(code, guestToken).MatchId == matchId,
         "Voluntary exit changed the match identifier");
     Console.WriteLine("PASS: IN-GAME LEAVE REJECTED");
 
-    // Drop one duplex channel; keep the other online to observe the server-side change.
     guestLobby.Disconnect();
     LobbyPreparation afterGuestLoss = AwaitPreparation(hostLobby, hostCredentials,
         state => state.DisconnectedPlayerIds.Contains(guestId));
@@ -70,7 +66,6 @@ try
     revision = afterGuestLoss.Revision;
     Console.WriteLine("PASS: SINGLE DISCONNECT KEEPS MATCH RUNNING");
 
-    // Reconnection is scoped to the same match and identity.
     MatchPresenceRequest reconnect = new() { MatchId = Guid.NewGuid(), LobbyCode = code, SessionToken = guestToken };
     RequireFault(() => resumedGuestLobby.ReconnectMatch(reconnect), ServiceErrorCodes.LobbyNotFound);
     Require(hostLobby.GetPreparation(code, hostToken).DisconnectedPlayerIds.Contains(guestId),
@@ -88,13 +83,11 @@ try
     revision = afterGuestReturn.Revision;
     Console.WriteLine("PASS: NEW GUEST CHANNEL RECONNECTS");
 
-    // Replace a channel while the old one remains alive. Its late Closed callback must be ignored.
     resumedHostLobby.JoinLobby(code, hostToken);
     LobbyPreparation replaced = resumedHostLobby.GetPreparation(code, hostToken);
     Require(replaced.Revision > revision, "Host replacement did not advance revision");
     revision = replaced.Revision;
     hostLobby.Disconnect();
-    // Allow the server to process Closed from the superseded channel, then force an RPC barrier.
     Thread.Sleep(SmokeTiming.StaleChannelCloseGrace);
     LobbyPreparation afterOldClose = resumedHostLobby.GetPreparation(code, hostToken);
     Require(!afterOldClose.DisconnectedPlayerIds.Contains(hostId),
@@ -102,7 +95,6 @@ try
     Require(afterOldClose.MatchId == matchId, "Old channel close changed MatchId");
     Console.WriteLine("PASS: STALE CHANNEL CLOSE IGNORED");
 
-    // Close all live match channels. After both closures, rejoin with another new channel.
     resumedGuestLobby.Disconnect();
     LobbyPreparation afterSecondGuestLoss = AwaitPreparation(resumedHostLobby, hostCredentials,
         state => state.DisconnectedPlayerIds.Contains(guestId));
@@ -110,8 +102,6 @@ try
     revision = afterSecondGuestLoss.Revision;
     resumedHostLobby.Disconnect();
 
-    // A fresh, independent channel observes Game's suspended state without rejoining.
-    // Poll rather than sleeping: the server may process Closed callbacks asynchronously.
     LobbyPreparation suspended = AwaitPreparation(observerLobby, hostCredentials,
         state => state.IsSuspended
             && state.DisconnectedPlayerIds.Contains(hostId)
@@ -123,7 +113,7 @@ try
     revision = suspended.Revision;
     Console.WriteLine("PASS: BOTH DISCONNECTED AND MATCH SUSPENDED");
 
-    hostLobby.JoinLobby(code, hostToken); // Disconnected LobbyClient creates a fresh duplex channel.
+    hostLobby.JoinLobby(code, hostToken);
     LobbyPreparation afterAllReturn = hostLobby.GetPreparation(code, hostToken);
     Require(afterAllReturn.MatchId == matchId, "Reconnection created a different match");
     Require(afterAllReturn.IsInGame && !afterAllReturn.IsSuspended,
@@ -147,7 +137,6 @@ catch (Exception ex)
 }
 finally
 {
-    // Match leave is intentionally rejected during InGame: close transports, not membership.
     hostLobby.Disconnect();
     guestLobby.Disconnect();
     outsiderLobby.Disconnect();
@@ -218,10 +207,8 @@ static void LogoutQuietly(ServiceProvider services)
     }
     catch (CommunicationException)
     {
-        // Best-effort cleanup after an intentional duplex disconnect.
     }
     catch (TimeoutException)
     {
-        // Best-effort cleanup after an intentional duplex disconnect.
     }
 }

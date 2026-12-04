@@ -2,48 +2,86 @@ using System.Data.Common;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Vertigo.Server.CrossCutting.Email.Exceptions;
+using Vertigo.Server.DataAccess.Access;
 using Vertigo.Server.DataAccess.Verification;
-using Vertigo.Server.DataAccess.Contexts;
 
 namespace Vertigo.Server.PlayerManagement.Verification;
 
-public sealed class EmailVerificationService(EmailVerificationRepository repository,
-    EmailVerificationCode codes, EmailVerificationDelivery delivery)
+public sealed class EmailVerificationService
 {
+    private readonly EmailVerificationRepository _repository;
+    private readonly EmailVerificationCode _codes;
+    private readonly EmailVerificationDelivery _delivery;
+
+    public EmailVerificationService(EmailVerificationRepository repository,
+    EmailVerificationCode codes, EmailVerificationDelivery delivery)
+    {
+        _repository = repository;
+        _codes = codes;
+        _delivery = delivery;
+    }
+
     public EmailVerificationResult Request(EmailVerificationIntent intent, IPAddress trustedSource,
-        CancellationToken cancellationToken = default) => RequestCore(intent, (trustedSource, null), cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        return RequestCore(intent, (trustedSource, null), cancellationToken);
+    }
 
     internal EmailVerificationResult RequestForAccess(EmailVerificationIntent intent, IPAddress source,
-        Func<VertigoDatabaseContext, bool> prepare) => RequestCore(intent, (source, prepare), CancellationToken.None);
+        Func<VerifiedAccessTransaction, bool> prepare)
+    {
+        return RequestCore(intent, (source, prepare), CancellationToken.None);
+    }
+
+    public EmailVerificationResult Verify(Guid challengeId, EmailVerificationIntent intent, string? code)
+    {
+        return VerifyCore(intent, (challengeId, code), null);
+    }
+
+    internal EmailVerificationResult VerifyForAccess(EmailVerificationIntent intent,
+        (Guid Id, string? Code) proof, Action<VerifiedAccessTransaction> finalize)
+    {
+        return VerifyCore(intent, proof, finalize);
+    }
+
+    public EmailVerificationResult Revoke(Guid challengeId, EmailVerificationIntent intent)
+    {
+        return _codes.TryBind(intent, out EmailVerificationScope? scope)
+            ? WithStorageResult(() => new EmailVerificationResult(_repository.Revoke(challengeId, scope)))
+            : new EmailVerificationResult(EmailVerificationOutcome.InvalidContext);
+    }
 
     private EmailVerificationResult RequestCore(EmailVerificationIntent intent,
-        (IPAddress Source, Func<VertigoDatabaseContext, bool>? Prepare) deliveryContext, CancellationToken cancellationToken)
+        (IPAddress Source, Func<VerifiedAccessTransaction, bool>? Prepare) deliveryContext,
+            CancellationToken cancellationToken)
     {
         EmailVerificationResult result = new(EmailVerificationOutcome.InvalidContext);
         if (cancellationToken.IsCancellationRequested)
         {
             result = new(EmailVerificationOutcome.Cancelled);
         }
-        else if (codes.TryBind(intent, out EmailVerificationScope scope))
+        else if (_codes.TryBind(intent, out EmailVerificationScope? scope))
         {
-            result = WithStorageResult(() => RequestBound(intent, (scope, deliveryContext.Source, deliveryContext.Prepare), cancellationToken));
+            result = WithStorageResult(() => RequestBound(intent,
+                (scope, deliveryContext.Source, deliveryContext.Prepare), cancellationToken));
         }
 
         return result;
     }
 
     private EmailVerificationResult RequestBound(EmailVerificationIntent intent,
-        (EmailVerificationScope Scope, IPAddress Source, Func<VertigoDatabaseContext, bool>? Prepare) context,
+        (EmailVerificationScope Scope, IPAddress Source, Func<VerifiedAccessTransaction, bool>? Prepare) context,
         CancellationToken cancellationToken)
     {
         Guid id = Guid.Empty;
         string code = string.Empty;
-        EmailVerificationOutcome reservation = repository.ReserveForDelivery((context.Scope, codes.SourceKey(context.Source)),
+        EmailVerificationOutcome reservation = _repository.ReserveForDelivery((context.Scope, _codes.SourceKey(
+            context.Source)),
             attempt =>
             {
                 id = attempt.Id;
                 code = GenerateNewCode(context.Scope, (attempt.Previous, attempt.OtherStage));
-                return codes.CreateVerifier(id, context.Scope, code);
+                return _codes.CreateVerifier(id, context.Scope, code);
             }, context.Prepare);
         EmailVerificationResult result = new(reservation);
         if (reservation == EmailVerificationOutcome.Pending)
@@ -62,8 +100,8 @@ public sealed class EmailVerificationService(EmailVerificationRepository reposit
         {
             code = EmailVerificationCode.Generate();
         }
-        while ((history.Previous is not null && codes.Matches(history.Previous, scope, code))
-            || history.OtherStage.Any(previous => codes.MatchesIssuedCode(previous, code)));
+        while ((history.Previous is not null && _codes.IsCodeMatch(history.Previous, scope, code))
+            || history.OtherStage.Any(previous => _codes.IsIssuedCodeMatch(previous, code)));
 
         return code;
     }
@@ -72,7 +110,7 @@ public sealed class EmailVerificationService(EmailVerificationRepository reposit
         CancellationToken cancellationToken)
     {
         EmailVerificationOutcome deliveryOutcome = SendMail(intent, message.Code, cancellationToken);
-        EmailVerificationOutcome stored = repository.CompleteDelivery(message.Id,
+        EmailVerificationOutcome stored = _repository.CompleteDelivery(message.Id,
             delivered: deliveryOutcome == EmailVerificationOutcome.Sent);
         EmailVerificationOutcome outcome = deliveryOutcome == EmailVerificationOutcome.Sent ? stored : deliveryOutcome;
         return new EmailVerificationResult(outcome, outcome == EmailVerificationOutcome.Sent ? message.Id : null);
@@ -85,7 +123,7 @@ public sealed class EmailVerificationService(EmailVerificationRepository reposit
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            delivery.Send(intent, code, cancellationToken);
+            _delivery.Send(intent, code, cancellationToken);
             outcome = EmailVerificationOutcome.Sent;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -94,33 +132,20 @@ public sealed class EmailVerificationService(EmailVerificationRepository reposit
         }
         catch (EmailDeliveryException)
         {
-            // The SMTP adapter records the failure category without message content or recipient.
             outcome = EmailVerificationOutcome.DeliveryFailed;
         }
 
         return outcome;
     }
 
-    public EmailVerificationResult Verify(Guid challengeId, EmailVerificationIntent intent, string? code) =>
-        VerifyCore(intent, (challengeId, code), null);
-
-    internal EmailVerificationResult VerifyForAccess(EmailVerificationIntent intent,
-        (Guid Id, string? Code) proof, Action<VertigoDatabaseContext> finalize) => VerifyCore(intent, proof, finalize);
-
     private EmailVerificationResult VerifyCore(EmailVerificationIntent intent,
-        (Guid Id, string? Code) proof, Action<VertigoDatabaseContext>? finalize)
+        (Guid Id, string? Code) proof, Action<VerifiedAccessTransaction>? finalize)
     {
-        return codes.TryBind(intent, out EmailVerificationScope scope)
+        return _codes.TryBind(intent, out EmailVerificationScope? scope)
             ? WithStorageResult(() => new EmailVerificationResult(
-                repository.VerifyAtomically((proof.Id, scope), challenge => codes.Matches(challenge, scope, proof.Code),
+                _repository.VerifyAtomically((proof.Id, scope), challenge => _codes.IsCodeMatch(challenge, scope,
+                    proof.Code),
                     finalize)))
-            : new EmailVerificationResult(EmailVerificationOutcome.InvalidContext);
-    }
-
-    public EmailVerificationResult Revoke(Guid challengeId, EmailVerificationIntent intent)
-    {
-        return codes.TryBind(intent, out EmailVerificationScope scope)
-            ? WithStorageResult(() => new EmailVerificationResult(repository.Revoke(challengeId, scope)))
             : new EmailVerificationResult(EmailVerificationOutcome.InvalidContext);
     }
 

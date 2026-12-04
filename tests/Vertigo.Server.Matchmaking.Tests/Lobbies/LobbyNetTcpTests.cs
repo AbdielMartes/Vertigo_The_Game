@@ -38,7 +38,7 @@ public sealed class LobbyNetTcpTests
         };
 
         FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
-            () => server.Channel.CreateLobby(true, 2, rejectedToken!));
+            () => server.Channel.CreateLobby(true, 2, rejectedToken));
 
         Assert.Equal(ServiceErrorCodes.Unauthorized, fault.Detail.ErrorCode);
         Assert.Equal(ServiceMessageKeys.Unauthorized, fault.Detail.MessageKey);
@@ -236,7 +236,7 @@ public sealed class LobbyNetTcpTests
 
         Assert.Equal(played.Revision, recovered.Revision);
         Assert.Equal(played.RecentMoves.Select(move => (move.ActionKind, move.PlayerId)),
-            recovered.RecentMoves!.Select(move => (move.ActionKind, move.PlayerId)));
+            TestValue.Require(recovered.RecentMoves).Select(move => (move.ActionKind, move.PlayerId)));
         Assert.Equal(played.Revision, lobby.ReadBoard(code, guest).Revision);
     }
 

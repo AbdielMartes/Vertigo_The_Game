@@ -1,7 +1,9 @@
 using System;
 using System.Threading.Tasks;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Results;
+using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
 
@@ -31,11 +33,15 @@ public sealed class SocialOperation
         return generation;
     }
 
-    internal ClientResult<T> Run<T>(long generation, Func<string, ClientResult<T>> operation) =>
-        _session.Run(generation, operation);
+    internal ClientResult<T> Run<T>(long generation, Func<string, ClientResult<T>> operation)
+    {
+        return _session.Run(generation, operation);
+    }
 
-    public Task<ClientResult<T>> RunAsync<T>(long generation, Func<string, ClientResult<T>> operation) =>
-        _session.RunAsync(generation, operation);
+    public Task<ClientResult<T>> RunAsync<T>(long generation, Func<string, ClientResult<T>> operation)
+    {
+        return _session.RunAsync(generation, operation);
+    }
 
     public bool IsCurrent(long original)
     {
@@ -52,6 +58,15 @@ public sealed class SocialOperation
         }
 
         return isCurrent;
+    }
+
+    internal static void RecordUnexpected(Exception ex, string operation)
+    {
+        if (CommunicationFailureClassifier.Classify(ex) == FailureKind.Unexpected)
+        {
+            Exception cause = ex.GetBaseException();
+            ClientDiagnostics.Log.UnexpectedFailure(operation, cause.GetType().Name, cause.HResult);
+        }
     }
 
     public string Error<T>(ClientResult<T> result, string fallbackKey)

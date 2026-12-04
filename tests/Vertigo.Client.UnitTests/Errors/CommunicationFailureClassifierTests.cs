@@ -16,7 +16,7 @@ public sealed class CommunicationFailureClassifierTests
     [InlineData(ServiceErrorCodes.DependencyUnavailable, FailureKind.DependencyUnavailable)]
     [InlineData(ServiceErrorCodes.Unauthorized, FailureKind.Unexpected)]
     [InlineData(ServiceErrorCodes.Unexpected, FailureKind.Unexpected)]
-    public void Classify_ServiceFault_PreservesTheRecoveryBoundary(string code, FailureKind expected)
+    public void Classify_ServiceFault_MatchesResult(string code, FailureKind expected)
     {
         FaultException<ServiceFault> fault = new(new ServiceFault
         {
@@ -27,9 +27,41 @@ public sealed class CommunicationFailureClassifierTests
         FailureKind result = CommunicationFailureClassifier.Classify(fault);
 
         Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [InlineData(ServiceErrorCodes.DependencyUnavailable, FailureKind.DependencyUnavailable)]
+    [InlineData(ServiceErrorCodes.Unauthorized, FailureKind.Unexpected)]
+    [InlineData(ServiceErrorCodes.Unexpected, FailureKind.Unexpected)]
+    public void Classify_ServiceFault_MatchesCanReconnect(string code, FailureKind expected)
+    {
+        FaultException<ServiceFault> fault = new(new ServiceFault
+        {
+            ErrorCode = code,
+            MessageKey = ServiceMessageKeys.DependencyUnavailable
+        });
+
+        FailureKind result = CommunicationFailureClassifier.Classify(fault);
+
         Assert.Equal(
             expected == FailureKind.DependencyUnavailable,
             CommunicationFailureClassifier.CanReconnect(result));
+    }
+
+    [Theory]
+    [InlineData(ServiceErrorCodes.DependencyUnavailable)]
+    [InlineData(ServiceErrorCodes.Unauthorized)]
+    [InlineData(ServiceErrorCodes.Unexpected)]
+    public void Classify_ServiceFault_RejectsIsTransportFailure(string code)
+    {
+        FaultException<ServiceFault> fault = new(new ServiceFault
+        {
+            ErrorCode = code,
+            MessageKey = ServiceMessageKeys.DependencyUnavailable
+        });
+
+        FailureKind result = CommunicationFailureClassifier.Classify(fault);
+
         Assert.False(CommunicationFailureClassifier.IsTransportFailure(fault));
     }
 
@@ -87,7 +119,7 @@ public sealed class CommunicationFailureClassifierTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Classify_TlsNegotiationFailure_BlocksAutomaticRecovery(bool wrapped)
+    public void Classify_TlsNegotiationFailure_MatchesFailureSecurityFailure(bool wrapped)
     {
         SecurityNegotiationException cause = new("Test TLS failure.", new AuthenticationException("Test handshake."));
         Exception input = wrapped ? new CommunicationException("Test communication failure.", cause) : cause;
@@ -95,17 +127,38 @@ public sealed class CommunicationFailureClassifierTests
         FailureKind failure = CommunicationFailureClassifier.Classify(input);
 
         Assert.Equal(FailureKind.SecurityFailure, failure);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Classify_TlsNegotiationFailure_RejectsCanReconnect(bool wrapped)
+    {
+        SecurityNegotiationException cause = new("Test TLS failure.", new AuthenticationException("Test handshake."));
+        Exception input = wrapped ? new CommunicationException("Test communication failure.", cause) : cause;
+
+        FailureKind failure = CommunicationFailureClassifier.Classify(input);
+
         Assert.False(CommunicationFailureClassifier.CanReconnect(failure));
     }
 
     [Fact]
-    public void Classify_ProtocolWithQuotaCause_PreservesQuotaWithoutAutomaticRecovery()
+    public void Classify_ProtocolWithQuotaCause_MatchesFailureMessageLimit()
     {
         ProtocolException input = new("Test protocol wrapper.", new QuotaExceededException("Test quota."));
 
         FailureKind failure = CommunicationFailureClassifier.Classify(input);
 
         Assert.Equal(FailureKind.MessageLimit, failure);
+    }
+
+    [Fact]
+    public void Classify_ProtocolWithQuotaCause_RejectsCanReconnect()
+    {
+        ProtocolException input = new("Test protocol wrapper.", new QuotaExceededException("Test quota."));
+
+        FailureKind failure = CommunicationFailureClassifier.Classify(input);
+
         Assert.False(CommunicationFailureClassifier.CanReconnect(failure));
     }
 

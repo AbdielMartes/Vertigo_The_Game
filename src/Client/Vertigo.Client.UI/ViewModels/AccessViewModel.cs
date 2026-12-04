@@ -1,10 +1,10 @@
 using System;
 using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
 using Vertigo.Client.Networking.Transport;
@@ -18,17 +18,17 @@ using Vertigo.Registration;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed partial class AccessViewModel : ObservableObject, INavigationAware, IVerificationPanel
+public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, IVerificationPanel
 {
     private readonly ISessionCoordinator _sessions;
     private readonly PlayerSession _playerSession;
-    private int _accessRevision;
-    private Task _connectionInitialization = Task.CompletedTask;
     private readonly IAccountClient _accounts;
     private readonly INavigator _navigation;
     private readonly IClientErrorText _errors;
     private readonly ITextLocalizer _text;
     private readonly ISessionGuard _guard;
+    private int _accessRevision;
+    private Task _connectionInitialization = Task.CompletedTask;
     private string _username = string.Empty;
     private string _password = string.Empty;
     private string _errorMessage = string.Empty;
@@ -46,39 +46,14 @@ public sealed partial class AccessViewModel : ObservableObject, INavigationAware
     private FieldValidationError _registerPasswordError;
     private FieldValidationError _confirmPasswordError;
 
-    public AccessViewModel(AccessContext context, IAccountClient accounts, AccessConnectionViewModel connection)
-    {
-        _sessions = context.Sessions;
-        _playerSession = context.PlayerSession;
-        _accounts = accounts;
-        Connection = connection;
-        _deviceTrust = context.DeviceTrust;
-        Connection.LanguageChanged += (_, _) => NotifyLocalizationChanged();
-        Connection.DestinationChanged += (_, _) =>
-        {
-            _accessRevision++;
-            _sessions.InvalidatePendingAccess();
-            IsBusy = false;
-            ClearVerification();
-            ClearAccessSecrets();
-        };
-        Connection.PropertyChanged += (_, _) => OnPropertyChanged(nameof(CanAuthenticate));
-        _navigation = context.Ui.Navigation;
-        _errors = context.Ui.Services.Errors;
-        _text = context.Ui.Services.Text;
-        _verification = new VerificationCountdown(_text, NotifyVerificationState);
-        _guard = context.Ui.Services.SessionGuard;
-        LoginCommand = new AsyncRelayCommand(LoginAsync);
-        GuestCommand = new AsyncRelayCommand(EnterAsGuestAsync);
-        ShowRegistrationCommand = new RelayCommand(ShowRegistration);
-        CancelRegistrationCommand = new RelayCommand(CancelRegistration);
-        RegisterCommand = new AsyncRelayCommand(RegisterAsync);
-        VerifyCodeCommand = new AsyncRelayCommand(VerifyCodeAsync);
-        ResendCodeCommand = new AsyncRelayCommand(ResendCodeAsync);
-        CancelVerificationCommand = new AsyncRelayCommand(CancelVerificationAsync);
-    }
-
     public AccessConnectionViewModel Connection { get; }
+
+    public IAsyncRelayCommand LoginCommand { get; }
+    public IAsyncRelayCommand GuestCommand { get; }
+
+    public IRelayCommand ShowRegistrationCommand { get; }
+    public IRelayCommand CancelRegistrationCommand { get; }
+    public IAsyncRelayCommand RegisterCommand { get; }
 
     private bool CanRunAccess => Connection.CanAuthenticate && !IsBusy && !IsClosing;
     public bool CanAuthenticate => CanRunAccess && !IsVerificationOpen;
@@ -87,7 +62,10 @@ public sealed partial class AccessViewModel : ObservableObject, INavigationAware
 
     public bool IsClosing
     {
-        get => _isClosing;
+        get
+        {
+            return _isClosing;
+        }
         private set
         {
             if (SetProperty(ref _isClosing, value))
@@ -102,19 +80,34 @@ public sealed partial class AccessViewModel : ObservableObject, INavigationAware
 
     public string Username
     {
-        get => _username;
-        set => SetProperty(ref _username, value);
+        get
+        {
+            return _username;
+        }
+        set
+        {
+            SetProperty(ref _username, value);
+        }
     }
 
     public string Password
     {
-        get => _password;
-        set => SetProperty(ref _password, value);
+        get
+        {
+            return _password;
+        }
+        set
+        {
+            SetProperty(ref _password, value);
+        }
     }
 
     public string ErrorMessage
     {
-        get => _errorMessage;
+        get
+        {
+            return _errorMessage;
+        }
         private set
         {
             _localErrorKey = null;
@@ -124,7 +117,10 @@ public sealed partial class AccessViewModel : ObservableObject, INavigationAware
 
     public bool IsBusy
     {
-        get => _isBusy;
+        get
+        {
+            return _isBusy;
+        }
         private set
         {
             if (SetProperty(ref _isBusy, value))
@@ -136,12 +132,12 @@ public sealed partial class AccessViewModel : ObservableObject, INavigationAware
         }
     }
 
-    public IAsyncRelayCommand LoginCommand { get; }
-    public IAsyncRelayCommand GuestCommand { get; }
-
     public bool IsRegistering
     {
-        get => _isRegistering;
+        get
+        {
+            return _isRegistering;
+        }
         private set
         {
             if (SetProperty(ref _isRegistering, value))
@@ -154,32 +150,62 @@ public sealed partial class AccessViewModel : ObservableObject, INavigationAware
 
     public string RegisterUsername
     {
-        get => _registerUsername;
-        set => SetProperty(ref _registerUsername, value);
+        get
+        {
+            return _registerUsername;
+        }
+        set
+        {
+            SetProperty(ref _registerUsername, value);
+        }
     }
 
     public string RegisterEmail
     {
-        get => _registerEmail;
-        set => SetProperty(ref _registerEmail, value);
+        get
+        {
+            return _registerEmail;
+        }
+        set
+        {
+            SetProperty(ref _registerEmail, value);
+        }
     }
 
     public string RegisterPassword
     {
-        get => _registerPassword;
-        set => SetProperty(ref _registerPassword, value);
+        get
+        {
+            return _registerPassword;
+        }
+        set
+        {
+            SetProperty(ref _registerPassword, value);
+        }
     }
 
     public string ConfirmPassword
     {
-        get => _confirmPassword;
-        set => SetProperty(ref _confirmPassword, value);
+        get
+        {
+            return _confirmPassword;
+        }
+        set
+        {
+            SetProperty(ref _confirmPassword, value);
+        }
     }
 
     public string RegistrationMessage
     {
-        get => _registrationMessage;
-        private set => SetProperty(ref _registrationMessage, value);
+        get
+        {
+            return _registrationMessage;
+        }
+        private set
+        {
+            SetProperty(ref _registrationMessage, value);
+        }
     }
 
     public string RegisterUsernameError => GetValidationText("Username", _registerUsernameError);
@@ -219,9 +245,84 @@ public sealed partial class AccessViewModel : ObservableObject, INavigationAware
     public string ConfirmPasswordLabel => _text.Get("Access.ConfirmPassword");
     public string BackText => _text.Get("Access.Back");
 
-    public IRelayCommand ShowRegistrationCommand { get; }
-    public IRelayCommand CancelRegistrationCommand { get; }
-    public IAsyncRelayCommand RegisterCommand { get; }
+    public AccessViewModel(AccessContext context, IAccountClient accounts, AccessConnectionViewModel connection)
+    {
+        _sessions = context.Sessions;
+        _playerSession = context.PlayerSession;
+        _accounts = accounts;
+        Connection = connection;
+        _deviceTrust = context.DeviceTrust;
+        Connection.LanguageChanged += (_, _) => NotifyLocalizationChanged();
+        Connection.DestinationChanged += (_, _) =>
+        {
+            _accessRevision++;
+            _sessions.InvalidatePendingAccess();
+            IsBusy = false;
+            ClearVerification();
+            ClearAccessSecrets();
+        };
+        Connection.PropertyChanged += (_, _) => OnPropertyChanged(nameof(CanAuthenticate));
+        _navigation = context.Ui.Navigation;
+        _errors = context.Ui.Services.Errors;
+        _text = context.Ui.Services.Text;
+        _verification = new VerificationCountdown(_text, NotifyVerificationState);
+        _guard = context.Ui.Services.SessionGuard;
+        LoginCommand = new AsyncRelayCommand(LoginAsync);
+        GuestCommand = new AsyncRelayCommand(EnterAsGuestAsync);
+        ShowRegistrationCommand = new RelayCommand(ShowRegistration);
+        CancelRegistrationCommand = new RelayCommand(CancelRegistration);
+        RegisterCommand = new AsyncRelayCommand(RegisterAsync);
+        VerifyCodeCommand = new AsyncRelayCommand(VerifyCodeAsync);
+        ResendCodeCommand = new AsyncRelayCommand(ResendCodeAsync);
+        CancelVerificationCommand = new AsyncRelayCommand(CancelVerificationAsync);
+    }
+
+    public void OnNavigatedTo()
+    {
+        string? message = _guard.TakeInvalidationMessage();
+        ErrorMessage = message is null ? string.Empty : _text.Get(message);
+        Password = string.Empty;
+        ClearRegistrationSecrets();
+        ClearRegistrationErrors();
+        RegistrationMessage = string.Empty;
+        IsRegistering = false;
+        NotifyLocalizationChanged();
+        _connectionInitialization = Connection.InitializeAsync();
+    }
+
+    internal async Task PrepareToCloseAsync()
+    {
+        long sessionVersion = _playerSession.Version;
+        IsClosing = true;
+        _accessRevision++;
+        ClearAccessSecrets();
+        _sessions.InvalidatePendingAccess();
+        ClearVerification();
+        Connection.Dispose();
+        await Task.WhenAll(_connectionInitialization,
+            Connection.ConnectCommand.ExecutionTask ?? Task.CompletedTask,
+            Connection.SaveCommand.ExecutionTask ?? Task.CompletedTask,
+            LoginCommand.ExecutionTask ?? Task.CompletedTask,
+            GuestCommand.ExecutionTask ?? Task.CompletedTask,
+            RegisterCommand.ExecutionTask ?? Task.CompletedTask,
+            VerifyCodeCommand.ExecutionTask ?? Task.CompletedTask,
+            ResendCodeCommand.ExecutionTask ?? Task.CompletedTask,
+            CancelVerificationCommand.ExecutionTask ?? Task.CompletedTask);
+        if (_playerSession.Generation is long generation && generation > sessionVersion)
+        {
+            await Task.Run(() => _sessions.Logout(generation));
+        }
+    }
+
+    public void OnNavigatedFrom()
+    {
+        _accessRevision++;
+        _sessions.InvalidatePendingAccess();
+        ClearVerification();
+        IsBusy = false;
+        Password = string.Empty;
+        ClearRegistrationSecrets();
+    }
 
     private void NotifyLocalizationChanged()
     {
@@ -457,6 +558,13 @@ public sealed partial class AccessViewModel : ObservableObject, INavigationAware
         }
         catch (Exception ex)
         {
+            if (CommunicationFailureClassifier.Classify(ex) == FailureKind.Unexpected)
+            {
+                Exception cause = ex.GetBaseException();
+                ClientDiagnostics.Log.UnexpectedFailure(nameof(ApplyAccessOperationAsync),
+                    cause.GetType().Name, cause.HResult);
+            }
+
             if (revision == _accessRevision && version == _playerSession.Version)
             {
                 ErrorMessage = _errors.FromException(ex, feedback.FallbackKey);
@@ -488,53 +596,6 @@ public sealed partial class AccessViewModel : ObservableObject, INavigationAware
         RegistrationMessage = string.Empty;
         ClearRegistrationSecrets();
         ClearRegistrationErrors();
-    }
-
-    public void OnNavigatedTo()
-    {
-        string? message = _guard.TakeInvalidationMessage();
-        ErrorMessage = message is null ? string.Empty : _text.Get(message);
-        Password = string.Empty;
-        ClearRegistrationSecrets();
-        ClearRegistrationErrors();
-        RegistrationMessage = string.Empty;
-        IsRegistering = false;
-        NotifyLocalizationChanged();
-        _connectionInitialization = Connection.InitializeAsync();
-    }
-
-    internal async Task PrepareToCloseAsync()
-    {
-        long sessionVersion = _playerSession.Version;
-        IsClosing = true;
-        _accessRevision++;
-        ClearAccessSecrets();
-        _sessions.InvalidatePendingAccess();
-        ClearVerification();
-        Connection.Dispose();
-        await Task.WhenAll(_connectionInitialization,
-            Connection.ConnectCommand.ExecutionTask ?? Task.CompletedTask,
-            Connection.SaveCommand.ExecutionTask ?? Task.CompletedTask,
-            LoginCommand.ExecutionTask ?? Task.CompletedTask,
-            GuestCommand.ExecutionTask ?? Task.CompletedTask,
-            RegisterCommand.ExecutionTask ?? Task.CompletedTask,
-            VerifyCodeCommand.ExecutionTask ?? Task.CompletedTask,
-            ResendCodeCommand.ExecutionTask ?? Task.CompletedTask,
-            CancelVerificationCommand.ExecutionTask ?? Task.CompletedTask);
-        if (_playerSession.Generation is long generation && generation > sessionVersion)
-        {
-            await Task.Run(() => _sessions.Logout(generation));
-        }
-    }
-
-    public void OnNavigatedFrom()
-    {
-        _accessRevision++;
-        _sessions.InvalidatePendingAccess();
-        ClearVerification();
-        IsBusy = false;
-        Password = string.Empty;
-        ClearRegistrationSecrets();
     }
 
     private void CompleteAccess(ClientResult<UserSession> result, string fallbackKey)

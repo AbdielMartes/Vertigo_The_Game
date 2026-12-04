@@ -5,18 +5,19 @@ using Vertigo.Server.CrossCutting.Email.Exceptions;
 using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Verification;
 using Vertigo.Server.Matchmaking.Tests.Email.Fakes;
+using static Vertigo.Server.Matchmaking.Tests.Email.Verification.VerificationTestFixture;
 using Vertigo.Server.Matchmaking.Tests.Persistence;
 using Vertigo.Server.PlayerManagement.Verification;
-using static Vertigo.Server.Matchmaking.Tests.Email.Verification.VerificationTestFixture;
 
 namespace Vertigo.Server.Matchmaking.Tests.Email.Verification;
 
 public sealed class EmailVerificationTests
 {
-    private static readonly TimeSpan ResendInterval = TimeSpan.FromSeconds(EmailVerificationPolicy.DefaultResendSeconds);
+    private static readonly TimeSpan ResendInterval = TimeSpan.FromSeconds(
+        EmailVerificationPolicy.DefaultResendSeconds);
 
     [Fact]
-    public void Generate_UsesSixAsciiDigitsAndPreservesLeadingZeroes()
+    public void Generate_CodeWithLeadingZeroes_UsesSixAsciiDigits()
     {
         Assert.Equal("000007", EmailVerificationCode.Format(7));
         Assert.Matches("^[0-9]{6}$", EmailVerificationCode.Generate());
@@ -61,7 +62,7 @@ public sealed class EmailVerificationTests
     }
 
     [SqlServerFact]
-    public void Request_ValidatesRequiredContextBeforeDelivery()
+    public void Request_InvalidOrMissingContext_RejectsBeforeDelivery()
     {
         using VerificationTestFixture fixture = new();
         EmailVerificationService service = fixture.Open();
@@ -92,7 +93,7 @@ public sealed class EmailVerificationTests
     }
 
     [SqlServerFact]
-    public void Resend_ChangesCodeAndDoesNotResetFailedAttempts()
+    public void Resend_AfterFailedAttempts_ChangesCodeAndPreservesFailures()
     {
         using VerificationTestFixture fixture = new();
         EmailVerificationIntent intent = Start(EmailVerificationPurpose.PasswordChange);
@@ -158,7 +159,7 @@ public sealed class EmailVerificationTests
     }
 
     [SqlServerFact]
-    public void Request_AccountAndRecipientLimitsFollowPurposeAcrossChangingOperationsAndSources()
+    public void Request_OperationsAndSourcesChange_PreservesPurposeLimits()
     {
         using VerificationTestFixture fixture = new();
         EmailVerificationIntent intent = Start(EmailVerificationPurpose.SignIn);
@@ -175,7 +176,8 @@ public sealed class EmailVerificationTests
             OperationId = Guid.NewGuid(),
             Recipient = intent.Recipient.ToUpperInvariant()
         };
-        EmailVerificationIntent sameAccount = intent with { OperationId = Guid.NewGuid(), Recipient = Start().Recipient };
+        EmailVerificationIntent sameAccount = intent with { OperationId = Guid.NewGuid(), Recipient = Start(
+            ).Recipient };
         IPAddress otherSource = IPAddress.Parse("192.0.2.10");
         Assert.Equal(EmailVerificationOutcome.SendLimit, service.Request(sameMailbox, otherSource).Outcome);
         Assert.Equal(EmailVerificationOutcome.SendLimit, service.Request(sameAccount, otherSource).Outcome);
@@ -189,7 +191,7 @@ public sealed class EmailVerificationTests
     }
 
     [SqlServerFact]
-    public void Request_SourceBudgetUsesNetworkAndAppliesAcrossRecipientsAndPurposes()
+    public void Request_RecipientsAndPurposesChange_PreservesNetworkBudget()
     {
         using VerificationTestFixture fixture = new(new EmailVerificationPolicy { SourceHourlyLimit = 1 });
         EmailVerificationService service = fixture.Open();
@@ -203,7 +205,7 @@ public sealed class EmailVerificationTests
     }
 
     [SqlServerFact]
-    public void Request_ProviderFailureRevokesReservationAndStillChargesRateLimit()
+    public void Request_ProviderFailure_RevokesReservationAndChargesLimit()
     {
         using VerificationTestFixture fixture = new();
         EmailVerificationIntent intent = Start();
@@ -225,7 +227,7 @@ public sealed class EmailVerificationTests
     }
 
     [SqlServerFact]
-    public void StorageFailure_ReturnsControlledResultWithoutSending()
+    public void Request_StorageFailure_ReturnsControlledResultWithoutSending()
     {
         using VerificationTestFixture fixture = new();
         EmailVerificationIntent intent = Start();
@@ -234,7 +236,8 @@ public sealed class EmailVerificationTests
         fixture.Execute("DROP TABLE dbo.EmailVerificationChallenges;");
 
         Assert.Equal(EmailVerificationOutcome.StorageUnavailable, service.Request(Start(), Source).Outcome);
-        Assert.Equal(EmailVerificationOutcome.StorageUnavailable, service.Verify(id, intent, fixture.LastCode()).Outcome);
+        Assert.Equal(EmailVerificationOutcome.StorageUnavailable, service.Verify(id, intent, fixture.LastCode(
+            )).Outcome);
         Assert.Equal(EmailVerificationOutcome.StorageUnavailable, service.Revoke(id, intent).Outcome);
         Assert.Single(fixture.Mail.Messages);
     }
@@ -245,8 +248,10 @@ public sealed class EmailVerificationTests
         using VerificationTestFixture fixture = new();
         EmailVerificationIntent intent = Start();
         Guid id = SentId(fixture.Open().Request(intent, Source));
-        EmailVerificationService wrongKey = new(fixture.Repository, new EmailVerificationCode(RandomNumberGenerator.GetBytes(32)),
-            new EmailVerificationDelivery(fixture.Mail, new Vertigo.Server.CrossCutting.Email.Templates.EmailTemplates(),
+        EmailVerificationService wrongKey = new(fixture.Repository, new EmailVerificationCode(RandomNumberGenerator
+            .GetBytes(32)),
+            new EmailVerificationDelivery(fixture.Mail, new Vertigo.Server.CrossCutting.Email.Templates.EmailTemplates(
+                ),
                 new EmailVerificationPolicy()));
 
         Assert.Equal(EmailVerificationOutcome.NotFound, wrongKey.Verify(id, intent, fixture.LastCode()).Outcome);

@@ -27,19 +27,6 @@ public sealed class LobbyClient : ILobbyClient
     private EventHandler<LobbyPreparation>? _preparationChanged;
     private EventHandler<MatchBoardChanged>? _matchBoardUpdated;
 
-    public DirectoryPage<LobbySummary, PublicLobbiesCursor> GetPublicLobbiesPage(
-        DirectoryPageRequest<PublicLobbiesCursor> request, string sessionToken)
-    {
-        return CallOnIndependentChannel(channel => channel.GetPublicLobbiesPage(request, sessionToken),
-            sessionToken ?? string.Empty);
-    }
-
-    public LobbyClient(IClientTransportSource transport)
-    {
-        _transport = transport ?? throw new ArgumentNullException(nameof(transport));
-        _channels = new(_transport, (ServiceEndpoints.LobbyServicePath, CreateCallback, OnConnectionLost));
-    }
-
     public event EventHandler<LobbyMember>? PlayerJoined
     {
         add
@@ -133,6 +120,19 @@ public sealed class LobbyClient : ILobbyClient
     public event EventHandler? ConnectionLost;
 
     public event EventHandler? StateInvalidated;
+
+    public LobbyClient(IClientTransportSource transport)
+    {
+        _transport = transport ?? throw new ArgumentNullException(nameof(transport));
+        _channels = new(_transport, (ServiceEndpoints.LobbyServicePath, CreateCallback, OnConnectionLost));
+    }
+
+    public DirectoryPage<LobbySummary, PublicLobbiesCursor> GetPublicLobbiesPage(
+        DirectoryPageRequest<PublicLobbiesCursor> request, string sessionToken)
+    {
+        return CallOnIndependentChannel(channel => channel.GetPublicLobbiesPage(request, sessionToken),
+            sessionToken ?? string.Empty);
+    }
 
     public LobbyAdmission ReconnectMatch(MatchPresenceRequest request)
     {
@@ -268,6 +268,52 @@ public sealed class LobbyClient : ILobbyClient
         return CallOnIndependentChannel(channel => channel.GetCurrentLobby(sessionToken), sessionToken ?? string.Empty);
     }
 
+    public LobbyPreparation SetReady(string lobbyCode, bool isReady, string sessionToken)
+    {
+        return CallOnPersistentChannel(channel => channel.SetReady(lobbyCode, isReady, sessionToken),
+            sessionToken ?? string.Empty);
+    }
+
+    public LobbyPreparation StartMatch(string lobbyCode, string sessionToken)
+    {
+        return CallOnPersistentChannel(channel => channel.StartMatch(lobbyCode, sessionToken),
+            sessionToken ?? string.Empty);
+    }
+
+    public void ReplayPendingEvents()
+    {
+        bool deliver;
+        lock (_eventLock)
+        {
+            while (_pendingEvents.TryDequeue(out PendingLobbyEvent? pending))
+            {
+                _readyEvents.Enqueue(pending);
+            }
+
+            deliver = TryStartDelivery();
+        }
+
+        if (deliver)
+        {
+            DeliverEvents();
+        }
+    }
+
+    public void Disconnect()
+    {
+        DisconnectGeneration(null);
+    }
+
+    public void Disconnect(long generation)
+    {
+        DisconnectGeneration(generation);
+    }
+
+    public void Dispose()
+    {
+        _channels.Shutdown(() => ClearPendingEvents());
+    }
+
     private static MatchActionReceipt ValidateReceipt(MatchActionReceipt? receipt)
     {
         if (receipt is not { Revision: > 0 } || receipt.MatchId == Guid.Empty)
@@ -278,8 +324,6 @@ public sealed class LobbyClient : ILobbyClient
         return receipt;
     }
 
-    // The normal duplex channel is occupied by callbacks. Reusing it from a
-    // callback-driven navigation can trigger WCF's Single-concurrency deadlock guard.
     private TResult CallOnIndependentChannel<TResult>(Func<ILobbyService, TResult> call, string? sessionToken,
         [CallerMemberName] string operation = "")
     {
@@ -311,37 +355,6 @@ public sealed class LobbyClient : ILobbyClient
         }
 
         return result;
-    }
-
-    public LobbyPreparation SetReady(string lobbyCode, bool isReady, string sessionToken)
-    {
-        return CallOnPersistentChannel(channel => channel.SetReady(lobbyCode, isReady, sessionToken),
-            sessionToken ?? string.Empty);
-    }
-
-    public LobbyPreparation StartMatch(string lobbyCode, string sessionToken)
-    {
-        return CallOnPersistentChannel(channel => channel.StartMatch(lobbyCode, sessionToken),
-            sessionToken ?? string.Empty);
-    }
-
-    public void ReplayPendingEvents()
-    {
-        bool deliver;
-        lock (_eventLock)
-        {
-            while (_pendingEvents.TryDequeue(out PendingLobbyEvent? pending))
-            {
-                _readyEvents.Enqueue(pending);
-            }
-
-            deliver = TryStartDelivery();
-        }
-
-        if (deliver)
-        {
-            DeliverEvents();
-        }
     }
 
     private bool TryStartDelivery()
@@ -438,18 +451,9 @@ public sealed class LobbyClient : ILobbyClient
         }
     }
 
-    public void Disconnect() => DisconnectGeneration(null);
-
-    public void Disconnect(long generation) => DisconnectGeneration(generation);
-
     private void DisconnectGeneration(long? generation)
     {
         _channels.Disconnect(generation, () => ClearPendingEvents(generation));
-    }
-
-    public void Dispose()
-    {
-        _channels.Shutdown(() => ClearPendingEvents());
     }
 
     private TResult CallOnPersistentChannel<TResult>(Func<ILobbyService, TResult> call, string? sessionToken,
@@ -462,11 +466,11 @@ public sealed class LobbyClient : ILobbyClient
     private LobbyCallbackHandler CreateCallback(long? generation)
     {
         LobbyCallbackHandler handler = new(generation);
-        handler.PlayerJoined += OnPlayerJoined;
-        handler.PlayerLeft += OnPlayerLeft;
-        handler.PreparationChanged += OnPreparationChanged;
-        handler.MessageReceived += OnChatReceived;
-        handler.MatchBoardUpdated += OnMatchBoardUpdated;
+        handler.PlayerJoined += HandleCallbackPlayerJoined;
+        handler.PlayerLeft += HandleCallbackPlayerLeft;
+        handler.PreparationChanged += HandleCallbackPreparationChanged;
+        handler.MessageReceived += HandleCallbackMessageReceived;
+        handler.MatchBoardUpdated += HandleCallbackMatchBoardUpdated;
         handler.StateInvalidated += HandleCallbackStateInvalidated;
         return handler;
     }
@@ -529,44 +533,44 @@ public sealed class LobbyClient : ILobbyClient
         }
     }
 
-    private void OnPlayerJoined(object? sender, LobbyMember player)
+    private void HandleCallbackPlayerJoined(object? sender, LobbyMember eventArgs)
     {
         if (sender is LobbyCallbackHandler origin && IsCurrentOrigin(origin))
         {
-            QueueEvent(new PendingLobbyEvent { Origin = origin, Joined = player }, _playerJoined is null);
+            QueueEvent(new PendingLobbyEvent { Origin = origin, Joined = eventArgs }, _playerJoined is null);
         }
     }
 
-    private void OnPlayerLeft(object? sender, Guid playerId)
+    private void HandleCallbackPlayerLeft(object? sender, Guid eventArgs)
     {
         if (sender is LobbyCallbackHandler origin && IsCurrentOrigin(origin))
         {
-            QueueEvent(new PendingLobbyEvent { Origin = origin, LeftPlayerId = playerId }, _playerLeft is null);
+            QueueEvent(new PendingLobbyEvent { Origin = origin, LeftPlayerId = eventArgs }, _playerLeft is null);
         }
     }
 
-    private void OnPreparationChanged(object? sender, LobbyPreparation preparation)
+    private void HandleCallbackPreparationChanged(object? sender, LobbyPreparation eventArgs)
     {
         if (sender is LobbyCallbackHandler origin && IsCurrentOrigin(origin))
         {
-            QueueEvent(new PendingLobbyEvent { Origin = origin, Preparation = preparation },
+            QueueEvent(new PendingLobbyEvent { Origin = origin, Preparation = eventArgs },
                 _preparationChanged is null);
         }
     }
 
-    private void OnMatchBoardUpdated(object? sender, MatchBoardChanged change)
+    private void HandleCallbackMatchBoardUpdated(object? sender, MatchBoardChanged eventArgs)
     {
         if (sender is LobbyCallbackHandler origin && IsCurrentOrigin(origin) && _matchBoardUpdated is not null)
         {
-            QueueEvent(new PendingLobbyEvent { Origin = origin, BoardChange = change }, buffer: false);
+            QueueEvent(new PendingLobbyEvent { Origin = origin, BoardChange = eventArgs }, buffer: false);
         }
     }
 
-    private void OnChatReceived(object? sender, LobbyChatMessage message)
+    private void HandleCallbackMessageReceived(object? sender, LobbyChatMessage eventArgs)
     {
         if (sender is LobbyCallbackHandler origin && IsCurrentOrigin(origin))
         {
-            QueueEvent(new PendingLobbyEvent { Origin = origin, Chat = message }, _messageReceived is null);
+            QueueEvent(new PendingLobbyEvent { Origin = origin, Chat = eventArgs }, _messageReceived is null);
         }
     }
 }

@@ -8,13 +8,29 @@ namespace Vertigo.Client.UnitTests.Matches;
 public sealed class MatchLobbyContractTests
 {
     [Fact]
-    public void GetCurrentLobby_ServiceAndClient_DeclareMatchingResult()
+    public void GetCurrentLobby_ServiceContract_DeclaresOperation()
     {
         MethodInfo? serviceMethod = typeof(ILobbyService).GetMethod(nameof(ILobbyService.GetCurrentLobby));
-        MethodInfo? clientMethod = typeof(ILobbyClient).GetMethod(nameof(ILobbyClient.GetCurrentLobby));
 
         Assert.NotNull(serviceMethod);
+    }
+
+    [Fact]
+    public void GetCurrentLobby_ClientContract_DeclaresOperation()
+    {
+        MethodInfo? clientMethod = typeof(ILobbyClient).GetMethod(nameof(ILobbyClient.GetCurrentLobby));
+
         Assert.NotNull(clientMethod);
+    }
+
+    [Fact]
+    public void GetCurrentLobby_ServiceAndClient_ReturnMatchingTypes()
+    {
+        MethodInfo serviceMethod = typeof(ILobbyService).GetMethod(nameof(ILobbyService.GetCurrentLobby))
+            ?? throw new MissingMethodException(nameof(ILobbyService.GetCurrentLobby));
+        MethodInfo clientMethod = typeof(ILobbyClient).GetMethod(nameof(ILobbyClient.GetCurrentLobby))
+            ?? throw new MissingMethodException(nameof(ILobbyClient.GetCurrentLobby));
+
         Assert.Equal(serviceMethod.ReturnType, clientMethod.ReturnType);
     }
 

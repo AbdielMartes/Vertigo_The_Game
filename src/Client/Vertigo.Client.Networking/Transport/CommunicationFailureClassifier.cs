@@ -20,6 +20,17 @@ public static class CommunicationFailureClassifier
             ? FailureKind.DependencyUnavailable : ClassifyTransportChain(exception);
     }
 
+    public static bool IsTransportFailure(Exception exception)
+    {
+        return Classify(exception) is not (FailureKind.Unexpected or FailureKind.DependencyUnavailable);
+    }
+
+    public static bool CanReconnect(FailureKind failure)
+    {
+        return failure is FailureKind.ServerUnreachable or FailureKind.TransportFailure or FailureKind.Timeout
+            or FailureKind.ChannelFaulted or FailureKind.ChannelClosed or FailureKind.DependencyUnavailable;
+    }
+
     private static FailureKind ClassifyTransportChain(Exception exception)
     {
         FailureKind failure = FailureKind.Unexpected;
@@ -34,17 +45,6 @@ public static class CommunicationFailureClassifier
         }
 
         return failure;
-    }
-
-    public static bool IsTransportFailure(Exception exception)
-    {
-        return Classify(exception) is not (FailureKind.Unexpected or FailureKind.DependencyUnavailable);
-    }
-
-    public static bool CanReconnect(FailureKind failure)
-    {
-        return failure is FailureKind.ServerUnreachable or FailureKind.TransportFailure or FailureKind.Timeout
-            or FailureKind.ChannelFaulted or FailureKind.ChannelClosed or FailureKind.DependencyUnavailable;
     }
 
     private static int GetPriority(FailureKind failure)

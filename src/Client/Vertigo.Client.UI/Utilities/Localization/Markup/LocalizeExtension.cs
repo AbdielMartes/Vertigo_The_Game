@@ -8,12 +8,12 @@ public sealed class LocalizeExtension : MarkupExtension
 {
     private static readonly TextLocalizer Localizer = new();
 
+    public string Key { get; }
+
     public LocalizeExtension(string key)
     {
         Key = key;
     }
-
-    public string Key { get; }
 
     public override object ProvideValue(IServiceProvider serviceProvider)
     {

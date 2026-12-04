@@ -5,15 +5,15 @@ namespace Vertigo.Server.DataAccess.Sql;
 
 internal sealed class RuntimeDatabaseIdentity
 {
+
+    public string Login { get; }
+
+    public string Password { get; }
     private RuntimeDatabaseIdentity(string login, string password)
     {
         Login = login;
         Password = password;
     }
-
-    public string Login { get; }
-
-    public string Password { get; }
 
     public static RuntimeDatabaseIdentity Read(IConfiguration configuration)
     {

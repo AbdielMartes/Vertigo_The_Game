@@ -9,7 +9,7 @@ namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 public sealed class LobbyMatchActivationTests
 {
     [Fact]
-    public void Activate_ValidLobby_SetsMatchIdAndInGame()
+    public void Activate_ValidLobby_ConfirmsIsInGame()
     {
         LobbyState lobby = CreateReadyLobby();
         LobbyMatchActivation activation = new(new FakeStarter());
@@ -18,7 +18,29 @@ public sealed class LobbyMatchActivationTests
         activation.Activate(lobby);
 
         Assert.True(lobby.ToPreparation().IsInGame);
+    }
+
+    [Fact]
+    public void Activate_ValidLobby_ChangesMatchId()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        LobbyMatchActivation activation = new(new FakeStarter());
+        long previousRevision = lobby.Revision;
+
+        activation.Activate(lobby);
+
         Assert.NotEqual(Guid.Empty, lobby.MatchId);
+    }
+
+    [Fact]
+    public void Activate_ValidLobby_ConfirmsRevision()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        LobbyMatchActivation activation = new(new FakeStarter());
+        long previousRevision = lobby.Revision;
+
+        activation.Activate(lobby);
+
         Assert.True(lobby.Revision > previousRevision);
     }
 

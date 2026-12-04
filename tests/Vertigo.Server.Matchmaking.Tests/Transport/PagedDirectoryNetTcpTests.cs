@@ -16,8 +16,15 @@ using Xunit.Abstractions;
 
 namespace Vertigo.Server.Matchmaking.Tests.Transport;
 
-public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
+public sealed class PagedDirectoryNetTcpTests
 {
+    private readonly ITestOutputHelper _output;
+
+    public PagedDirectoryNetTcpTests(ITestOutputHelper output)
+    {
+        _output = output;
+    }
+
     private const int LargeCount = 650;
 
     [Fact]
@@ -26,7 +33,7 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         PagingCommandRecorder sql = new();
         await using LobbyHarness host = await LobbyHarness.StartDirectoryAsync(sql);
         UserSession owner = RegisterSession(host);
-        SeedPlayers(host, owner.PlayerId, (LargeCount, LargeCount));
+        SeedPlayers(host, owner.PlayerId, (LargeCount, LargeCount, true));
 
         VerifyFriendsAndRequests(host, owner);
         VerifyBlocked(host, owner);
@@ -43,7 +50,7 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
             });
             Assert.Contains(commands, command => command.Contains("CASE", StringComparison.Ordinal)
                 || command.Contains(" > ", StringComparison.Ordinal));
-            output.WriteLine(string.Join(Environment.NewLine + Environment.NewLine, commands));
+            _output.WriteLine(string.Join(Environment.NewLine + Environment.NewLine, commands));
         }
     }
 
@@ -58,7 +65,7 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
     {
         await using LobbyHarness host = await LobbyHarness.StartAsync();
         UserSession owner = RegisterSession(host);
-        SeedPlayers(host, owner.PlayerId, (count, 0));
+        SeedPlayers(host, owner.PlayerId, (count, 0, true));
         using ChannelFactory<IFriendshipService> factory =
             host.CreateFactory<IFriendshipService>(ServiceEndpoints.FriendshipServicePath);
         IFriendshipService service = factory.CreateChannel();
@@ -72,11 +79,12 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
     }
 
     [SqlServerFact]
-    public async Task BlockedPage_BlockAndUnblockRefreshesTheRealPageBoundary()
+    public async Task BlockedPage_BlockAndUnblock_RefreshesRealPageBoundary()
     {
         using MigrationDatabase fixture = new();
         fixture.Prepare();
-        await using LobbyHarness host = await LobbyHarness.StartDirectoryAsync(new PagingCommandRecorder(), fixture.RuntimeConnection);
+        await using LobbyHarness host = await LobbyHarness.StartDirectoryAsync(new PagingCommandRecorder(),
+            fixture.RuntimeConnection);
         UserSession owner = RegisterSession(host);
         int capacity = DirectoryPageLimits.DefaultSize;
         Player[] players = Enumerable.Range(0, capacity + 1).Select(index => CreatePlayer("blocking", index)).ToArray();
@@ -96,7 +104,8 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
             Assert.True(service.BlockPlayer(player.PlayerId, owner.Token));
         }
 
-        DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> first = service.GetBlockedPlayersPage(new(), owner.Token);
+        DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> first = service.GetBlockedPlayersPage(new(),
+            owner.Token);
         Assert.Equal(capacity, first.Items.Count);
         Assert.NotNull(first.NextCursor);
         DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> last =
@@ -106,7 +115,8 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         Assert.DoesNotContain(first.Items, item => item.PlayerId == removed);
         Assert.True(service.UnblockPlayer(removed, owner.Token));
 
-        DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> refreshed = service.GetBlockedPlayersPage(new(), owner.Token);
+        DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> refreshed = service.GetBlockedPlayersPage(new(),
+            owner.Token);
         Assert.Equal(first.Items.Select(item => item.PlayerId), refreshed.Items.Select(item => item.PlayerId));
         Assert.Null(refreshed.NextCursor);
         ((IClientChannel)service).Close();
@@ -152,7 +162,7 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         await using LobbyHarness host = await LobbyHarness.StartAsync();
         UserSession owner = RegisterSession(host);
         UserSession other = RegisterSession(host);
-        SeedPlayers(host, owner.PlayerId, (26, 0));
+        SeedPlayers(host, owner.PlayerId, (26, 0, true));
         using ChannelFactory<IFriendshipService> factory =
             host.CreateFactory<IFriendshipService>(ServiceEndpoints.FriendshipServicePath);
         IFriendshipService service = factory.CreateChannel();
@@ -207,7 +217,7 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         await using LobbyHarness host = await LobbyHarness.StartDirectoryAsync(sql);
         UserSession owner = RegisterSession(host);
         const int Excluded = 34;
-        List<Player> friends = SeedPlayers(host, owner.PlayerId, (LargeCount + Excluded, 0), addBlocks: false);
+        List<Player> friends = SeedPlayers(host, owner.PlayerId, (LargeCount + Excluded, 0, false));
         string room = host.Channel.CreateLobby(false, 6, owner.Token);
         IFriendshipNotifier notifier = host.Services.GetRequiredService<IFriendshipNotifier>();
         for (int index = 32; index < friends.Count; index++)
@@ -240,7 +250,7 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         await using LobbyHarness host = await LobbyHarness.StartDirectoryAsync(new PagingCommandRecorder(),
             database.RuntimeConnection);
         UserSession owner = RegisterSession(host);
-        Player friend = Assert.Single(SeedPlayers(host, owner.PlayerId, (1, 0), addBlocks: false));
+        Player friend = Assert.Single(SeedPlayers(host, owner.PlayerId, (1, 0, false)));
         host.Services.GetRequiredService<IFriendshipNotifier>().Subscribe(friend.PlayerId, new NotificationStub(),
             "directory-test");
         string room = host.Channel.CreateLobby(true, 2, owner.Token);
@@ -336,7 +346,7 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
             Assert.True(aggregate > NetTcpLimits.MaxReceivedMessageSize);
         }
 
-        output.WriteLine($"{name}: {result.Count} items, maximum page {maximum} bytes, aggregate {aggregate} bytes.");
+        _output.WriteLine($"{name}: {result.Count} items, maximum page {maximum} bytes, aggregate {aggregate} bytes.");
         return result;
     }
 
@@ -360,22 +370,22 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         return session;
     }
 
-    private static List<Player> SeedPlayers(LobbyHarness host, Guid owner, (int Friends, int Pending) count,
-        bool addBlocks = true)
+    private static List<Player> SeedPlayers(LobbyHarness host, Guid owner,
+        (int Friends, int Pending, bool AddBlocks) seed)
     {
         using IServiceScope scope = host.Services.CreateScope();
         VertigoDatabaseContext db = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
         List<Player> players = new();
         string prefix = Guid.NewGuid().ToString("N")[..8];
-        for (int index = 0; index < count.Friends + count.Pending; index++)
+        for (int index = 0; index < seed.Friends + seed.Pending; index++)
         {
             Player player = CreatePlayer(prefix, index);
             db.Players.Add(player);
-            db.Friendships.Add(CreateRelation(owner, player.PlayerId, index < count.Friends));
-            if (index < count.Friends)
+            db.Friendships.Add(CreateRelation(owner, player.PlayerId, index < seed.Friends));
+            if (index < seed.Friends)
             {
                 players.Add(player);
-                if (addBlocks)
+                if (seed.AddBlocks)
                 {
                     db.BlockedPlayers.Add(CreateBlock(owner, player.PlayerId));
                 }
@@ -432,7 +442,10 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
     {
         private readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
 
-        public override DateTimeOffset GetUtcNow() => _now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return _now;
+        }
     }
 
     private sealed class NotificationStub : IFriendshipCallback

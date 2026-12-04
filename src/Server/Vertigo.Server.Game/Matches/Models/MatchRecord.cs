@@ -29,10 +29,12 @@ internal sealed partial class MatchRecord
     private readonly Dictionary<Guid, int> _masterPlans = new();
     private readonly MatchScoring _scoring = new();
     private readonly Func<bool, MatchDeck> _createDeck;
-    private bool _legacyRound;
-    private bool _upgradeNextRound;
     private readonly List<MatchBoardPile> _piles = new();
     private readonly Queue<MatchBoardMove> _recentMoves = new();
+    private readonly Guid _readInstance = Guid.NewGuid();
+    private readonly Dictionary<Guid, long> _handRevisions = new();
+    private bool _legacyRound;
+    private bool _upgradeNextRound;
     private MatchDeck _deck;
     private int _roundNumber = FirstRoundNumber;
     private Guid _roundOpenerId;
@@ -46,8 +48,6 @@ internal sealed partial class MatchRecord
     private DateTimeOffset? _recoveryPausedAt;
     private bool _preserveTurnAfterRestart;
     private DateTimeOffset? _infrastructurePausedAt;
-    private readonly Guid _readInstance = Guid.NewGuid();
-    private readonly Dictionary<Guid, long> _handRevisions = new();
     private long _pileRevision = 1;
     private long _playerRevision = 1;
     private long _moveRevision = 1;
@@ -55,9 +55,25 @@ internal sealed partial class MatchRecord
     private long _presenceRevision = 1;
     private long _ballotRevision = 1;
 
+    public MatchCreation Creation { get; }
+
+    public MatchLifecycleStatus LifecycleStatus { get; private set; } = MatchLifecycleStatus.Running;
+    public long LifecycleRevision { get; private set; } = 1;
+    public DateTimeOffset LifecycleUpdatedAt { get; private set; }
+
     private int TowerLimit => _legacyRound ? MatchBoardLimits.LegacyMaximumPiles : MatchBoardLimits.MaximumPiles;
 
     private int ExpulsionVotesRequired => _activePlayerIds.Count / 2 + 1;
+
+    public long BoardRevision => _boardRevision;
+
+    internal int RemainingDeckCount => _deck.RemainingCount;
+
+    public IReadOnlyList<Guid> ActivePlayers => Creation.PlayerIds.Where(_activePlayerIds.Contains).ToArray();
+
+    public bool IsInfrastructureSuspended => _infrastructurePausedAt.HasValue;
+
+    public bool IsTerminal => LifecycleStatus is MatchLifecycleStatus.Finished or MatchLifecycleStatus.Cancelled;
 
     public MatchRecord(MatchCreation creation, DateTimeOffset createdAtUtc)
         : this(
@@ -88,57 +104,15 @@ internal sealed partial class MatchRecord
         LifecycleUpdatedAt = createdAtUtc;
     }
 
-    private void DealRound(Guid opener, DateTimeOffset now)
-    {
-        foreach (Guid playerId in Creation.PlayerIds.Where(_activePlayerIds.Contains))
-        {
-            _hands[playerId] = _deck.Draw(MatchDeck.InitialHandSize);
-            _personalFloors[playerId] = 0;
-            _masterPlans[playerId] = 0;
-            _handRevisions[playerId] = _handRevisions.GetValueOrDefault(playerId) + 1;
-        }
-
-        ResetSpecialActions();
-        _piles.Clear();
-        _pileRevision++;
-        _playerRevision++;
-        if (_legacyRound)
-        {
-            AddTower();
-        }
-        else
-        {
-            _piles.Add(new MatchBoardPile
-            {
-                Position = 1, TopCardNumber = MatchBoardLimits.OpeningModule, CardCount = 1
-            });
-        }
-
-        _roundOpenerId = opener;
-        BeginEligibleTurn(opener, now);
-    }
-
-    public MatchCreation Creation { get; }
-
-    public long BoardRevision => _boardRevision;
-
-    internal int RemainingDeckCount => _deck.RemainingCount;
-
     public bool ScheduleCurrentRules()
     {
         _upgradeNextRound = _legacyRound;
         return _upgradeNextRound;
     }
 
-    public IReadOnlyList<Guid> ActivePlayers => Creation.PlayerIds.Where(_activePlayerIds.Contains).ToArray();
-
-    public MatchLifecycleStatus LifecycleStatus { get; private set; } = MatchLifecycleStatus.Running;
-    public long LifecycleRevision { get; private set; } = 1;
-    public DateTimeOffset LifecycleUpdatedAt { get; private set; }
-
     public (long Revision, Guid? PlayerId, MatchBoardActionKind? Kind) ReadLatestActivity()
     {
-        var lastMove = _recentMoves.LastOrDefault();
+        MatchBoardMove? lastMove = _recentMoves.LastOrDefault();
         return (_boardRevision, lastMove?.PlayerId, lastMove?.ActionKind);
     }
 
@@ -165,8 +139,15 @@ internal sealed partial class MatchRecord
                 .Select(id => _scoring.GetCompletedPlayer(id, _winnerIds.Contains(id))).ToArray();
             if (participants.Length > 0)
             {
-                result = new CompletedMatch(Creation.MatchId, LifecycleUpdatedAt.UtcDateTime, _scoring.RoundCount,
-                    active.Max(_scoring.GetGlobalFloors), _winnerIds.Length == 1 ? _winnerIds[0] : null, participants);
+                result = new CompletedMatch
+                {
+                    MatchId = Creation.MatchId,
+                    CompletedAt = LifecycleUpdatedAt.UtcDateTime,
+                    Rounds = _scoring.RoundCount,
+                    WinningHeight = active.Max(_scoring.GetGlobalFloors),
+                    SoleWinner = _winnerIds.Length == 1 ? _winnerIds[0] : null,
+                    Players = participants
+                };
             }
         }
 
@@ -205,6 +186,293 @@ internal sealed partial class MatchRecord
         }
 
         return update;
+    }
+
+    public MatchPlacementResult TryPlace(Guid playerId, MatchPlacement move, DateTimeOffset now)
+    {
+        return GetTurnRejection(playerId, move.ExpectedRevision, now) ?? TryApplyPlacement(playerId, move, now);
+    }
+
+    public MatchPlacementResult TryUseMasterPlan(Guid playerId, MatchMasterPlan move, DateTimeOffset now)
+    {
+        return GetTurnRejection(playerId, move.ExpectedRevision, now) ?? TryApplyMasterPlan(playerId, move, now);
+    }
+
+    public MatchDismantleResult TryDismantle(Guid playerId, MatchDismantle move, DateTimeOffset now)
+    {
+        MatchDismantleResult result = GetTurnRejection(playerId, move.ExpectedRevision, now) switch
+        {
+            MatchPlacementResult.MatchUnavailable => MatchDismantleResult.MatchUnavailable,
+            MatchPlacementResult.StaleRevision => MatchDismantleResult.StaleRevision,
+            MatchPlacementResult.TurnExpired => MatchDismantleResult.TurnExpired,
+            MatchPlacementResult.NotYourTurn => MatchDismantleResult.NotYourTurn,
+            null => TryApplyDismantle(playerId, move, now),
+            _ => throw new InvalidOperationException("Unexpected turn rejection.")
+        };
+
+        return result;
+    }
+
+    public MatchDepartureResult TryLeaveMatch(Guid playerId, DateTimeOffset now, bool expireDueTurn = true)
+    {
+        bool accepted = Creation.PlayerIds.Contains(playerId);
+        long previousRevision = _boardRevision;
+        if (accepted && !IsTerminal && _activePlayerIds.Contains(playerId))
+        {
+            if (expireDueTurn)
+            {
+                TryExpireTurn(now);
+            }
+
+            if (!IsTerminal && _activePlayerIds.Contains(playerId))
+            {
+                RemoveActivePlayer(playerId, MatchBoardActionKind.LeftMatch, now);
+            }
+        }
+
+        return new MatchDepartureResult(accepted, _boardRevision != previousRevision);
+    }
+
+    public Guid? TryExpireTurn(DateTimeOffset now, DateTimeOffset? confirmedThrough = null)
+    {
+        Guid? affectedPlayerId = null;
+        if (!IsTerminal && !_recoveryPausedAt.HasValue && !_infrastructurePausedAt.HasValue)
+        {
+            DateTimeOffset cutoff = confirmedThrough.HasValue && confirmedThrough.Value < now
+                ? confirmedThrough.Value : now;
+            Guid expiredPlayerId = _presenceDeadlinesUtc
+                .Where(entry => entry.Value <= cutoff)
+                .OrderBy(entry => entry.Value)
+                .Select(entry => entry.Key)
+                .FirstOrDefault();
+            if (expiredPlayerId != Guid.Empty)
+            {
+                _inactivePlayerIds.Add(expiredPlayerId);
+                RemoveActivePlayer(expiredPlayerId, MatchBoardActionKind.TurnExpired, now);
+                affectedPlayerId = expiredPlayerId;
+            }
+            else if (_turnDeadlineUtc is DateTimeOffset deadline && cutoff >= deadline)
+            {
+                Guid skippedPlayerId = _currentTurnPlayerId;
+                _presenceDeadlinesUtc.Add(skippedPlayerId, deadline + PresenceGraceDuration);
+                _presenceRevision++;
+                RecordMove(skippedPlayerId, (MatchBoardActionKind.TurnSkipped, 0, null), Array.Empty<int>());
+                AdvanceGameplayRevision();
+                BeginEligibleTurn(GetActivePlayersAfter(skippedPlayerId).First(), now);
+                affectedPlayerId = skippedPlayerId;
+            }
+        }
+
+        return affectedPlayerId;
+    }
+
+    public bool TryConfirmPresence(Guid playerId, DateTimeOffset now)
+    {
+        bool confirmed = !IsTerminal && !_infrastructurePausedAt.HasValue && playerId != _currentTurnPlayerId
+            && !_disconnectedPlayerIds.Contains(playerId)
+            && _presenceDeadlinesUtc.TryGetValue(playerId, out DateTimeOffset deadline) && now < deadline;
+        if (confirmed)
+        {
+            _presenceDeadlinesUtc.Remove(playerId);
+            _presenceRevision++;
+            RecordMove(playerId, (MatchBoardActionKind.PresenceConfirmed, 0, null), Array.Empty<int>());
+            _boardRevision++;
+        }
+
+        return confirmed;
+    }
+
+    public MatchExpulsionVoteResult TryVoteToExpel(Guid voterId, MatchExpulsionVote vote, DateTimeOffset now)
+    {
+        MatchExpulsionVoteResult result;
+        if (LifecycleStatus != MatchLifecycleStatus.Running)
+        {
+            result = MatchExpulsionVoteResult.MatchUnavailable;
+        }
+        else if (IsTurnExpired(now) || HasPresenceExpired(voterId, now) || HasPresenceExpired(vote.TargetPlayerId, now))
+        {
+            result = MatchExpulsionVoteResult.TurnExpired;
+        }
+        else if (vote.ExpectedVotingRevision != _votingRevision)
+        {
+            result = MatchExpulsionVoteResult.StaleVotingRevision;
+        }
+        else if (!_activePlayerIds.Contains(voterId))
+        {
+            result = MatchExpulsionVoteResult.InvalidVoter;
+        }
+        else if (vote.TargetPlayerId == voterId || !_activePlayerIds.Contains(vote.TargetPlayerId))
+        {
+            result = MatchExpulsionVoteResult.InvalidTarget;
+        }
+        else if (_activePlayerIds.Count <= ExpulsionVotesRequired)
+        {
+            result = MatchExpulsionVoteResult.TooFewPlayers;
+        }
+        else
+        {
+            result = RecordExpulsionVote(voterId, vote, now);
+        }
+
+        return result;
+    }
+
+    public MatchPrivateHand? ToPrivateHand(Guid playerId)
+    {
+        MatchPrivateHand? hand = null;
+        if (_hands.TryGetValue(playerId, out IReadOnlyList<int>? cards))
+        {
+            hand = new MatchPrivateHand
+            {
+                MatchId = Creation.MatchId,
+                PlayerId = playerId,
+                Cards = cards.ToList(),
+                MasterPlans = _masterPlans[playerId],
+                RecyclesRemaining = _specialActions ? (IsTerminal ? 0 : _remainingRecycles[playerId]) : null,
+                IsInversionAvailable = _inversions.Contains(playerId),
+                AvailableActions = _specialActions ? ReadAvailableActions(playerId) : null,
+                Revision = _boardRevision,
+                VotingRevision = _votingRevision,
+                VotedExpulsionTargetIds = Creation.PlayerIds.Where(targetId =>
+                    _expulsionVotes.TryGetValue(
+                        targetId,
+                        out MatchExpulsionBallot? ballot) && ballot.HasVoted(playerId))
+                    .ToList()
+            };
+        }
+
+        return hand;
+    }
+
+    public IReadOnlyList<Guid> ReadDisconnectedPlayers()
+    {
+        return _disconnectedPlayerIds.OrderBy(id => id).ToArray();
+    }
+
+    public bool TrySetConnected(Guid playerId, bool isConnected, DateTimeOffset now)
+    {
+        bool changed = false;
+        if (!IsTerminal && _activePlayerIds.Contains(playerId))
+        {
+            changed = isConnected ? _disconnectedPlayerIds.Remove(playerId) : _disconnectedPlayerIds.Add(playerId);
+            if (changed)
+            {
+                AdvanceLifecycle(GetConnectedLifecycle(), now);
+            }
+        }
+
+        return changed;
+    }
+
+    public MatchReconnectResult TryReconnect(Guid playerId, DateTimeOffset now)
+    {
+        MatchReconnectResult result = MatchReconnectResult.Rejected;
+        if (!IsTerminal && _activePlayerIds.Contains(playerId)
+            && !HasPresenceExpired(playerId, _infrastructurePausedAt ?? _recoveryPausedAt ?? now))
+        {
+            if (_disconnectedPlayerIds.Remove(playerId))
+            {
+                ResumeAfterRecovery(now);
+                AdvanceLifecycle(GetConnectedLifecycle(), now);
+                result = MatchReconnectResult.Reconnected;
+            }
+            else
+            {
+                result = MatchReconnectResult.AlreadyConnected;
+            }
+        }
+
+        return result;
+    }
+
+    public bool PauseForRecovery(DateTimeOffset lastEvent, bool preserveTurn = false)
+    {
+        bool paused = !IsTerminal && !_recoveryPausedAt.HasValue;
+        if (paused)
+        {
+            _disconnectedPlayerIds.UnionWith(_activePlayerIds);
+            _recoveryPausedAt = lastEvent;
+            _preserveTurnAfterRestart = preserveTurn;
+            if (!preserveTurn && !_infrastructurePausedAt.HasValue)
+            {
+                _turnDeadlineUtc = null;
+            }
+
+            _turnRevision++;
+            AdvanceGameplayRevision();
+            AdvanceLifecycle(MatchLifecycleStatus.Suspended, lastEvent);
+        }
+
+        return paused;
+    }
+
+    public bool SetInfrastructureAvailability(bool available, DateTimeOffset observedAt, DateTimeOffset now)
+    {
+        bool changed = false;
+        if (!IsTerminal)
+        {
+            changed = available ? ResumeInfrastructure(now) : PauseInfrastructure(observedAt);
+            if (changed)
+            {
+                _turnRevision++;
+                _presenceRevision++;
+                AdvanceGameplayRevision();
+                AdvanceLifecycle(GetConnectedLifecycle(), now);
+            }
+        }
+
+        return changed;
+    }
+
+    public bool TryTransition(MatchLifecycleStatus next, DateTimeOffset changedAtUtc)
+    {
+        bool changed = false;
+        if (!IsTerminal && (next is MatchLifecycleStatus.Finished or MatchLifecycleStatus.Cancelled))
+        {
+            _turnDeadlineUtc = null;
+            _infrastructurePausedAt = null;
+            _turnRevision++;
+            if (_specialActions)
+            {
+                DiscardRoundRewards();
+            }
+
+            ClearTransientGroups();
+            AdvanceLifecycle(next, changedAtUtc);
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    private void DealRound(Guid opener, DateTimeOffset now)
+    {
+        foreach (Guid playerId in Creation.PlayerIds.Where(_activePlayerIds.Contains))
+        {
+            _hands[playerId] = _deck.Draw(MatchDeck.InitialHandSize);
+            _personalFloors[playerId] = 0;
+            _masterPlans[playerId] = 0;
+            _handRevisions[playerId] = _handRevisions.GetValueOrDefault(playerId) + 1;
+        }
+
+        ResetSpecialActions();
+        _piles.Clear();
+        _pileRevision++;
+        _playerRevision++;
+        if (_legacyRound)
+        {
+            AddTower();
+        }
+        else
+        {
+            _piles.Add(new MatchBoardPile
+            {
+                Position = 1, TopCardNumber = MatchBoardLimits.OpeningModule, CardCount = 1
+            });
+        }
+
+        _roundOpenerId = opener;
+        BeginEligibleTurn(opener, now);
     }
 
     private MatchSyncUpdate ReadPublicGroups(MatchSyncCursor? known, MatchSyncCursor current)
@@ -287,7 +555,7 @@ internal sealed partial class MatchRecord
             RoundNumber = _roundNumber,
             CurrentTurnPlayerId = _currentTurnPlayerId,
             DeadlineUtc = _infrastructurePausedAt.HasValue || _recoveryPausedAt.HasValue ? null : _turnDeadlineUtc,
-            InfrastructureSuspended = _infrastructurePausedAt.HasValue,
+            IsInfrastructureSuspended = _infrastructurePausedAt.HasValue,
             EndReason = _endReason,
             WinnerIds = _winnerIds.ToList()
         };
@@ -313,11 +581,6 @@ internal sealed partial class MatchRecord
             Ballots = Creation.PlayerIds.Where(_expulsionVotes.ContainsKey)
                 .Select(id => _expulsionVotes[id].ToSummary(id)).ToList()
         };
-    }
-
-    public MatchPlacementResult TryPlace(Guid playerId, MatchPlacement move, DateTimeOffset now)
-    {
-        return GetTurnRejection(playerId, move.ExpectedRevision, now) ?? TryApplyPlacement(playerId, move, now);
     }
 
     private MatchPlacementResult? GetTurnRejection(Guid playerId, long expectedRevision, DateTimeOffset now)
@@ -371,11 +634,6 @@ internal sealed partial class MatchRecord
         }
 
         return result;
-    }
-
-    public MatchPlacementResult TryUseMasterPlan(Guid playerId, MatchMasterPlan move, DateTimeOffset now)
-    {
-        return GetTurnRejection(playerId, move.ExpectedRevision, now) ?? TryApplyMasterPlan(playerId, move, now);
     }
 
     private MatchPlacementResult TryApplyMasterPlan(Guid playerId, MatchMasterPlan move, DateTimeOffset now)
@@ -470,21 +728,6 @@ internal sealed partial class MatchRecord
         });
     }
 
-    public MatchDismantleResult TryDismantle(Guid playerId, MatchDismantle move, DateTimeOffset now)
-    {
-        MatchDismantleResult result = GetTurnRejection(playerId, move.ExpectedRevision, now) switch
-        {
-            MatchPlacementResult.MatchUnavailable => MatchDismantleResult.MatchUnavailable,
-            MatchPlacementResult.StaleRevision => MatchDismantleResult.StaleRevision,
-            MatchPlacementResult.TurnExpired => MatchDismantleResult.TurnExpired,
-            MatchPlacementResult.NotYourTurn => MatchDismantleResult.NotYourTurn,
-            null => TryApplyDismantle(playerId, move, now),
-            _ => throw new InvalidOperationException("Unexpected turn rejection.")
-        };
-
-        return result;
-    }
-
     private MatchDismantleResult TryApplyDismantle(Guid playerId, MatchDismantle move, DateTimeOffset now)
     {
         MatchDismantleResult result;
@@ -574,110 +817,6 @@ internal sealed partial class MatchRecord
         pile.CardCount = pile.TopCardNumber.HasValue ? 1 : 0;
     }
 
-    public MatchDepartureResult TryLeaveMatch(Guid playerId, DateTimeOffset now, bool expireDueTurn = true)
-    {
-        bool accepted = Creation.PlayerIds.Contains(playerId);
-        long previousRevision = _boardRevision;
-        if (accepted && !IsTerminal && _activePlayerIds.Contains(playerId))
-        {
-            if (expireDueTurn)
-            {
-                TryExpireTurn(now);
-            }
-
-            if (!IsTerminal && _activePlayerIds.Contains(playerId))
-            {
-                RemoveActivePlayer(playerId, MatchBoardActionKind.LeftMatch, now);
-            }
-        }
-
-        return new MatchDepartureResult(accepted, _boardRevision != previousRevision);
-    }
-
-    public Guid? TryExpireTurn(DateTimeOffset now, DateTimeOffset? confirmedThrough = null)
-    {
-        Guid? affectedPlayerId = null;
-        if (!IsTerminal && !_recoveryPausedAt.HasValue && !_infrastructurePausedAt.HasValue)
-        {
-            DateTimeOffset cutoff = confirmedThrough.HasValue && confirmedThrough.Value < now
-                ? confirmedThrough.Value : now;
-            Guid expiredPlayerId = _presenceDeadlinesUtc
-                .Where(entry => entry.Value <= cutoff)
-                .OrderBy(entry => entry.Value)
-                .Select(entry => entry.Key)
-                .FirstOrDefault();
-            if (expiredPlayerId != Guid.Empty)
-            {
-                _inactivePlayerIds.Add(expiredPlayerId);
-                RemoveActivePlayer(expiredPlayerId, MatchBoardActionKind.TurnExpired, now);
-                affectedPlayerId = expiredPlayerId;
-            }
-            else if (IsTurnExpired(cutoff))
-            {
-                Guid skippedPlayerId = _currentTurnPlayerId;
-                _presenceDeadlinesUtc.Add(skippedPlayerId, _turnDeadlineUtc!.Value + PresenceGraceDuration);
-                _presenceRevision++;
-                RecordMove(skippedPlayerId, (MatchBoardActionKind.TurnSkipped, 0, null), Array.Empty<int>());
-                AdvanceGameplayRevision();
-                BeginEligibleTurn(GetActivePlayersAfter(skippedPlayerId).First(), now);
-                affectedPlayerId = skippedPlayerId;
-            }
-        }
-
-        return affectedPlayerId;
-    }
-
-    public bool TryConfirmPresence(Guid playerId, DateTimeOffset now)
-    {
-        bool confirmed = !IsTerminal && !_infrastructurePausedAt.HasValue && playerId != _currentTurnPlayerId
-            && !_disconnectedPlayerIds.Contains(playerId)
-            && _presenceDeadlinesUtc.TryGetValue(playerId, out DateTimeOffset deadline) && now < deadline;
-        if (confirmed)
-        {
-            _presenceDeadlinesUtc.Remove(playerId);
-            _presenceRevision++;
-            RecordMove(playerId, (MatchBoardActionKind.PresenceConfirmed, 0, null), Array.Empty<int>());
-            _boardRevision++;
-        }
-
-        return confirmed;
-    }
-
-    public MatchExpulsionVoteResult TryVoteToExpel(Guid voterId, MatchExpulsionVote vote, DateTimeOffset now)
-    {
-        MatchExpulsionVoteResult result;
-        if (LifecycleStatus != MatchLifecycleStatus.Running)
-        {
-            result = MatchExpulsionVoteResult.MatchUnavailable;
-        }
-        else if (IsTurnExpired(now) || HasPresenceExpired(voterId, now) || HasPresenceExpired(vote.TargetPlayerId, now))
-        {
-            result = MatchExpulsionVoteResult.TurnExpired;
-        }
-        else if (vote.ExpectedVotingRevision != _votingRevision)
-        {
-            result = MatchExpulsionVoteResult.StaleVotingRevision;
-        }
-        else if (!_activePlayerIds.Contains(voterId))
-        {
-            result = MatchExpulsionVoteResult.InvalidVoter;
-        }
-        else if (vote.TargetPlayerId == voterId || !_activePlayerIds.Contains(vote.TargetPlayerId))
-        {
-            result = MatchExpulsionVoteResult.InvalidTarget;
-        }
-        else if (_activePlayerIds.Count <= ExpulsionVotesRequired)
-        {
-            result = MatchExpulsionVoteResult.TooFewPlayers;
-        }
-        else
-        {
-            result = RecordExpulsionVote(voterId, vote, now);
-        }
-
-        return result;
-    }
-
     private MatchExpulsionVoteResult RecordExpulsionVote(Guid voterId, MatchExpulsionVote vote, DateTimeOffset now)
     {
         Guid targetId = vote.TargetPlayerId;
@@ -694,7 +833,7 @@ internal sealed partial class MatchRecord
         }
 
         if (!ballot.TryRecord(voterId, vote.Decision != MatchExpulsionDecision.Reject,
-            _activePlayerIds.Count - 1, ExpulsionVotesRequired))
+            _activePlayerIds.Count - 1 - ExpulsionVotesRequired))
         {
             return MatchExpulsionVoteResult.AlreadyVoted;
         }
@@ -721,7 +860,7 @@ internal sealed partial class MatchRecord
         return vote.Decision switch
         {
             MatchExpulsionDecision.Support => vote.BallotId == 0
-                && (ballot is null or { IsRejected: false, AllowsLegacySupport: true }),
+                && (ballot is null or { IsRejected: false, HasLegacySupport: true }),
             MatchExpulsionDecision.Request => (ballot is null or { IsRejected: true })
                 && vote.BallotId == (ballot?.Id ?? 0),
             MatchExpulsionDecision.Accept or MatchExpulsionDecision.Reject => ballot is { IsRejected: false }
@@ -836,7 +975,6 @@ internal sealed partial class MatchRecord
 
     private bool IsRoundBlocked()
     {
-        // A remaining tower gives every player either a placement or a dismantle.
         return _legacyRound ? !_activePlayerIds.Any(CanPlaceAnyModule) : _piles.All(pile => pile.TopCardNumber is null);
     }
 
@@ -898,100 +1036,11 @@ internal sealed partial class MatchRecord
         TryTransition(MatchLifecycleStatus.Finished, now);
     }
 
-    public MatchPrivateHand? ToPrivateHand(Guid playerId)
-    {
-        MatchPrivateHand? hand = null;
-        if (_hands.TryGetValue(playerId, out IReadOnlyList<int>? cards))
-        {
-            hand = new MatchPrivateHand
-            {
-                MatchId = Creation.MatchId,
-                PlayerId = playerId,
-                Cards = cards.ToList(),
-                MasterPlans = _masterPlans[playerId],
-                RecyclesRemaining = _specialActions ? (IsTerminal ? 0 : _remainingRecycles[playerId]) : null,
-                InversionAvailable = _inversions.Contains(playerId),
-                AvailableActions = _specialActions ? ReadAvailableActions(playerId) : null,
-                Revision = _boardRevision,
-                VotingRevision = _votingRevision,
-                VotedExpulsionTargetIds = Creation.PlayerIds.Where(targetId =>
-                    _expulsionVotes.TryGetValue(
-                        targetId,
-                        out MatchExpulsionBallot? ballot) && ballot.HasVoted(playerId))
-                    .ToList()
-            };
-        }
-
-        return hand;
-    }
-
-    public IReadOnlyList<Guid> ReadDisconnectedPlayers()
-    {
-        return _disconnectedPlayerIds.OrderBy(id => id).ToArray();
-    }
-
     private void AdvanceLifecycle(MatchLifecycleStatus status, DateTimeOffset now)
     {
         LifecycleStatus = status;
         LifecycleRevision++;
         LifecycleUpdatedAt = now;
-    }
-
-    public bool TrySetConnected(Guid playerId, bool isConnected, DateTimeOffset now)
-    {
-        bool changed = false;
-        if (!IsTerminal && _activePlayerIds.Contains(playerId))
-        {
-            changed = isConnected ? _disconnectedPlayerIds.Remove(playerId) : _disconnectedPlayerIds.Add(playerId);
-            if (changed)
-            {
-                AdvanceLifecycle(GetConnectedLifecycle(), now);
-            }
-        }
-
-        return changed;
-    }
-
-    public MatchReconnectResult TryReconnect(Guid playerId, DateTimeOffset now)
-    {
-        MatchReconnectResult result = MatchReconnectResult.Rejected;
-        if (!IsTerminal && _activePlayerIds.Contains(playerId)
-            && !HasPresenceExpired(playerId, _infrastructurePausedAt ?? _recoveryPausedAt ?? now))
-        {
-            if (_disconnectedPlayerIds.Remove(playerId))
-            {
-                ResumeAfterRecovery(now);
-                AdvanceLifecycle(GetConnectedLifecycle(), now);
-                result = MatchReconnectResult.Reconnected;
-            }
-            else
-            {
-                result = MatchReconnectResult.AlreadyConnected;
-            }
-        }
-
-        return result;
-    }
-
-    public bool PauseForRecovery(DateTimeOffset lastEvent, bool preserveTurn = false)
-    {
-        bool paused = !IsTerminal && !_recoveryPausedAt.HasValue;
-        if (paused)
-        {
-            _disconnectedPlayerIds.UnionWith(_activePlayerIds);
-            _recoveryPausedAt = lastEvent;
-            _preserveTurnAfterRestart = preserveTurn;
-            if (!preserveTurn && !_infrastructurePausedAt.HasValue)
-            {
-                _turnDeadlineUtc = null;
-            }
-
-            _turnRevision++;
-            AdvanceGameplayRevision();
-            AdvanceLifecycle(MatchLifecycleStatus.Suspended, lastEvent);
-        }
-
-        return paused;
     }
 
     private void ResumeAfterRecovery(DateTimeOffset now)
@@ -1020,7 +1069,6 @@ internal sealed partial class MatchRecord
             return;
         }
 
-        // Legacy recovery entries did not store the live turn deadline.
         RestoreLegacyRecovery(now, pausedAt);
     }
 
@@ -1045,24 +1093,6 @@ internal sealed partial class MatchRecord
     {
         return _infrastructurePausedAt.HasValue || _disconnectedPlayerIds.Count == _activePlayerIds.Count
             ? MatchLifecycleStatus.Suspended : MatchLifecycleStatus.Running;
-    }
-
-    public bool SetInfrastructureAvailability(bool available, DateTimeOffset observedAt, DateTimeOffset now)
-    {
-        bool changed = false;
-        if (!IsTerminal)
-        {
-            changed = available ? ResumeInfrastructure(now) : PauseInfrastructure(observedAt);
-            if (changed)
-            {
-                _turnRevision++;
-                _presenceRevision++;
-                AdvanceGameplayRevision();
-                AdvanceLifecycle(GetConnectedLifecycle(), now);
-            }
-        }
-
-        return changed;
     }
 
     private bool PauseInfrastructure(DateTimeOffset observedAt)
@@ -1106,31 +1136,6 @@ internal sealed partial class MatchRecord
     {
         long ticks = Math.Clamp((deadline - pausedAt).Ticks, 0, maximum.Ticks);
         return TimeSpan.FromTicks(ticks);
-    }
-
-    public bool IsInfrastructureSuspended => _infrastructurePausedAt.HasValue;
-
-    public bool IsTerminal => LifecycleStatus is MatchLifecycleStatus.Finished or MatchLifecycleStatus.Cancelled;
-
-    public bool TryTransition(MatchLifecycleStatus next, DateTimeOffset changedAtUtc)
-    {
-        bool changed = false;
-        if (!IsTerminal && (next is MatchLifecycleStatus.Finished or MatchLifecycleStatus.Cancelled))
-        {
-            _turnDeadlineUtc = null;
-            _infrastructurePausedAt = null;
-            _turnRevision++;
-            if (_specialActions)
-            {
-                DiscardRoundRewards();
-            }
-
-            ClearTransientGroups();
-            AdvanceLifecycle(next, changedAtUtc);
-            changed = true;
-        }
-
-        return changed;
     }
     private void ClearTransientGroups()
     {

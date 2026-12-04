@@ -33,7 +33,6 @@ internal static class ServerNetTcpTransport
             throw StartupConfigurationError.Create("The operating system does not support the configured IP family.");
         }
 
-        // Keep the validated NetTCP listener as the only listener.
         IConfiguration endpointConfiguration = new ConfigurationBuilder().Build();
         host.ConfigureKestrel(options => options.Configure(endpointConfiguration));
         host.PreferHostingUrls(false);
@@ -89,17 +88,6 @@ internal static class ServerNetTcpTransport
         return binding;
     }
 
-    private static void ConfigureServiceHost<T>(IServiceBuilder services, ILogger<ServiceDispatchErrors> logger,
-        X509Certificate2 certificate) where T : class
-    {
-        services.ConfigureServiceHostBase<T>(host =>
-        {
-            host.Credentials.ServiceCertificate.Certificate = certificate;
-            ConfigureSerializers(host.Description);
-            host.Description.Behaviors.Add(new ServiceDispatchErrors(logger));
-        });
-    }
-
     internal static void ConfigureSerializers(ServiceDescription description)
     {
         foreach (ServiceEndpoint endpoint in description.Endpoints)
@@ -114,5 +102,16 @@ internal static class ServerNetTcpTransport
                 }
             }
         }
+    }
+
+    private static void ConfigureServiceHost<T>(IServiceBuilder services, ILogger<ServiceDispatchErrors> logger,
+        X509Certificate2 certificate) where T : class
+    {
+        services.ConfigureServiceHostBase<T>(host =>
+        {
+            host.Credentials.ServiceCertificate.Certificate = certificate;
+            ConfigureSerializers(host.Description);
+            host.Description.Behaviors.Add(new ServiceDispatchErrors(logger));
+        });
     }
 }

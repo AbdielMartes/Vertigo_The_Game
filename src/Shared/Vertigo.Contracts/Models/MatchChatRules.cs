@@ -11,7 +11,10 @@ public static class MatchChatRules
     private const string Punctuation = " .,;:¿?¡!-'()";
     private const string CombiningMarks = "\u0301\u0303\u0308";
 
-    public static bool CanSend(string? message) => Validate(message).IsValid;
+    public static bool CanSend(string? message)
+    {
+        return Validate(message).IsValid;
+    }
 
     public static ChatValidation Validate(string? message)
     {
@@ -66,6 +69,7 @@ public static class MatchChatRules
 
     private static bool IsAllowed(char character)
     {
-        return char.IsAsciiLetterOrDigit(character) || SpanishLetters.Contains(character) || Punctuation.Contains(character);
+        return char.IsAsciiLetterOrDigit(character) || SpanishLetters.Contains(character) || Punctuation.Contains(
+            character);
     }
 }

@@ -63,8 +63,31 @@ internal sealed partial class WindowsDeviceVault : IDeviceVault
         }
     }
 
-    public bool Remove(string key) =>
-        CredDelete(Prefix + key, Generic, 0) || Marshal.GetLastPInvokeError() == NotFound;
+    public bool Remove(string key)
+    {
+        return CredDelete(Prefix + key, Generic, 0) || Marshal.GetLastPInvokeError() == NotFound;
+    }
+
+    [LibraryImport(Library)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CredGetSessionTypes(int count, ref int maximumPersist);
+
+    [LibraryImport(Library, EntryPoint = "CredReadW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CredRead(string target, int type, int flags, out IntPtr credential);
+
+    [LibraryImport(Library, EntryPoint = "CredWriteW", StringMarshalling = StringMarshalling.Utf16,
+        SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CredWrite(ref Credential credential, int flags);
+
+    [LibraryImport(Library, EntryPoint = "CredDeleteW", StringMarshalling = StringMarshalling.Utf16,
+        SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CredDelete(string target, int type, int flags);
+
+    [LibraryImport(Library)]
+    private static partial void CredFree(IntPtr credential);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Credential
@@ -82,23 +105,4 @@ internal sealed partial class WindowsDeviceVault : IDeviceVault
         public IntPtr TargetAlias;
         public IntPtr Username;
     }
-
-    [LibraryImport(Library)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CredGetSessionTypes(int count, ref int maximumPersist);
-
-    [LibraryImport(Library, EntryPoint = "CredReadW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CredRead(string target, int type, int flags, out IntPtr credential);
-
-    [LibraryImport(Library, EntryPoint = "CredWriteW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CredWrite(ref Credential credential, int flags);
-
-    [LibraryImport(Library, EntryPoint = "CredDeleteW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CredDelete(string target, int type, int flags);
-
-    [LibraryImport(Library)]
-    private static partial void CredFree(IntPtr credential);
 }

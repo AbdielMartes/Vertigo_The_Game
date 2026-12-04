@@ -8,22 +8,33 @@ using Vertigo.Client.Networking.Transport;
 
 namespace Vertigo.Client.UI.Utilities.Settings.Services;
 
-public sealed class PreLoginConnection(
-    ActiveServerConnection active, IServerAvailabilityProbe probe, ISessionTransportCleaner cleaner)
+public sealed class PreLoginConnection
 {
+    private readonly ActiveServerConnection _active;
+    private readonly IServerAvailabilityProbe _probe;
+    private readonly ISessionTransportCleaner _cleaner;
+
     private readonly object _probeGate = new();
     private Task _probeTail = Task.CompletedTask;
 
-    public ServerDestination? Destination => active.Destination;
+    public ServerDestination? Destination => _active.Destination;
+
+    public PreLoginConnection(ActiveServerConnection active, IServerAvailabilityProbe probe,
+        ISessionTransportCleaner cleaner)
+    {
+        _active = active;
+        _probe = probe;
+        _cleaner = cleaner;
+    }
 
     public TransportOperation? TryReserveAccess(string? token = null)
     {
-        return active.TryReserveAccess(token);
+        return _active.TryReserveAccess(token);
     }
 
     public void InvalidateVerification(TransportOperation reservation)
     {
-        active.InvalidateVerification(reservation);
+        _active.InvalidateVerification(reservation);
     }
 
     internal Task<ClientResult<bool>> CheckAsync(ClientNetTcpTransport candidate, CancellationToken cancellation)
@@ -68,13 +79,13 @@ public sealed class PreLoginConnection(
 
     private Task<ClientResult<bool>> ProbeAsync(ClientNetTcpTransport candidate, CancellationToken cancellation)
     {
-        return Task.Run(() => probe.Check(candidate, cancellation), cancellation);
+        return Task.Run(() => _probe.Check(candidate, cancellation), cancellation);
     }
 
     private async Task<ConnectionAttempt> ConnectCoreAsync(ClientNetTcpTransport candidate,
         (Func<bool> IsCurrent, Func<bool> Save) actions, CancellationToken cancellation)
     {
-        using ServerConnectionChange? change = active.TryBeginChange();
+        using ServerConnectionChange? change = _active.TryBeginChange();
         ConnectionAttempt attempt = new(ConnectionOutcome.Busy);
         if (change is not null)
         {
@@ -98,14 +109,13 @@ public sealed class PreLoginConnection(
         return attempt;
     }
 
-    // The UI continuation owns the edit revision and commits synchronously after the final revision check.
     private async Task<ConnectionAttempt> CommitAsync(ClientNetTcpTransport candidate,
         ServerConnectionChange change, Func<bool> save)
     {
         ConnectionOutcome outcome = ConnectionOutcome.SaveFailed;
         if (save())
         {
-            bool hadActiveServer = active.Destination is not null;
+            bool hadActiveServer = _active.Destination is not null;
             change.Activate(candidate);
             outcome = ConnectionOutcome.Connected;
             if (hadActiveServer)
@@ -121,7 +131,7 @@ public sealed class PreLoginConnection(
     {
         try
         {
-            cleaner.DisconnectAll();
+            _cleaner.DisconnectAll();
         }
         catch (Exception ex)
         {

@@ -15,26 +15,50 @@ public sealed class MatchPileRow : ViewModelBase
 
     public bool IsCompatible
     {
-        get => _isCompatible;
-        set => SetProperty(ref _isCompatible, value);
+        get
+        {
+            return _isCompatible;
+        }
+        set
+        {
+            SetProperty(ref _isCompatible, value);
+        }
     }
 
     public bool IsPlanCompatible
     {
-        get => _isPlanCompatible;
-        set => SetProperty(ref _isPlanCompatible, value);
+        get
+        {
+            return _isPlanCompatible;
+        }
+        set
+        {
+            SetProperty(ref _isPlanCompatible, value);
+        }
     }
 
     public bool CanDismantle
     {
-        get => _canDismantle;
-        set => SetProperty(ref _canDismantle, value);
+        get
+        {
+            return _canDismantle;
+        }
+        set
+        {
+            SetProperty(ref _canDismantle, value);
+        }
     }
 
     public string CompatibilityText
     {
-        get => _compatibilityText;
-        set => SetProperty(ref _compatibilityText, value);
+        get
+        {
+            return _compatibilityText;
+        }
+        set
+        {
+            SetProperty(ref _compatibilityText, value);
+        }
     }
 
     public bool IsEmpty => !TopCardNumber.HasValue;

@@ -62,7 +62,6 @@ else
         Require(inviteeNotifications.Subscribe(inviteeToken), "Invitee notification subscription was rejected.");
         Console.WriteLine("Registered accounts: AUTHENTICATED, FRIENDS, INVITEE ONLINE");
 
-        // Positive scenario: the server must authorize admission to a PRIVATE room.
         liveLobbyCode = hostLobby.CreateLobby(false, 2, hostToken);
         ClientResult<List<FriendEntry>> eligible = host.GetRequiredService<ILobbyInvitationClient>()
             .GetInvitableFriends(liveLobbyCode, hostToken);
@@ -90,8 +89,6 @@ else
         Require(hostLobby.LeaveLobby(liveLobbyCode, hostToken), "Host failed to leave private room.");
         liveLobbyCode = null;
 
-        // Negative scenario: an already issued invitation must not admit the player
-        // after the host closes the room, even if a stale UI item remains visible.
         closedLobbyCode = hostLobby.CreateLobby(false, 2, hostToken);
         SendInvitation(owner, closedLobbyCode, inviteeSession.PlayerId);
         Require(HasInvitation(invitee, closedLobbyCode, inviteeToken), "Second invitation was not created.");
@@ -153,7 +150,6 @@ else
     }
     catch (Exception ex)
     {
-        // Never print session tokens or passwords.
         await Console.Error.WriteLineAsync(SmokeDiagnostic.Describe("Private invitation and friendship", ex));
         exitCode = 1;
     }
@@ -202,7 +198,7 @@ static UserSession Login(ServiceProvider provider, string username, string passw
         new LoginCredentials { Username = username, Password = password });
     Require(result.IsSuccess && result.Value is not null && !result.Value.IsGuest,
         $"Registered test account login failed: {result.Failure}, {SmokeDiagnostic.KnownCode(result.ErrorCode)}.");
-    return result.Value!;
+    return result.Value;
 }
 
 static void EnsureFriendship(RegisteredClient owner, RegisteredClient other)
@@ -210,7 +206,7 @@ static void EnsureFriendship(RegisteredClient owner, RegisteredClient other)
     IFriendshipClient ownerFriends = owner.Provider.GetRequiredService<IFriendshipClient>();
     ClientResult<List<FriendEntry>> friends = ownerFriends.GetFriends(owner.Session.Token);
     Require(friends.IsSuccess && friends.Value is not null, "Could not read host friendships.");
-    bool areFriends = friends.Value!.Any(friend => friend.PlayerId == other.Session.PlayerId);
+    bool areFriends = friends.Value.Any(friend => friend.PlayerId == other.Session.PlayerId);
     if (!areFriends)
     {
         ClientResult<PlayerRelation> request = ownerFriends.SendFriendRequest(
@@ -254,14 +250,14 @@ static int CountPendingRequestsFrom(IFriendshipClient client, UserSession recipi
 {
     ClientResult<List<FriendshipInvitationEntry>> result = client.GetPendingFriendRequests(recipient.Token);
     Require(result.IsSuccess && result.Value is not null, "Could not read pending friendship requests.");
-    return result.Value!.Count(request => request.SenderId == sender.PlayerId);
+    return result.Value.Count(request => request.SenderId == sender.PlayerId);
 }
 
 static PlayerRelation? FindRelation(IFriendshipClient client, UserSession viewer, UserSession target)
 {
     ClientResult<List<PlayerSearchEntry>> result = client.SearchPlayers(target.Username, viewer.Token);
     Require(result.IsSuccess && result.Value is not null, "Player search failed.");
-    return result.Value!.SingleOrDefault(entry => entry.PlayerId == target.PlayerId)?.Relation;
+    return result.Value.SingleOrDefault(entry => entry.PlayerId == target.PlayerId)?.Relation;
 }
 
 static void SendInvitation(RegisteredClient owner, string code, Guid inviteeId)
@@ -281,7 +277,7 @@ static bool HasInvitation(ServiceProvider invitee, string code, string inviteeTo
     ClientResult<List<LobbyInvitationEntry>> result = invitee.GetRequiredService<ILobbyInvitationClient>()
         .GetPendingLobbyInvitations(inviteeToken);
     Require(result.IsSuccess && result.Value is not null, "Could not query pending invitations.");
-    return result.Value!.Any(entry => string.Equals(entry.LobbyCode, code, StringComparison.OrdinalIgnoreCase));
+    return result.Value.Any(entry => string.Equals(entry.LobbyCode, code, StringComparison.OrdinalIgnoreCase));
 }
 
 static void LogoutQuietly(ServiceProvider provider)
@@ -292,10 +288,8 @@ static void LogoutQuietly(ServiceProvider provider)
     }
     catch (CommunicationException)
     {
-        // Connection may already be gone during best-effort cleanup.
     }
     catch (TimeoutException)
     {
-        // Connection may already be gone during best-effort cleanup.
     }
 }

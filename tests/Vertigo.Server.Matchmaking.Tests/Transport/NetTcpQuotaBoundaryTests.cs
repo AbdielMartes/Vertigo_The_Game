@@ -4,11 +4,11 @@ using System.Net.Sockets;
 using System.ServiceModel;
 using System.ServiceModel.Description;
 using CoreWCF.Configuration;
+using ServerSerializer = CoreWCF.Description.DataContractSerializerOperationBehavior;
 using Microsoft.AspNetCore.Builder;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Endpoints;
 using Vertigo.Server.Host.Transport;
-using ServerSerializer = CoreWCF.Description.DataContractSerializerOperationBehavior;
 
 namespace Vertigo.Server.Matchmaking.Tests.Transport;
 

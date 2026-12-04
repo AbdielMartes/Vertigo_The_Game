@@ -59,7 +59,8 @@ public sealed class LegacyMatchRecoveryTests
         MatchSyncUpdate? update = game.ReadUpdate(creation.MatchId, creation.InitialHostPlayerId, null);
         Assert.NotNull(update);
         MatchObservation board = MatchReads.Observe(update).Board;
-        MatchPrivateHand[] hands = players.Select(player => game.GetPrivateHand(creation.MatchId, player)!).ToArray();
+        MatchPrivateHand[] hands = players.Select(player => TestValue.Require(game.GetPrivateHand(creation.MatchId,
+            player))).ToArray();
         Assert.Equal(players, hands.Select(hand => hand.PlayerId));
         Assert.All(hands, hand => Assert.Equal(board.Revision, hand.Revision));
         var lifecycle = game.ReadLifecycle(creation.MatchId);

@@ -1,10 +1,21 @@
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.Game.Matches.Implementations;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
 public sealed class MatchPresenceTests
 {
+    [Fact]
+    public void ReadDisconnectedPlayers_UnknownMatch_ReturnsEmptyCollection()
+    {
+        InMemoryMatchSessionStarter registry = new(TimeProvider.System);
+
+        IReadOnlyList<Guid> players = registry.ReadDisconnectedPlayers(Guid.Empty);
+
+        Assert.Empty(players);
+    }
+
     [Fact]
     public void TryDisconnect_OnePlayer_MatchRemainsRunning()
     {
@@ -17,7 +28,7 @@ public sealed class MatchPresenceTests
     }
 
     [Fact]
-    public void TryDisconnect_AllPlayers_SuspendsMatch()
+    public void TryDisconnect_AllPlayers_MatchesReadLifecycleSuspended()
     {
         InMemoryMatchSessionStarter registry = new(TimeProvider.System);
         (MatchCreation match, Guid first, Guid second) = Start(registry);
@@ -26,11 +37,22 @@ public sealed class MatchPresenceTests
         registry.TryDisconnect(match.MatchId, second);
 
         Assert.Equal(MatchLifecycleStatus.Suspended, registry.ReadLifecycle(match.MatchId)?.Status);
+    }
+
+    [Fact]
+    public void TryDisconnect_AllPlayers_MatchesReadLifecycle()
+    {
+        InMemoryMatchSessionStarter registry = new(TimeProvider.System);
+        (MatchCreation match, Guid first, Guid second) = Start(registry);
+
+        registry.TryDisconnect(match.MatchId, first);
+        registry.TryDisconnect(match.MatchId, second);
+
         Assert.Equal(3, registry.ReadLifecycle(match.MatchId)?.Revision);
     }
 
     [Fact]
-    public void TryReconnect_SuspendedMatch_RestoresRunning()
+    public void TryReconnect_SuspendedMatch_MatchesRestoredReconnected()
     {
         InMemoryMatchSessionStarter registry = new(TimeProvider.System);
         (MatchCreation match, Guid first, Guid second) = Start(registry);
@@ -40,7 +62,31 @@ public sealed class MatchPresenceTests
         MatchReconnectResult restored = registry.TryReconnect(match.MatchId, first);
 
         Assert.Equal(MatchReconnectResult.Reconnected, restored);
+    }
+
+    [Fact]
+    public void TryReconnect_SuspendedMatch_MatchesReadLifecycleRunning()
+    {
+        InMemoryMatchSessionStarter registry = new(TimeProvider.System);
+        (MatchCreation match, Guid first, Guid second) = Start(registry);
+        registry.TryDisconnect(match.MatchId, first);
+        registry.TryDisconnect(match.MatchId, second);
+
+        MatchReconnectResult restored = registry.TryReconnect(match.MatchId, first);
+
         Assert.Equal(MatchLifecycleStatus.Running, registry.ReadLifecycle(match.MatchId)?.Status);
+    }
+
+    [Fact]
+    public void TryReconnect_SuspendedMatch_MatchesReadDisconnectedPlayers()
+    {
+        InMemoryMatchSessionStarter registry = new(TimeProvider.System);
+        (MatchCreation match, Guid first, Guid second) = Start(registry);
+        registry.TryDisconnect(match.MatchId, first);
+        registry.TryDisconnect(match.MatchId, second);
+
+        MatchReconnectResult restored = registry.TryReconnect(match.MatchId, first);
+
         Assert.Equal(new[] { second }, registry.ReadDisconnectedPlayers(match.MatchId));
     }
 
@@ -51,7 +97,7 @@ public sealed class MatchPresenceTests
         (MatchCreation match, Guid first, Guid second) = Start(registry);
         registry.TryDisconnect(match.MatchId, first);
         registry.TryReconnect(match.MatchId, first);
-        long revision = registry.ReadLifecycle(match.MatchId)!.Value.Revision;
+        long revision = TestValue.Require(registry.ReadLifecycle(match.MatchId)).Revision;
 
         Assert.Equal(MatchReconnectResult.AlreadyConnected, registry.TryReconnect(match.MatchId, first));
         Assert.Equal(revision, registry.ReadLifecycle(match.MatchId)?.Revision);
@@ -74,7 +120,7 @@ public sealed class MatchPresenceTests
         (MatchCreation match, Guid first, Guid second) = Start(registry);
         registry.TryDisconnect(match.MatchId, first);
         registry.TryFinish(match.MatchId);
-        long revision = registry.ReadLifecycle(match.MatchId)!.Value.Revision;
+        long revision = TestValue.Require(registry.ReadLifecycle(match.MatchId)).Revision;
 
         Assert.Equal(MatchReconnectResult.Rejected, registry.TryReconnect(match.MatchId, first));
         Assert.Equal(revision, registry.ReadLifecycle(match.MatchId)?.Revision);

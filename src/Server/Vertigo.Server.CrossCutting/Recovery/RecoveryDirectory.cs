@@ -29,7 +29,9 @@ public sealed class RecoveryDirectory : IDisposable
 
     public static void Write<T>(string path, T value)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string directory = Path.GetDirectoryName(path)
+            ?? throw new ArgumentException("A recovery file requires a parent directory.", nameof(path));
+        Directory.CreateDirectory(directory);
         string temporaryPath = path + ".pending";
         FileStreamOptions options = new()
         {

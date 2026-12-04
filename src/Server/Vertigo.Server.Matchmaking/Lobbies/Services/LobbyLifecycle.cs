@@ -23,8 +23,10 @@ public sealed class LobbyLifecycle
         return new LobbyCreation(isPublic, maxPlayers, createdAtUtc);
     }
 
-    internal Task WaitForHostReconnectAsync(CancellationToken cancellation) =>
-        Task.Delay(HostReconnectGrace, _timeProvider, cancellation);
+    internal Task WaitForHostReconnectAsync(CancellationToken cancellation)
+    {
+        return Task.Delay(HostReconnectGrace, _timeProvider, cancellation);
+    }
 
     internal LobbyState CreateLobby(string lobbyCode, LobbyConnection host, LobbyCreation creation)
     {

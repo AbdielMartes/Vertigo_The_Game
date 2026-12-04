@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Vertigo.Registration;
+using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Entities.Identity;
 
 namespace Vertigo.Server.DataAccess.Access;
@@ -21,9 +22,10 @@ internal static class VerifiedAccessModel
             pending.Property(row => row.Purpose).HasConversion<byte>();
             pending.Property(row => row.Username).HasMaxLength(RegistrationRules.UsernameMaximumLength);
             pending.Property(row => row.Email).HasMaxLength(RegistrationRules.EmailMaximumLength);
-            pending.Property(row => row.PasswordHash).HasMaxLength(256);
-            pending.Property(row => row.PasswordSalt).HasMaxLength(128);
-            pending.Property(row => row.SecurityBinding).HasMaxLength(32).IsFixedLength();
+            pending.Property(row => row.PasswordHash).HasMaxLength(VertigoDatabaseContext.PasswordHashMaximumLength);
+            pending.Property(row => row.PasswordSalt).HasMaxLength(VertigoDatabaseContext.PasswordSaltMaximumLength);
+            pending.Property(row => row.SecurityBinding).HasMaxLength(VertigoDatabaseContext.SecurityBindingLength)
+                .IsFixedLength();
             pending.Property(row => row.Language).HasMaxLength(2).IsUnicode(false);
             pending.HasIndex(row => row.ExpiresAtUtc);
         });
@@ -32,8 +34,10 @@ internal static class VerifiedAccessModel
         {
             trust.ToTable("TrustedDevices");
             trust.HasKey(row => new { row.PlayerId, row.CredentialKey });
-            trust.Property(row => row.CredentialKey).HasMaxLength(64).IsUnicode(false).IsFixedLength();
-            trust.Property(row => row.SecurityBinding).HasMaxLength(32).IsFixedLength();
+            trust.Property(row => row.CredentialKey).HasMaxLength(VertigoDatabaseContext.CredentialKeyLength)
+                .IsUnicode(false).IsFixedLength();
+            trust.Property(row => row.SecurityBinding).HasMaxLength(VertigoDatabaseContext.SecurityBindingLength)
+                .IsFixedLength();
             trust.HasIndex(row => row.ExpiresAtUtc);
             trust.HasOne<Player>().WithMany().HasForeignKey(row => row.PlayerId).OnDelete(DeleteBehavior.Cascade);
         });

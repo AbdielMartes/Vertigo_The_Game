@@ -12,13 +12,6 @@ public sealed partial class MatchViewModel
 {
     private const int VisibleMoveLimit = 4;
 
-    private enum SpecialAction
-    {
-        None,
-        Recycle,
-        Inversion
-    }
-
     private SpecialAction _specialAction;
     private long _specialActionRevision;
 
@@ -49,7 +42,7 @@ public sealed partial class MatchViewModel
         get
         {
             string key = "Match.Action.InversionNotEarned";
-            if (InversionAvailable)
+            if (IsInversionAvailable)
             {
                 key = "Match.Action.InversionReady";
             }
@@ -70,6 +63,8 @@ public sealed partial class MatchViewModel
     public bool ShowDeckResource => _remainingDeckModules.HasValue;
     public string ActionStatusText => ReadActionStatusKey() is { Length: > 0 } key ? _text.Get(key) : string.Empty;
 
+    private bool CanDismantlePile => !IsSpecialActionSelected && !_hasLegalPlacement;
+
     private bool CanInspectRecycle()
     {
         return CanInspectSpecialAction() && !IsRecycling;
@@ -77,7 +72,7 @@ public sealed partial class MatchViewModel
 
     private bool CanInspectInversion()
     {
-        return CanInspectSpecialAction() && InversionAvailable && !IsInverting;
+        return CanInspectSpecialAction() && IsInversionAvailable && !IsInverting;
     }
 
     private bool CanInspectSpecialAction()
@@ -181,14 +176,19 @@ public sealed partial class MatchViewModel
         bool canAct = CanSubmitTurn() && !IsRecycling;
         bool assess = canAct && SelectedCard?.CardNumber is not null;
         bool canPlan = assess && HasMasterPlans && !IsSpecialActionSelected;
-        bool canDismantle = canAct && !IsSpecialActionSelected && !_hasLegalPlacement;
+        bool canDismantle = canAct && CanDismantlePile;
         foreach (MatchPileRow pile in Piles)
         {
-            pile.IsCompatible = assess && !HasMasterPlanDraft && IsSelectedModuleCompatible(pile);
+            pile.IsCompatible = assess && IsDirectPlacementCompatible(pile);
             pile.IsPlanCompatible = canPlan && CanAppendToPlanAt(pile);
             pile.CanDismantle = canDismantle && !pile.IsEmpty;
             pile.CompatibilityText = DescribePile(pile, assess);
         }
+    }
+
+    private bool IsDirectPlacementCompatible(MatchPileRow pile)
+    {
+        return !HasMasterPlanDraft && IsSelectedModuleCompatible(pile);
     }
 
     private bool CanAppendToPlanAt(MatchPileRow pile)
@@ -234,9 +234,9 @@ public sealed partial class MatchViewModel
         {
             key = "Match.Action.Pending";
         }
-        else if (!NeedsReconnect && !_infrastructureSuspended && !MatchUnavailable && !Results.HasFinalResult)
+        else if (!NeedsReconnect && !_isInfrastructureSuspended && !MatchUnavailable && !Results.HasFinalResult)
         {
-            if (WasLastLocalMoveBlocked())
+            if (IsLastLocalMoveBlocked())
             {
                 key = "Match.Action.Skipped";
             }
@@ -249,7 +249,7 @@ public sealed partial class MatchViewModel
         return key;
     }
 
-    private bool WasLastLocalMoveBlocked()
+    private bool IsLastLocalMoveBlocked()
     {
         return _session?.PlayerId is { } player && !_isMyTurn
             && _recentMoves.LastOrDefault(move =>
@@ -316,11 +316,18 @@ public sealed partial class MatchViewModel
         long oldest = rows.Count == 0 ? 1 : rows.Min(move => move.Revision);
         foreach (MatchRoundSummary round in RoundSummaries)
         {
-            if (round.ClosedWithoutMoves && round.GlobalClosureRevision is long revision && revision >= oldest)
+            if (round.IsClosedWithoutMoves && round.GlobalClosureRevision is long revision && revision >= oldest)
             {
                 rows.Add(new MatchMoveRow(string.Format(_text.Get("Match.Move.GlobalClosure"), round.RoundNumber),
                     revision));
             }
         }
+    }
+
+    private enum SpecialAction
+    {
+        None,
+        Recycle,
+        Inversion
     }
 }

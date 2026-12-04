@@ -6,9 +6,6 @@ namespace Vertigo.Client.Networking.Results;
 [DebuggerDisplay("{ToString(),nq}")]
 public sealed class ClientResult<TValue>
 {
-    private ClientResult()
-    {
-    }
 
     public bool IsSuccess { get; private set; }
 
@@ -21,6 +18,9 @@ public sealed class ClientResult<TValue>
     public string MessageKey { get; private set; } = string.Empty;
 
     public bool IsConnectionFailure => CommunicationFailureClassifier.CanReconnect(Failure);
+    private ClientResult()
+    {
+    }
 
     public static ClientResult<TValue> Success(TValue value)
     {

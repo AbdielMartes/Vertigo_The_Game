@@ -3,20 +3,21 @@
              xmlns:vm="using:Vertigo.Client.UI.ViewModels"
              xmlns:rows="using:Vertigo.Client.UI.ViewModels.Presentation"
              x:Class="Vertigo.Client.UI.Views.MatchResultsView"
-             x:Name="resultView"
              x:DataType="vm:MatchResultsViewModel"
              x:CompileBindings="True"
+             x:Name="resultView"
              IsVisible="{Binding HasResults}">
     <Border Classes="access-form" Padding="16">
         <StackPanel Spacing="16">
             <StackPanel IsVisible="{Binding HasFinalResult}" Spacing="14">
                 <Border Classes="home-header" CornerRadius="{DynamicResource RadiusSmall}">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                        <Path Classes="vertigo-icon" Data="{StaticResource IconTrophy}"
-                              Stroke="{DynamicResource ColorTextOnAccent}" IsVisible="{Binding IsLocalWinner}"/>
+                        <Path Classes="vertigo-icon" IsVisible="{Binding IsLocalWinner}"
+                              Data="{StaticResource IconTrophy}" Stroke="{DynamicResource ColorTextOnAccent}"/>
                         <StackPanel Grid.Column="1" Spacing="3">
-                            <TextBlock Classes="vertigo-title match-header-ink" Text="{Binding ResultTitle}" TextWrapping="Wrap"/>
-                            <TextBlock Classes="match-header-ink" Text="{Binding ResultDetail}" TextWrapping="Wrap"/>
+                            <TextBlock Classes="vertigo-title match-header-ink" TextWrapping="Wrap"
+                                       Text="{Binding ResultTitle}"/>
+                            <TextBlock Classes="match-header-ink" TextWrapping="Wrap" Text="{Binding ResultDetail}"/>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -31,32 +32,51 @@
                                     Classes.local="{Binding IsLocal}" Margin="0,0,6,6">
                                 <StackPanel Spacing="6">
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
-                                        <TextBlock Classes="vertigo-label" Text="{Binding Position, StringFormat='#{0}', TargetNullValue=''}"/>
-                                        <Path Grid.Column="1" Classes="vertigo-icon" Data="{StaticResource IconCrown}"
-                                              IsVisible="{Binding IsWinner}" Stroke="{DynamicResource ColorAccentPressed}"
-                                              AutomationProperties.Name="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).WinnerIconText}"/>
+                                        <TextBlock Classes="vertigo-label"
+                                                   Text="{Binding Position, StringFormat='#{0}', TargetNullValue=''}"/>
+                                        <Path
+                                            Grid.Column="1"
+                                            AutomationProperties.Name="{Binding
+                                                 #resultView.((vm:MatchResultsViewModel)DataContext).WinnerIconText}"
+                                            Classes="vertigo-icon"
+                                            IsVisible="{Binding IsWinner}"
+                                            Data="{StaticResource IconCrown}"
+                                            Stroke="{DynamicResource ColorAccentPressed}"/>
                                     </Grid>
-                                    <Grid Height="112" IsVisible="{Binding !#resultView.((vm:MatchResultsViewModel)DataContext).IsEarlyAbandonment}">
+                                    <Grid IsVisible="{Binding
+                                             !#resultView.((vm:MatchResultsViewModel)DataContext).IsEarlyAbandonment}"
+                                          Height="112">
                                         <Path Data="{StaticResource MatchTowerFacade}" Fill="{Binding TowerBrush}"
                                               Stroke="{DynamicResource ColorTextOnAccent}" StrokeThickness="0.7"
                                               Width="44" Height="{Binding TowerHeight}" Stretch="Fill"
                                               HorizontalAlignment="Center" VerticalAlignment="Bottom"/>
                                     </Grid>
                                     <Border Height="3" CornerRadius="1" Background="{Binding TowerBrush}"/>
-                                    <Image Width="32" Height="32" Source="{Binding Avatar}" HorizontalAlignment="Center"/>
-                                    <TextBlock Classes="vertigo-label" Text="{Binding Username}"
-                                               TextWrapping="Wrap" TextAlignment="Center"/>
-                                    <TextBlock Classes="vertigo-secondary" TextAlignment="Center" IsVisible="{Binding IsLocal}"
-                                               Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).LocalPlayerText}"/>
-                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding HasBuiltFloors}">
+                                    <Image Width="32" Height="32" Source="{Binding Avatar}"
+                                           HorizontalAlignment="Center"/>
+                                    <TextBlock Classes="vertigo-label" TextWrapping="Wrap"
+                                               TextAlignment="Center" Text="{Binding Username}"/>
+                                    <TextBlock Classes="vertigo-secondary" IsVisible="{Binding IsLocal}"
+                                               TextAlignment="Center"
+                                               Text="{Binding
+                                                #resultView.((vm:MatchResultsViewModel)DataContext).LocalPlayerText}"/>
+                                    <Grid IsVisible="{Binding HasBuiltFloors}" ColumnDefinitions="*,Auto"
+                                          ColumnSpacing="6">
                                         <TextBlock Classes="vertigo-secondary" TextWrapping="Wrap"
-                                                   Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).FinalBuiltFloorsText}"/>
-                                        <TextBlock Grid.Column="1" Classes="vertigo-label" Text="{Binding BuiltFloors}"/>
+                                                   Text="{Binding
+                                           #resultView.((vm:MatchResultsViewModel)DataContext).FinalBuiltFloorsText}"/>
+                                        <TextBlock Grid.Column="1" Classes="vertigo-label"
+                                                   Text="{Binding BuiltFloors}"/>
                                     </Grid>
-                                    <StackPanel HorizontalAlignment="Center" IsVisible="{Binding !#resultView.((vm:MatchResultsViewModel)DataContext).IsEarlyAbandonment}">
-                                        <TextBlock Text="{Binding TotalFloors}" Classes="vertigo-section" TextAlignment="Center"/>
-                                        <TextBlock Classes="vertigo-secondary" TextWrapping="Wrap" TextAlignment="Center"
-                                                   Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).FinalFloorsText}"/>
+                                    <StackPanel IsVisible="{Binding
+                                             !#resultView.((vm:MatchResultsViewModel)DataContext).IsEarlyAbandonment}"
+                                                HorizontalAlignment="Center">
+                                        <TextBlock Classes="vertigo-section" TextAlignment="Center"
+                                                   Text="{Binding TotalFloors}"/>
+                                        <TextBlock Classes="vertigo-secondary" TextWrapping="Wrap"
+                                                   TextAlignment="Center"
+                                                   Text="{Binding
+                                                #resultView.((vm:MatchResultsViewModel)DataContext).FinalFloorsText}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
@@ -64,34 +84,40 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </StackPanel>
-            <StackPanel Spacing="10" IsVisible="{Binding HasRoundSummaries}">
-                <TextBlock Classes="vertigo-section" Text="{Binding HeaderText}" IsVisible="{Binding !HasFinalResult}"/>
-                <Border Padding="10,7" CornerRadius="{DynamicResource RadiusSmall}"
-                        Background="{DynamicResource ColorMatchInversionSurface}" IsVisible="{Binding ShowRoundReward}">
+            <StackPanel IsVisible="{Binding HasRoundSummaries}" Spacing="10">
+                <TextBlock Classes="vertigo-section" IsVisible="{Binding !HasFinalResult}" Text="{Binding HeaderText}"/>
+                <Border
+                    IsVisible="{Binding ShowRoundReward}"
+                    Padding="10,7"
+                    CornerRadius="{DynamicResource RadiusSmall}"
+                    Background="{DynamicResource ColorMatchInversionSurface}">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                         <Path Classes="vertigo-icon" Data="{StaticResource IconInversion}"
                               Stroke="{DynamicResource ColorMatchInversionText}"/>
                         <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock Classes="vertigo-label" Text="{Binding RoundRewardTitle}" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource ColorMatchInversionText}"/>
-                            <TextBlock Text="{Binding RoundRewardDetail}" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource ColorMatchInversionText}"/>
+                            <TextBlock
+                                Classes="vertigo-label"
+                                TextWrapping="Wrap"
+                                Foreground="{DynamicResource ColorMatchInversionText}"
+                                Text="{Binding RoundRewardTitle}"/>
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource ColorMatchInversionText}"
+                                       Text="{Binding RoundRewardDetail}"/>
                         </StackPanel>
                     </Grid>
                 </Border>
-                <ComboBox Classes="vertigo-input" ItemsSource="{Binding Rounds}"
-                          SelectedItem="{Binding SelectedRound, Mode=TwoWay}"
-                          AutomationProperties.Name="{Binding SelectRoundText}">
+                <ComboBox AutomationProperties.Name="{Binding SelectRoundText}" Classes="vertigo-input"
+                          ItemsSource="{Binding Rounds}"
+                          SelectedItem="{Binding SelectedRound, Mode=TwoWay}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="rows:MatchRoundResultRow">
                             <TextBlock Text="{Binding Title}"/>
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <TextBlock Classes="vertigo-label" Text="{Binding GlobalClosureDetail}"
-                           IsVisible="{Binding ShowGlobalClosure}" TextWrapping="Wrap"/>
-                <TextBlock Classes="vertigo-label" Text="{Binding RoundCloserText}"
-                           IsVisible="{Binding ShowRoundCloser}" TextWrapping="Wrap"/>
+                <TextBlock Classes="vertigo-label" IsVisible="{Binding ShowGlobalClosure}"
+                           TextWrapping="Wrap" Text="{Binding GlobalClosureDetail}"/>
+                <TextBlock Classes="vertigo-label" IsVisible="{Binding ShowRoundCloser}"
+                           TextWrapping="Wrap" Text="{Binding RoundCloserText}"/>
                 <ItemsControl ItemsSource="{Binding RoundStandings}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="rows:MatchRoundStandingRow">
@@ -101,27 +127,44 @@
                                     <Grid Height="112">
                                         <Path Data="{StaticResource MatchTowerFacade}" Fill="{Binding TowerBrush}"
                                               Stroke="{DynamicResource ColorTextOnAccent}" StrokeThickness="0.7"
-                                              Width="32" Height="{Binding TowerHeight}" Stretch="Fill" VerticalAlignment="Bottom"/>
+                                              Width="32" Height="{Binding TowerHeight}" Stretch="Fill"
+                                              VerticalAlignment="Bottom"/>
                                     </Grid>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
                                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                                             <Image Width="30" Height="30" Source="{Binding Avatar}"/>
-                                            <TextBlock Grid.Column="1" Classes="vertigo-label" Text="{Binding Username}"
-                                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                Classes="vertigo-label"
+                                                VerticalAlignment="Center"
+                                                TextWrapping="Wrap"
+                                                Text="{Binding Username}"/>
                                         </Grid>
                                         <TextBlock Classes="vertigo-secondary" IsVisible="{Binding IsLocal}"
-                                                   Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).LocalPlayerText}"/>
-                                        <TextBlock Classes="vertigo-label" IsVisible="{Binding IsRoundLeader}" TextWrapping="Wrap"
-                                                   Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).RoundLeaderText}"/>
+                                                   Text="{Binding
+                                                #resultView.((vm:MatchResultsViewModel)DataContext).LocalPlayerText}"/>
+                                        <TextBlock Classes="vertigo-label" IsVisible="{Binding IsRoundLeader}"
+                                                   TextWrapping="Wrap"
+                                                   Text="{Binding
+                                                #resultView.((vm:MatchResultsViewModel)DataContext).RoundLeaderText}"/>
                                     </StackPanel>
                                     <Grid Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" RowSpacing="4"
                                           RowDefinitions="Auto,Auto,Auto" VerticalAlignment="Center">
-                                        <TextBlock Classes="vertigo-secondary" Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).RoundFloorsText}"/>
-                                        <TextBlock Grid.Column="1" Classes="vertigo-label" Text="{Binding FloorsBuilt}" TextAlignment="Right"/>
-                                        <TextBlock Grid.Row="1" Classes="vertigo-secondary" Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).BonusText}"/>
-                                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="vertigo-label" Text="{Binding BonusFloors}" TextAlignment="Right"/>
-                                        <TextBlock Grid.Row="2" Classes="vertigo-secondary" Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).AccumulatedFloorsText}"/>
-                                        <TextBlock Grid.Row="2" Grid.Column="1" Classes="vertigo-label" Text="{Binding TotalFloors}" TextAlignment="Right"/>
+                                        <TextBlock Classes="vertigo-secondary"
+                                                   Text="{Binding
+                                                #resultView.((vm:MatchResultsViewModel)DataContext).RoundFloorsText}"/>
+                                        <TextBlock Grid.Column="1" Classes="vertigo-label" TextAlignment="Right"
+                                                   Text="{Binding FloorsBuilt}"/>
+                                        <TextBlock Grid.Row="1" Classes="vertigo-secondary"
+                                                   Text="{Binding
+                                                      #resultView.((vm:MatchResultsViewModel)DataContext).BonusText}"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="vertigo-label"
+                                                   TextAlignment="Right" Text="{Binding BonusFloors}"/>
+                                        <TextBlock Grid.Row="2" Classes="vertigo-secondary"
+                                                   Text="{Binding
+                                          #resultView.((vm:MatchResultsViewModel)DataContext).AccumulatedFloorsText}"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="1" Classes="vertigo-label"
+                                                   TextAlignment="Right" Text="{Binding TotalFloors}"/>
                                     </Grid>
                                 </Grid>
                             </Border>

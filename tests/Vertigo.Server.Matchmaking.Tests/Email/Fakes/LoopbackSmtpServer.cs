@@ -47,7 +47,6 @@ internal sealed class LoopbackSmtpServer : IDisposable
         }
         catch (Exception ex)
         {
-            // Keep failures from the worker thread available to the test assertions.
             _failure = ExceptionDispatchInfo.Capture(ex);
         }
     }

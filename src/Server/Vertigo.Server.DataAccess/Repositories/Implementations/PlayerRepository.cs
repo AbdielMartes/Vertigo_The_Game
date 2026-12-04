@@ -1,8 +1,8 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Access.Security;
+using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
 
@@ -45,14 +45,14 @@ public class PlayerRepository : IPlayerRepository
         return player;
     }
 
-    public bool UsernameExists(string username)
+    public bool HasUsername(string username)
     {
         bool exists = _context.Players.Any(p => p.Username == username);
 
         return exists;
     }
 
-    public bool EmailExists(string email)
+    public bool HasEmail(string email)
     {
         bool exists = _context.Players.Any(p => p.Email == email);
 

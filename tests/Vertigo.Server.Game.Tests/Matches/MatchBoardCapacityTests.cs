@@ -5,6 +5,7 @@ using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Game.Matches.Models;
 using Vertigo.Server.Game.Matches.Recovery;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -17,11 +18,11 @@ public sealed class MatchBoardCapacityTests
     {
         MatchRecord match = WithBlockedHands();
         MatchSyncUpdate opening = Read(match);
-        Assert.Equal(MatchBoardLimits.OpeningModule, Assert.Single(opening.Piles!).TopCardNumber);
+        Assert.Equal(MatchBoardLimits.OpeningModule, Assert.Single(TestValue.Require(opening.Piles)).TopCardNumber);
         for (int count = 2; count <= MatchBoardLimits.MaximumPiles; count++)
         {
             Dismantle(match, 1);
-            Assert.Equal(count, Read(match).Piles!.Count);
+            Assert.Equal(count, TestValue.Require(Read(match).Piles).Count);
         }
 
         MatchSyncUpdate before = Read(match);
@@ -31,10 +32,11 @@ public sealed class MatchBoardCapacityTests
 
         Assert.Equal(MatchDismantleResult.InvalidPile, rejected);
         MatchSyncUpdate after = Read(match);
-        Assert.Equal(MatchBoardLimits.MaximumPiles, after.Piles!.Count);
-        Assert.NotEqual(before.Piles![^1].TopCardNumber, after.Piles[^1].TopCardNumber);
+        Assert.Equal(MatchBoardLimits.MaximumPiles, TestValue.Require(after.Piles).Count);
+        Assert.NotEqual(TestValue.Require(before.Piles)[^1].TopCardNumber, TestValue.Require(
+            after.Piles)[^1].TopCardNumber);
         Assert.Equal(0, after.RemainingDeckModules);
-        Assert.DoesNotContain(after.Hand!.Cards, card => card == MatchBoardLimits.OpeningModule);
+        Assert.DoesNotContain(TestValue.Require(after.Hand).Cards, card => card == MatchBoardLimits.OpeningModule);
     }
 
     [Fact]
@@ -51,22 +53,22 @@ public sealed class MatchBoardCapacityTests
         {
             Dismantle(match, positions[empty - 1]);
             MatchSyncUpdate round = Read(match);
-            Assert.Equal(1, round.Turn!.RoundNumber);
+            Assert.Equal(1, TestValue.Require(round.Turn).RoundNumber);
             Assert.Equal(0, round.RemainingDeckModules);
             List<MatchBoardPile> piles = Assert.IsType<List<MatchBoardPile>>(round.Piles);
             Assert.Equal(empty, piles.Count(pile => pile.TopCardNumber is null));
-            Assert.DoesNotContain(piles, pile => round.Hand!.Cards.Any(card => CanPlace(pile, card)));
+            Assert.DoesNotContain(piles, pile => TestValue.Require(round.Hand).Cards.Any(card => CanPlace(pile, card)));
         }
 
         MatchSyncUpdate handBeforeClose = Read(match);
         Dismantle(match, positions[^1]);
         MatchSyncUpdate next = Read(match);
 
-        Assert.Equal(10, handBeforeClose.Hand!.Cards.Count);
-        Assert.Equal(2, next.Turn!.RoundNumber);
-        Assert.Single(next.Rounds!);
-        Assert.Equal(MatchBoardLimits.OpeningModule, Assert.Single(next.Piles!).TopCardNumber);
-        Assert.DoesNotContain(MatchBoardLimits.OpeningModule, next.Hand!.Cards);
+        Assert.Equal(10, TestValue.Require(handBeforeClose.Hand).Cards.Count);
+        Assert.Equal(2, TestValue.Require(next.Turn).RoundNumber);
+        Assert.Single(TestValue.Require(next.Rounds));
+        Assert.Equal(MatchBoardLimits.OpeningModule, Assert.Single(TestValue.Require(next.Piles)).TopCardNumber);
+        Assert.DoesNotContain(MatchBoardLimits.OpeningModule, TestValue.Require(next.Hand).Cards);
     }
 
     [Fact]
@@ -84,10 +86,10 @@ public sealed class MatchBoardCapacityTests
             new MatchMasterPlan([22, 24], 2, before.Revision), Now);
 
         Assert.Equal(0, before.RemainingDeckModules);
-        Assert.Equal(1, before.Hand!.MasterPlans);
+        Assert.Equal(1, TestValue.Require(before.Hand).MasterPlans);
         Assert.Equal(MatchPlacementResult.Applied, result);
-        Assert.Equal(24, Read(match).Piles![1].TopCardNumber);
-        Assert.Equal(1, Read(match).Turn!.RoundNumber);
+        Assert.Equal(24, TestValue.Require(Read(match).Piles)[1].TopCardNumber);
+        Assert.Equal(1, TestValue.Require(Read(match).Turn).RoundNumber);
     }
 
     [Fact]
@@ -97,15 +99,15 @@ public sealed class MatchBoardCapacityTests
             [3, 4]);
         MatchSyncUpdate blocked = Read(match);
         Guid other = match.ActivePlayers.Single(id => id != blocked.PlayerId);
-        MatchSyncUpdate otherView = match.ReadUpdate(other, null, Now)!;
+        MatchSyncUpdate otherView = TestValue.Require(match.ReadUpdate(other, null, Now));
 
         Dismantle(match, 1);
 
-        Assert.Equal(blocked.PlayerId, blocked.Hand!.PlayerId);
-        Assert.Equal(other, otherView.Hand!.PlayerId);
-        Assert.DoesNotContain(2, blocked.Hand.Cards);
-        Assert.Contains(2, otherView.Hand.Cards);
-        Assert.Equal(2, Read(match).Piles!.Count);
+        Assert.Equal(blocked.PlayerId, TestValue.Require(blocked.Hand).PlayerId);
+        Assert.Equal(other, TestValue.Require(otherView.Hand).PlayerId);
+        Assert.DoesNotContain(2, TestValue.Require(blocked.Hand).Cards);
+        Assert.Contains(2, TestValue.Require(otherView.Hand).Cards);
+        Assert.Equal(2, TestValue.Require(Read(match).Piles).Count);
     }
 
     [Theory]
@@ -115,7 +117,7 @@ public sealed class MatchBoardCapacityTests
     {
         Guid[] players = [Guid.NewGuid(), Guid.NewGuid()];
         MatchCreation creation = CreateCreation(players);
-        MatchJournal.Header header = new(creation, null, new Guid(7, 0, 0, new byte[8])) { CurrentRules = true };
+        MatchJournal.Header header = new(creation, null, new Guid(7, 0, 0, new byte[8])) { HasCurrentRules = true };
         DirectoryInfo directory = Directory.CreateTempSubdirectory("vertigo-expanded-board-");
         try
         {
@@ -128,17 +130,18 @@ public sealed class MatchBoardCapacityTests
             using RecoveryDirectory reader = new(directory.FullName);
             InMemoryMatchSessionStarter restored = new(new FixedClock(), reader);
             Assert.Equal(MatchReconnectResult.Reconnected, restored.TryReconnect(creation.MatchId, players[0]));
-            MatchSyncUpdate update = restored.ReadUpdate(creation.MatchId, players[0], before.Cursor)!;
+            MatchSyncUpdate update = TestValue.Require(restored.ReadUpdate(creation.MatchId, players[0],
+                before.Cursor));
             MatchPrivateHand? peer = restored.GetPrivateHand(creation.MatchId, players[1]);
 
             Assert.Null(update.BaseRevision);
-            Assert.Equal(expectedPiles, update.Piles!.Count);
-            Assert.Equal(before.Piles!.Select(pile => pile.TopCardNumber),
-                update.Piles.Select(pile => pile.TopCardNumber));
-            Assert.Equal(before.Hand!.Cards, update.Hand!.Cards);
-            Assert.Equal(players[0], update.Hand.PlayerId);
-            Assert.Equal(players[1], peer!.PlayerId);
-            Assert.Empty(peer.Cards.Intersect(update.Hand.Cards));
+            Assert.Equal(expectedPiles, TestValue.Require(update.Piles).Count);
+            Assert.Equal(TestValue.Require(before.Piles).Select(pile => pile.TopCardNumber),
+                TestValue.Require(update.Piles).Select(pile => pile.TopCardNumber));
+            Assert.Equal(TestValue.Require(before.Hand).Cards, TestValue.Require(update.Hand).Cards);
+            Assert.Equal(players[0], TestValue.Require(update.Hand).PlayerId);
+            Assert.Equal(players[1], TestValue.Require(peer).PlayerId);
+            Assert.Empty(TestValue.Require(peer).Cards.Intersect(TestValue.Require(update.Hand).Cards));
         }
         finally
         {
@@ -155,16 +158,19 @@ public sealed class MatchBoardCapacityTests
             (legacy => legacy ? new MatchDeck(historical) : new MatchRandom(Guid.Empty).CreateDeck(), _ => 0, true));
         MatchSyncUpdate legacy = Read(record);
         Assert.Equal(MatchBoardLimits.LegacyMaximumPiles, legacy.PileLimit);
-        Assert.Contains(MatchBoardLimits.OpeningModule, legacy.Hand!.Cards);
+        Assert.Contains(MatchBoardLimits.OpeningModule, TestValue.Require(legacy.Hand).Cards);
 
         Assert.True(record.ScheduleCurrentRules());
         Dismantle(record, 1);
 
-        Assert.Equal(2, Read(record).Turn!.RoundNumber);
+        Assert.Equal(2, TestValue.Require(Read(record).Turn).RoundNumber);
         Assert.Equal(MatchBoardLimits.MaximumPiles, Read(record).PileLimit);
-        Assert.Equal(MatchBoardLimits.OpeningModule, Assert.Single(Read(record).Piles!).TopCardNumber);
+        Assert.Equal(MatchBoardLimits.OpeningModule, Assert.Single(TestValue.Require(Read(
+            record).Piles)).TopCardNumber);
         Assert.All(players, player =>
-            Assert.DoesNotContain(MatchBoardLimits.OpeningModule, record.ReadUpdate(player, null, Now)!.Hand!.Cards));
+            Assert.DoesNotContain(MatchBoardLimits.OpeningModule, TestValue.Require(TestValue.Require(record.ReadUpdate(
+                player, null,
+                Now)).Hand).Cards));
     }
 
     private static MatchSyncUpdate WriteJournal(MatchJournal journal, MatchJournal.Header header, int turns)
@@ -188,7 +194,7 @@ public sealed class MatchBoardCapacityTests
                 new MatchJournal.Commit(entry, record.BoardRevision, record.LifecycleRevision));
         }
 
-        return record.ReadUpdate(header.Session.PlayerIds[0], null, Now)!;
+        return TestValue.Require(record.ReadUpdate(header.Session.PlayerIds[0], null, Now));
     }
 
     private static MatchJournal.Entry CreateEntry(MatchSyncUpdate board, int position, int[] cards)
@@ -232,14 +238,17 @@ public sealed class MatchBoardCapacityTests
 
     private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
     private static MatchSyncUpdate Read(MatchRecord match)
     {
-        MatchSyncUpdate observed = match.ReadUpdate(match.ActivePlayers[0], null, Now)!;
-        Guid player = observed.Turn!.CurrentTurnPlayerId;
-        return match.ReadUpdate(player, null, Now)!;
+        MatchSyncUpdate observed = TestValue.Require(match.ReadUpdate(match.ActivePlayers[0], null, Now));
+        Guid player = TestValue.Require(observed.Turn).CurrentTurnPlayerId;
+        return TestValue.Require(match.ReadUpdate(player, null, Now));
     }
 
     private static bool CanPlace(MatchBoardPile pile, int card)

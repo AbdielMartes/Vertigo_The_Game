@@ -9,5 +9,8 @@ public partial class AccessVerificationView : UserControl
         InitializeComponent();
     }
 
-    internal void FocusCode() => txtVerificationCode.Focus();
+    internal void FocusCode()
+    {
+        txtVerificationCode.Focus();
+    }
 }

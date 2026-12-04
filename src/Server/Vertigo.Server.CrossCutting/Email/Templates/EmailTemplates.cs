@@ -20,6 +20,16 @@ public sealed class EmailTemplates
         return RenderContent(template, culture, (verification.Code, verification.ValidityMinutes));
     }
 
+    public string ResolveVerificationText(string messageKey, CultureInfo culture)
+    {
+        if (!messageKey.StartsWith("Verification.Outcome.", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("A verification outcome key is required.", nameof(messageKey));
+        }
+
+        return GetText(messageKey, culture);
+    }
+
     private EmailContent RenderContent(EmailTemplate template, CultureInfo culture,
         (string? Code, int? ValidityMinutes) verification)
     {
@@ -47,7 +57,7 @@ public sealed class EmailTemplates
         plainText += $"\n\n{signOff}\n{footer}\n\n{EmailLayout.Brand}\n";
         htmlBody += EmailLayout.SignOff(signOff, footer);
         string html = EmailLayout.Render((language, label, subject), htmlBody);
-        return new EmailContent(subject, plainText, html) { IncludesBrandIllustration = true };
+        return new EmailContent(subject, plainText, html) { HasBrandIllustration = true };
     }
 
     private (string PlainText, string Html) BuildVerificationContent(
@@ -83,16 +93,6 @@ public sealed class EmailTemplates
             throw new ArgumentException("A notification must not contain a verification code.",
                 nameof(verificationCode));
         }
-    }
-
-    public string ResolveVerificationText(string messageKey, CultureInfo culture)
-    {
-        if (!messageKey.StartsWith("Verification.Outcome.", StringComparison.Ordinal))
-        {
-            throw new ArgumentException("A verification outcome key is required.", nameof(messageKey));
-        }
-
-        return GetText(messageKey, culture);
     }
 
     private string GetText(string key, CultureInfo culture)

@@ -6,6 +6,7 @@ using System.ServiceModel;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Models;
@@ -27,14 +28,6 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
     private bool _isLoading;
     private string _error = string.Empty;
 
-    internal PagedDirectory(DirectoryPageSource<TItem, TCursor> source, SocialOperation operation, string fallbackKey)
-    {
-        _source = source;
-        _operation = operation;
-        _fallbackKey = fallbackKey;
-        LoadMoreCommand = new AsyncRelayCommand(LoadMoreAsync, () => HasMore && _canRetry && !IsLoading);
-    }
-
     internal event EventHandler? PageApplying;
 
     internal event EventHandler? PageApplied;
@@ -49,8 +42,22 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
 
     public string Error
     {
-        get => _error;
-        private set => SetProperty(ref _error, value);
+        get
+        {
+            return _error;
+        }
+        private set
+        {
+            SetProperty(ref _error, value);
+        }
+    }
+
+    internal PagedDirectory(DirectoryPageSource<TItem, TCursor> source, SocialOperation operation, string fallbackKey)
+    {
+        _source = source;
+        _operation = operation;
+        _fallbackKey = fallbackKey;
+        LoadMoreCommand = new AsyncRelayCommand(LoadMoreAsync, () => HasMore && _canRetry && !IsLoading);
     }
 
     internal void PreserveSelection(Func<TItem?> read, Action<TItem?> select)
@@ -130,8 +137,7 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
             {
                 if (generation == _generation && _operation.IsCurrent(session))
                 {
-                    FailureKind failure = CommunicationFailureClassifier.Classify(ex);
-                    ApplyFailure(ClientResult<DirectoryPage<TItem, TCursor>>.TechnicalFailure(failure));
+                    ApplyReadException(ex);
                 }
             }
             finally
@@ -143,6 +149,18 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
                 SetLoading(false);
             }
         }
+    }
+
+    private void ApplyReadException(Exception ex)
+    {
+        FailureKind failure = CommunicationFailureClassifier.Classify(ex);
+        if (failure == FailureKind.Unexpected)
+        {
+            Exception cause = ex.GetBaseException();
+            ClientDiagnostics.Log.UnexpectedFailure(nameof(ReadAsync), cause.GetType().Name, cause.HResult);
+        }
+
+        ApplyFailure(ClientResult<DirectoryPage<TItem, TCursor>>.TechnicalFailure(failure));
     }
 
     private void ApplyReply(ClientResult<DirectoryPage<TItem, TCursor>> result, (long Session, long Generation) read,

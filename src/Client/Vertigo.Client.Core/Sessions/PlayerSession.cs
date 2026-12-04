@@ -2,12 +2,14 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.Core.Sessions;
 
-public sealed class PlayerSession(TimeProvider timeProvider)
+public sealed class PlayerSession
 {
-    [ThreadStatic]
-    private static (PlayerSession Owner, long Generation)? _request;
+    private readonly TimeProvider _timeProvider;
 
     private readonly Lock _gate = new();
+
+    [ThreadStatic]
+    private static (PlayerSession Owner, long Generation)? _request;
     private Guid _playerId;
     private string _username = string.Empty;
     private int? _avatarId;
@@ -56,7 +58,15 @@ public sealed class PlayerSession(TimeProvider timeProvider)
         }
     }
 
-    public bool IsCurrent(long generation) => Generation == generation;
+    public PlayerSession(TimeProvider timeProvider)
+    {
+        _timeProvider = timeProvider;
+    }
+
+    public bool IsCurrent(long generation)
+    {
+        return Generation == generation;
+    }
 
     public bool HasEnded(long generation)
     {
@@ -88,8 +98,6 @@ public sealed class PlayerSession(TimeProvider timeProvider)
         }
     }
 
-    // Proxies are synchronous. Their transport validates the generation at reservation time,
-    // including when a resumed session receives the same token.
     public T RunWithToken<T>(long? generation, Func<string, T> operation)
     {
         string token = GetToken(generation);
@@ -98,7 +106,7 @@ public sealed class PlayerSession(TimeProvider timeProvider)
             throw new OperationCanceledException("The session changed before the request was sent.");
         }
 
-        var previous = _request;
+        (PlayerSession Owner, long Generation)? previous = _request;
         _request = (this, expected);
         try
         {
@@ -114,7 +122,7 @@ public sealed class PlayerSession(TimeProvider timeProvider)
     {
         lock (_gate)
         {
-            return MatchesActive(generation) ? _playerId : Guid.Empty;
+            return IsActiveGeneration(generation) ? _playerId : Guid.Empty;
         }
     }
 
@@ -122,7 +130,7 @@ public sealed class PlayerSession(TimeProvider timeProvider)
     {
         lock (_gate)
         {
-            return MatchesActive(generation) ? _username : string.Empty;
+            return IsActiveGeneration(generation) ? _username : string.Empty;
         }
     }
 
@@ -130,19 +138,13 @@ public sealed class PlayerSession(TimeProvider timeProvider)
     {
         lock (_gate)
         {
-            return MatchesActive(generation)
+            return IsActiveGeneration(generation)
                 ? new LobbyMember
                 {
                     PlayerId = _playerId, Username = _username, AvatarId = _avatarId, IsGuest = _isGuest
                 }
                 : null;
         }
-    }
-
-    private bool MatchesActive(long? generation)
-    {
-        ExpireIfNeeded();
-        return _token is not null && generation == _generation;
     }
 
     public void SetSession(UserSession session)
@@ -235,6 +237,12 @@ public sealed class PlayerSession(TimeProvider timeProvider)
         return retirement;
     }
 
+    private bool IsActiveGeneration(long? generation)
+    {
+        ExpireIfNeeded();
+        return _token is not null && generation == _generation;
+    }
+
     private bool CanRetire(long? generation)
     {
         bool canRetire;
@@ -263,7 +271,10 @@ public sealed class PlayerSession(TimeProvider timeProvider)
         }
     }
 
-    private bool IsExpired(DateTime expiresAt) => expiresAt <= timeProvider.GetUtcNow().UtcDateTime;
+    private bool IsExpired(DateTime expiresAt)
+    {
+        return expiresAt <= _timeProvider.GetUtcNow().UtcDateTime;
+    }
 
     private void ExpireIfNeeded()
     {

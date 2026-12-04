@@ -1,18 +1,42 @@
 using System;
 using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.ViewModels.Utilities;
 
 namespace Vertigo.Client.UI.ViewModels.Social;
 
-public abstract class SocialViewModelBase : ObservableObject
+public abstract partial class SocialViewModelBase : ViewModelBase
 {
-    protected readonly SocialOperation Operation;
-    protected readonly ITextLocalizer Text;
     private string _errorMessage = string.Empty;
     private bool _isBusy;
+
+    protected SocialOperation Operation { get; }
+    protected ITextLocalizer Text { get; }
+
+    public string ErrorMessage
+    {
+        get
+        {
+            return _errorMessage;
+        }
+        protected set
+        {
+            SetProperty(ref _errorMessage, value);
+        }
+    }
+
+    public bool IsBusy
+    {
+        get
+        {
+            return _isBusy;
+        }
+        protected set
+        {
+            SetProperty(ref _isBusy, value);
+        }
+    }
 
     protected SocialViewModelBase(SocialOperation operation, ITextLocalizer text)
     {
@@ -20,16 +44,9 @@ public abstract class SocialViewModelBase : ObservableObject
         Text = text;
     }
 
-    public string ErrorMessage
+    public void ClearError()
     {
-        get => _errorMessage;
-        protected set => SetProperty(ref _errorMessage, value);
-    }
-
-    public bool IsBusy
-    {
-        get => _isBusy;
-        protected set => SetProperty(ref _isBusy, value);
+        ErrorMessage = string.Empty;
     }
 
     protected void CompleteOperation(long generation)
@@ -41,9 +58,9 @@ public abstract class SocialViewModelBase : ObservableObject
     }
 
     protected async Task RunMutationAndRefreshAsync(long generation, Func<string, ClientResult<bool>> mutation,
-        (string ErrorKey, Func<Task> Refresh) presentation, Action<string>? report = null)
+        (string ErrorKey, Func<Task> Refresh, Action<string>? Report) presentation)
     {
-        report ??= message => ErrorMessage = message;
+        Action<string> report = presentation.Report ?? (message => ErrorMessage = message);
         report(string.Empty);
         IsBusy = true;
         bool refresh;
@@ -57,8 +74,9 @@ public abstract class SocialViewModelBase : ObservableObject
                 report(Operation.Error(result, presentation.ErrorKey));
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            SocialOperation.RecordUnexpected(ex, nameof(RunMutationAndRefreshAsync));
             refresh = Operation.IsCurrent(generation);
             if (refresh)
             {
@@ -75,6 +93,4 @@ public abstract class SocialViewModelBase : ObservableObject
             await presentation.Refresh();
         }
     }
-
-    public void ClearError() => ErrorMessage = string.Empty;
 }

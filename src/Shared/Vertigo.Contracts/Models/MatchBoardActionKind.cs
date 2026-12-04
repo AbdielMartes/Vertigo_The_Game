@@ -33,7 +33,7 @@ public enum MatchBoardActionKind
     PresenceConfirmed,
 
     [EnumMember]
-    InfrastructureSuspended,
+    IsInfrastructureSuspended,
 
     [EnumMember]
     InfrastructureRestored,

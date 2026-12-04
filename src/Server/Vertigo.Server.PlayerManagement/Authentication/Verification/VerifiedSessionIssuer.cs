@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Security;
 using Vertigo.Server.DataAccess.Access;
-using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.PlayerManagement.Authentication.Services;
 
@@ -23,15 +22,15 @@ public sealed class VerifiedSessionIssuer
         _clock = clock;
     }
 
-    internal SignInStep Issue(VertigoDatabaseContext database, Player player, (bool Remember, byte[] Binding) device)
+    internal SignInStep Issue(VerifiedAccessTransaction database, Player player, (bool Remember, byte[] Binding) device)
     {
         player.LastLoginAt = _clock.GetUtcNow().UtcDateTime;
-        UserSession session = AuthenticationService.ConvertSession(_sessions.Create(player, token => database.SessionTokens.Add(token)));
+        UserSession session = AuthenticationService.ConvertSession(_sessions.Create(player, database.AddSession));
         string? credential = null;
         if (device.Remember)
         {
             credential = Convert.ToHexString(RandomNumberGenerator.GetBytes(SessionTokenRules.ByteLength));
-            database.TrustedDevices.Add(new TrustedDevice
+            database.AddTrustedDevice(new TrustedDevice
             {
                 PlayerId = player.PlayerId,
                 CredentialKey = _credentials.DeviceKey(credential),

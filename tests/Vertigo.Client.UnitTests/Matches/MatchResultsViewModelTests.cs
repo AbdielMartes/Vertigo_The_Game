@@ -150,10 +150,10 @@ public sealed class MatchResultsViewModelTests
 
         Assert.True(results.ShowLatestTower);
         Assert.True(results.IsRoundSummaryOpen);
-        Assert.Equal(4, results.LatestTower!.BuiltFloors);
-        Assert.Equal(10, results.SelectedTower!.BonusFloors);
-        Assert.False(Assert.Single(results.SelectedTower.Segments).IsBonus);
-        Assert.Equal(15, results.SelectedTower.TotalFloors);
+        Assert.Equal(4, TestValue.Require(results.LatestTower).BuiltFloors);
+        Assert.Equal(10, TestValue.Require(results.SelectedTower).BonusFloors);
+        Assert.False(Assert.Single(TestValue.Require(results.SelectedTower).Segments).IsBonus);
+        Assert.Equal(15, TestValue.Require(results.SelectedTower).TotalFloors);
     }
 
     private sealed class PreviewClock : TimeProvider
@@ -162,7 +162,10 @@ public sealed class MatchResultsViewModelTests
 
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
-        public override long GetTimestamp() => _timestamp;
+        public override long GetTimestamp()
+        {
+            return _timestamp;
+        }
 
         public void Advance(TimeSpan duration)
         {
@@ -200,13 +203,13 @@ public sealed class MatchResultsViewModelTests
         Assert.Equal("Match.Results.Defeat", results.ResultTitle);
         Assert.Equal("Ganó Beto", results.ResultDetail);
         Assert.Equal("Ana", Assert.Single(results.FinalStandings, row => row.IsLocal).Username);
-        Assert.Equal(5, results.FinalTower!.BuiltFloors);
+        Assert.Equal(5, TestValue.Require(results.FinalTower).BuiltFloors);
         Assert.Equal(5, Assert.Single(results.FinalStandings, row => row.IsLocal).BuiltFloors);
         Assert.Equal(108, Assert.Single(results.FinalStandings, row => row.IsLocal).TowerHeight);
         Assert.Null(results.FinalStandings[0].BuiltFloors);
-        Assert.Equal(10, results.FinalTower.BonusFloors);
-        Assert.Equal(15, results.FinalTower.TotalFloors);
-        Assert.Contains(results.FinalTower.Segments, segment => segment.IsBonus);
+        Assert.Equal(10, TestValue.Require(results.FinalTower).BonusFloors);
+        Assert.Equal(15, TestValue.Require(results.FinalTower).TotalFloors);
+        Assert.Contains(TestValue.Require(results.FinalTower).Segments, segment => segment.IsBonus);
         results.ApplyBoard(board, beto);
         Assert.Equal("Match.Results.Victory", results.ResultTitle);
         Assert.True(results.IsLocalWinner);
@@ -256,7 +259,7 @@ public sealed class MatchResultsViewModelTests
                 new MatchRoundSummary
                 {
                     RoundNumber = 1,
-                    ClosedWithoutMoves = true,
+                    IsClosedWithoutMoves = true,
                     Players =
                     [
                         new() { PlayerId = player, FloorsBuilt = ownHeight, TotalFloors = 1 },
@@ -275,7 +278,7 @@ public sealed class MatchResultsViewModelTests
     }
 
     [Fact]
-    public void ApplyGroups_RoundStandingSeparatesBuiltFloorsFromAccumulatedScore()
+    public void ApplyGroups_RoundStanding_SeparatesBuiltFloorsFromAccumulatedScore()
     {
         Guid local = Guid.NewGuid();
         Guid other = Guid.NewGuid();
@@ -294,7 +297,8 @@ public sealed class MatchResultsViewModelTests
                 ClosedByPlayerId = local,
                 Players =
                 [
-                    new() { PlayerId = local, PlayerUsername = "Ana", FloorsBuilt = 5, BonusFloors = 10, TotalFloors = 35 },
+                    new() { PlayerId = local, PlayerUsername = "Ana", FloorsBuilt = 5, BonusFloors = 10,
+                        TotalFloors = 35 },
                     new() { PlayerId = other, PlayerUsername = "Beto", FloorsBuilt = 2, TotalFloors = 40 }
                 ]
             }]
@@ -317,8 +321,10 @@ public sealed class MatchResultsViewModelTests
         Guid local = Guid.NewGuid();
         Guid other = Guid.NewGuid();
         MatchResultsViewModel results = new(new ResultsText());
-        MatchBoardPlayer localPlayer = new() { PlayerId = local, Username = "Ana", FinalPosition = 2, GlobalFloors = 12 };
-        MatchBoardPlayer otherPlayer = new() { PlayerId = other, Username = "Beto", FinalPosition = 1, GlobalFloors = 31 };
+        MatchBoardPlayer localPlayer = new() { PlayerId = local, Username = "Ana", FinalPosition = 2,
+            GlobalFloors = 12 };
+        MatchBoardPlayer otherPlayer = new() { PlayerId = other, Username = "Beto", FinalPosition = 1,
+            GlobalFloors = 31 };
         results.ApplyGroups(new MatchSyncUpdate { Players = [localPlayer, otherPlayer] }, local);
 
         results.ApplyGroups(new MatchSyncUpdate
@@ -343,7 +349,7 @@ public sealed class MatchResultsViewModelTests
     [InlineData(0, 600, 0)]
     [InlineData(1, 600, 8)]
     [InlineData(600, 600, 108)]
-    public void TowerHeight_UsesBoundedRelativeDrawing(int floors, int tallest, double expected)
+    public void TowerHeight_DifferentTowerSizes_UsesBoundedRelativeDrawing(int floors, int tallest, double expected)
     {
         Assert.Equal(expected, MatchTowerResult.GetRelativeHeight(floors, tallest));
     }

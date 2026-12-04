@@ -117,11 +117,6 @@ public sealed class LobbyInvitationOperations
             last => new LobbyInvitationCursor { LobbyCode = last.LobbyCode });
     }
 
-    private static bool IsValidInvitationCursor(LobbyInvitationCursor cursor)
-    {
-        return LobbyCodeRules.TryNormalize(cursor.LobbyCode, out string code) && code == cursor.LobbyCode;
-    }
-
     internal bool DeclineInvitationForPlayer(LobbyInvitationDecline request)
     {
         if (request is null || request.PlayerId == Guid.Empty)
@@ -133,6 +128,11 @@ public sealed class LobbyInvitationOperations
         bool isDeclined = _lobbyDirectory.CancelInvitation(lobbyCode, request.PlayerId);
 
         return isDeclined;
+    }
+
+    private static bool IsValidInvitationCursor(LobbyInvitationCursor cursor)
+    {
+        return LobbyCodeRules.TryNormalize(cursor.LobbyCode, out string code) && code == cursor.LobbyCode;
     }
 
     private static FaultException<ServiceFault> CreateFault(string errorCode, string messageKey)

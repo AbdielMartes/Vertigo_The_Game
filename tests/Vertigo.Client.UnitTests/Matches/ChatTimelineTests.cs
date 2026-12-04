@@ -6,7 +6,7 @@ namespace Vertigo.Client.UnitTests.Matches;
 public sealed class ChatTimelineTests
 {
     [Fact]
-    public void Receive_UsesServerSequenceAndIgnoresDuplicateCallbacks()
+    public void Receive_OutOfOrderAndDuplicateCallbacks_UsesServerSequence()
     {
         ChatTimeline timeline = new();
         timeline.Receive(Message(3));

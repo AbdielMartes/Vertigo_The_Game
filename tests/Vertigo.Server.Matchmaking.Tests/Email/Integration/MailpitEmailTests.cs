@@ -1,27 +1,28 @@
 using System.Globalization;
 using System.Net;
-using System.Text.Json;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
 using Vertigo.Client.Networking.Proxies;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
-using Vertigo.Server.DataAccess.Contexts;
-using Vertigo.Server.DataAccess.Entities.Identity;
-using Vertigo.Server.DataAccess.Entities.Enums;
-using Vertigo.Server.CrossCutting.Security.Implementations;
-using Vertigo.Server.Matchmaking.Tests.Lobbies;
-using Vertigo.Server.DataAccess.Verification;
-using Vertigo.Server.Matchmaking.Tests.Email.Verification;
-using Vertigo.Server.Matchmaking.Tests.Persistence;
-using Vertigo.Server.PlayerManagement.Verification;
-using static Vertigo.Server.Matchmaking.Tests.Email.Verification.VerificationTestFixture;
-using Microsoft.Extensions.Logging.Abstractions;
 using Vertigo.Server.CrossCutting.Email.Models;
 using Vertigo.Server.CrossCutting.Email.Templates;
+using Vertigo.Server.CrossCutting.Security.Implementations;
+using Vertigo.Server.DataAccess.Contexts;
+using Vertigo.Server.DataAccess.Entities.Enums;
+using Vertigo.Server.DataAccess.Entities.Identity;
+using Vertigo.Server.DataAccess.Verification;
 using Vertigo.Server.Host.Email.Configuration;
 using Vertigo.Server.Host.Email.Transport;
+using Vertigo.Server.Matchmaking.Tests.Email.Verification;
+using static Vertigo.Server.Matchmaking.Tests.Email.Verification.VerificationTestFixture;
+using Vertigo.Server.Matchmaking.Tests.Lobbies;
+using Vertigo.Server.Matchmaking.Tests.Persistence;
+using Vertigo.Server.PlayerManagement.Verification;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Email.Integration;
 
@@ -43,7 +44,8 @@ public sealed class MailpitEmailTests
 
         foreach (string language in new[] { "es-MX", "en-US" })
         {
-            foreach (EmailTemplate template in Enum.GetValues<EmailTemplate>().Where(value => value != EmailTemplate.None))
+            foreach (EmailTemplate template in Enum.GetValues<EmailTemplate>().Where(value => value
+                != EmailTemplate.None))
             {
                 CultureInfo culture = CultureInfo.GetCultureInfo(language);
                 bool notice = template is EmailTemplate.PasswordChanged or EmailTemplate.EmailChanged;
@@ -67,10 +69,31 @@ public sealed class MailpitEmailTests
         using HttpClient mailpit = new() { BaseAddress = new Uri(MailpitHttpAddress) };
         EmailVerificationService service = fixture.Open(CreateSender());
 
-        AssertVerificationDelivery(fixture, service, mailpit,
-            ("es-MX", EmailVerificationPurpose.SignIn, "Verifica tu inicio de sesión", "vence en 5 min"), deadline.Token);
-        AssertVerificationDelivery(fixture, service, mailpit,
-            ("en-US", EmailVerificationPurpose.NewEmail, "Verify your new email address", "expires 5 min"), deadline.Token);
+        AssertVerificationDelivery(
+            ("es-MX", EmailVerificationPurpose.SignIn, "Verifica tu inicio de sesión", "vence en 5 min"));
+        AssertVerificationDelivery(
+            ("en-US", EmailVerificationPurpose.NewEmail, "Verify your new email address", "expires 5 min"));
+
+        void AssertVerificationDelivery(
+            (string Language, EmailVerificationPurpose Purpose, string Subject, string Expiry) expected)
+        {
+            EmailVerificationIntent intent = Start(expected.Purpose) with { Culture = CultureInfo.GetCultureInfo(
+                expected.Language) };
+            Guid id = SentId(service.Request(intent, Source, deadline.Token));
+            using JsonDocument captured = ReadCaptured(mailpit, intent.Recipient, deadline.Token);
+            JsonElement stored = captured.RootElement;
+            Assert.Equal(intent.Recipient, Assert.Single(stored.GetProperty("To").EnumerateArray())
+                .GetProperty("Address").GetString());
+            Assert.Equal(expected.Subject, stored.GetProperty("Subject").GetString());
+            string plain = Assert.IsType<string>(stored.GetProperty("Text").GetString());
+            string html = Assert.IsType<string>(stored.GetProperty("HTML").GetString());
+            string code = ReadCode(plain);
+            Assert.Contains(expected.Expiry, plain);
+            Assert.Contains(expected.Expiry, html);
+            Assert.True(html.Contains(code, StringComparison.Ordinal));
+            Assert.Equal(EmailVerificationOutcome.Verified, service.Verify(id, intent, code).Outcome);
+            fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        }
     }
 
     [VerificationMailpitFact]
@@ -79,7 +102,8 @@ public sealed class MailpitEmailTests
         using MigrationDatabase database = new();
         database.Prepare();
         VerificationTestClock clock = new(DateTimeOffset.UtcNow);
-        await using LobbyHarness host = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection, (clock, null), CreateSender());
+        await using LobbyHarness host = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection,
+            (clock, null), CreateSender());
         using HttpClient mailpit = new() { BaseAddress = new Uri(MailpitHttpAddress) };
         AccessNetworkFixture access = new(host, mailpit);
         AccountRegistration registration = NewRegistration();
@@ -104,9 +128,11 @@ public sealed class MailpitEmailTests
         string password = NewRegistration().Password;
         PasswordChange change = new()
         {
-            CurrentPassword = registration.Password, NewPassword = password, NewPasswordConfirmation = password, Language = "en"
+            CurrentPassword = registration.Password, NewPassword = password, NewPasswordConfirmation = password,
+                Language = "en"
         };
-        Assert.Equal(ServiceErrorCodes.AccessVerificationRequired, access.Accounts.ChangePassword(change, authorized.Token).ErrorCode);
+        Assert.Equal(ServiceErrorCodes.AccessVerificationRequired, access.Accounts.ChangePassword(change,
+            authorized.Token).ErrorCode);
         AccessChallenge passwordChallenge = Assert.IsType<AccessChallenge>(
             access.Accounts.BeginPasswordChange(change, authorized.Token).Value?.Challenge);
         Assert.Equal(AccountSecurityStage.Completed,
@@ -125,7 +151,8 @@ public sealed class MailpitEmailTests
         Assert.True(access.Accounts.RevokeDeviceTrust(verified.Token).Value);
         Assert.True(access.Auth.ResumeSession(verified.Token).IsSuccess);
         using VertigoDatabaseContext persisted = database.Open(runtime: true);
-        Assert.True(persisted.Players.AsNoTracking().Single(player => player.PlayerId == verified.PlayerId).IsEmailVerified);
+        Assert.True(persisted.Players.AsNoTracking().Single(player => player.PlayerId
+            == verified.PlayerId).IsEmailVerified);
         Assert.True(access.Auth.CreateGuestSession().Value?.IsGuest);
     }
 
@@ -135,7 +162,8 @@ public sealed class MailpitEmailTests
         using MigrationDatabase database = new();
         database.Prepare();
         VerificationTestClock clock = new(DateTimeOffset.UtcNow);
-        await using LobbyHarness host = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection, (clock, null), CreateSender());
+        await using LobbyHarness host = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection,
+            (clock, null), CreateSender());
         using HttpClient mailpit = new() { BaseAddress = new Uri(MailpitHttpAddress) };
         AccessNetworkFixture access = new(host, mailpit);
         AccountRegistration account = NewRegistration();
@@ -144,13 +172,15 @@ public sealed class MailpitEmailTests
         UserSession first = Assert.IsType<UserSession>(signIn.Session);
         Guid friend = SeedRelationships(database, first.PlayerId);
         string trusted = Assert.IsType<string>(signIn.DeviceCredential);
-        UserSession second = Assert.IsType<UserSession>(access.Auth.BeginSignIn(Credentials(account, trusted)).Value?.Session);
+        UserSession second = Assert.IsType<UserSession>(access.Auth.BeginSignIn(Credentials(account,
+            trusted)).Value?.Session);
         string oldAddress = account.Email;
         VerifyPasswordChange(access, account, first.Token);
 
         Assert.False(access.Auth.ResumeSession(first.Token).IsSuccess);
         Assert.False(access.Auth.ResumeSession(second.Token).IsSuccess);
-        Assert.False(access.Accounts.UpdateProfile(new ProfileUpdate { Username = account.Username }, second.Token).IsSuccess);
+        Assert.False(access.Accounts.UpdateProfile(new ProfileUpdate { Username = account.Username },
+            second.Token).IsSuccess);
         Assert.Equal("Your password was changed", access.LatestSubject(oldAddress));
         clock.Advance(TimeSpan.FromMinutes(1));
         SignInStep afterPassword = access.VerifySignIn(account, trust: true);
@@ -167,8 +197,10 @@ public sealed class MailpitEmailTests
         UserSession recovered = Assert.IsType<UserSession>(afterEmail.Session);
         Assert.Equal(first.PlayerId, recovered.PlayerId);
         Assert.True(access.Accounts.GetAccountSecurity(recovered.Token).Value?.IsEmailVerified);
-        Assert.True(access.Accounts.UpdateProfile(new ProfileUpdate { Username = account.Username }, recovered.Token).Value);
-        Assert.Contains(access.Friends.GetFriends(recovered.Token).Value!, row => row.PlayerId == friend);
+        Assert.True(access.Accounts.UpdateProfile(new ProfileUpdate { Username = account.Username },
+            recovered.Token).Value);
+        Assert.Contains(TestValue.Require(access.Friends.GetFriends(recovered.Token).Value), row => row.PlayerId
+            == friend);
         Assert.Equal(4, access.Statistics.GetMyRecord(recovered.Token).Value?.MatchesWon);
     }
 
@@ -184,7 +216,8 @@ public sealed class MailpitEmailTests
         UserSession before;
         AccessChallenge next;
 
-        await using (LobbyHarness host = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection, security, CreateSender()))
+        await using (LobbyHarness host = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection,
+            security, CreateSender()))
         {
             AccessNetworkFixture access = new(host, mailpit);
             Assert.True(access.Register(account));
@@ -196,7 +229,8 @@ public sealed class MailpitEmailTests
             next = Assert.IsType<AccessChallenge>(access.Confirm(first, account.Email, before.Token).Challenge);
         }
 
-        await using LobbyHarness restarted = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection, security, CreateSender());
+        await using LobbyHarness restarted = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection,
+            security, CreateSender());
         AccessNetworkFixture after = new(restarted, mailpit);
         Assert.Equal(AccountSecurityStage.Completed, after.Confirm(next, updatedEmail, before.Token).Stage);
         Assert.False(after.Auth.ResumeSession(before.Token).IsSuccess);
@@ -218,7 +252,7 @@ public sealed class MailpitEmailTests
         {
             PlayerRequesterId = playerId, PlayerAddressee = contact, Status = FriendshipStatus.Accepted
         });
-        PlayerStats stats = database.PlayerStats.Find(playerId)!;
+        PlayerStats stats = TestValue.Require(database.PlayerStats.Find(playerId));
         stats.MatchesPlayed = 6;
         stats.MatchesWon = 4;
         database.SaveChanges();
@@ -228,9 +262,11 @@ public sealed class MailpitEmailTests
     private static void VerifyPasswordChange(AccessNetworkFixture access, AccountRegistration account, string token)
     {
         string proposed = NewRegistration().Password;
-        AccessChallenge challenge = Assert.IsType<AccessChallenge>(access.Accounts.BeginPasswordChange(new PasswordChange
+        AccessChallenge challenge = Assert.IsType<AccessChallenge>(access.Accounts.BeginPasswordChange(
+            new PasswordChange
         {
-            CurrentPassword = account.Password, NewPassword = proposed, NewPasswordConfirmation = proposed, Language = "en"
+            CurrentPassword = account.Password, NewPassword = proposed, NewPasswordConfirmation = proposed,
+                Language = "en"
         }, token).Value?.Challenge);
         Assert.Equal(AccountSecurityStage.Completed, access.Confirm(challenge, account.Email, token).Stage);
         Assert.Equal(ServiceErrorCodes.InvalidCredentials, access.Auth.BeginSignIn(Credentials(account)).ErrorCode);
@@ -246,10 +282,11 @@ public sealed class MailpitEmailTests
         }, change.Token).Value);
         Assert.Equal(AccountSecurityStage.CurrentEmail, first.Stage);
         Assert.Equal(0, access.MessageCount(change.Address));
-        AccountSecurityStep second = access.Confirm(first.Challenge!, account.Email, change.Token);
+        AccountSecurityStep second = access.Confirm(TestValue.Require(first.Challenge), account.Email, change.Token);
         Assert.Equal(AccountSecurityStage.NewEmail, second.Stage);
         Assert.Equal(1, access.MessageCount(change.Address));
-        Assert.Equal(AccountSecurityStage.Completed, access.Confirm(second.Challenge!, change.Address, change.Token).Stage);
+        Assert.Equal(AccountSecurityStage.Completed, access.Confirm(TestValue.Require(second.Challenge), change.Address,
+            change.Token).Stage);
     }
 
     private static AccountRegistration NewRegistration()
@@ -263,8 +300,11 @@ public sealed class MailpitEmailTests
         };
     }
 
-    private static LoginCredentials Credentials(AccountRegistration account, string? trust = null) =>
-        new() { Username = account.Username, Password = account.Password, DeviceCredential = trust, Language = "en" };
+    private static LoginCredentials Credentials(AccountRegistration account, string? trust = null)
+    {
+        return new() { Username = account.Username, Password = account.Password, DeviceCredential = trust,
+            Language = "en" };
+    }
 
     private static void SeedHistorical(MigrationDatabase database, AccountRegistration account)
     {
@@ -306,8 +346,10 @@ public sealed class MailpitEmailTests
 
         internal SignInStep VerifySignIn(AccountRegistration account, bool trust)
         {
-            AccessChallenge challenge = Assert.IsType<AccessChallenge>(Auth.BeginSignIn(Credentials(account)).Value?.Challenge);
-            Assert.False(Auth.ResumeSession(challenge.OperationId.ToString("N") + challenge.ChallengeId.ToString("N")).IsSuccess);
+            AccessChallenge challenge = Assert.IsType<AccessChallenge>(Auth.BeginSignIn(Credentials(
+                account)).Value?.Challenge);
+            Assert.False(Auth.ResumeSession(challenge.OperationId.ToString("N") + challenge.ChallengeId.ToString(
+                "N")).IsSuccess);
             return Assert.IsType<SignInStep>(Auth.ConfirmSignIn(ReadProof(challenge, account.Email, trust)).Value);
         }
 
@@ -322,7 +364,8 @@ public sealed class MailpitEmailTests
         {
             using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
             using JsonDocument matches = Search(email, deadline.Token);
-            return matches.RootElement.GetProperty("messages").EnumerateArray().First().GetProperty("Subject").GetString();
+            return matches.RootElement.GetProperty("messages").EnumerateArray().First().GetProperty("Subject")
+                .GetString();
         }
 
         internal int MessageCount(string email)
@@ -348,30 +391,10 @@ public sealed class MailpitEmailTests
             return new AccessConfirmation
             {
                 OperationId = challenge.OperationId, ChallengeId = challenge.ChallengeId,
-                Code = ReadCode(stored.RootElement.GetProperty("Text").GetString()!), TrustDevice = trust
+                Code = ReadCode(TestValue.Require(stored.RootElement.GetProperty("Text").GetString())),
+                    HasDeviceTrustConsent = trust
             };
         }
-    }
-
-    private static void AssertVerificationDelivery(VerificationTestFixture fixture, EmailVerificationService service,
-        HttpClient mailpit, (string Language, EmailVerificationPurpose Purpose, string Subject, string Expiry) expected,
-        CancellationToken cancellationToken)
-    {
-        EmailVerificationIntent intent = Start(expected.Purpose) with { Culture = CultureInfo.GetCultureInfo(expected.Language) };
-        Guid id = SentId(service.Request(intent, Source, cancellationToken));
-        using JsonDocument captured = ReadCaptured(mailpit, intent.Recipient, cancellationToken);
-        JsonElement stored = captured.RootElement;
-        Assert.Equal(intent.Recipient, Assert.Single(stored.GetProperty("To").EnumerateArray())
-            .GetProperty("Address").GetString());
-        Assert.Equal(expected.Subject, stored.GetProperty("Subject").GetString());
-        string plain = Assert.IsType<string>(stored.GetProperty("Text").GetString());
-        string html = Assert.IsType<string>(stored.GetProperty("HTML").GetString());
-        string code = ReadCode(plain);
-        Assert.Contains(expected.Expiry, plain);
-        Assert.Contains(expected.Expiry, html);
-        Assert.True(html.Contains(code, StringComparison.Ordinal));
-        Assert.Equal(EmailVerificationOutcome.Verified, service.Verify(id, intent, code).Outcome);
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
     }
 
     private static SmtpEmailSender CreateSender()

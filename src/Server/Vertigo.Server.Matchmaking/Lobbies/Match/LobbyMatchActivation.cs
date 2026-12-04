@@ -2,8 +2,6 @@ using Vertigo.Contracts.Internal;
 
 namespace Vertigo.Server.Matchmaking.Lobbies.Match;
 
-// The caller must hold the lobby synchronization lock during this operation.
-// No asynchronous or network operations are performed by the in-process starter.
 public sealed class LobbyMatchActivation
 {
     private readonly IMatchSessionStarter _starter;
@@ -37,7 +35,6 @@ public sealed class LobbyMatchActivation
             }
         };
 
-        // If Game fails, LobbyState is unchanged and remains Waiting.
         MatchCreation match = _starter.Start(request);
         if (match.MatchId == Guid.Empty || match.LobbyInstanceId != lobby.LobbyInstanceId
             || match.LobbyCode != lobby.LobbyCode || match.InitialHostPlayerId != lobby.HostPlayerId

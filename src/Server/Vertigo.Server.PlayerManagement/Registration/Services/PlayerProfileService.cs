@@ -20,7 +20,10 @@ public sealed class PlayerProfileService
         _sessions = sessions;
     }
 
-    internal SessionIdentity RequireIdentity(string sessionToken) => _sessions.RequireRegistered(sessionToken);
+    internal SessionIdentity RequireIdentity(string sessionToken)
+    {
+        return _sessions.RequireRegistered(sessionToken);
+    }
 
     internal bool UpdateProfile(ProfileUpdate profile, string sessionToken)
     {

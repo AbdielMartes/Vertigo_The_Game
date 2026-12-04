@@ -16,8 +16,21 @@ public sealed class PendingSecurityChange
     public DateTimeOffset ExpiresAtUtc { get; init; }
     public DateTimeOffset? CurrentEmailVerifiedAtUtc { get; set; }
 
-    public EmailVerificationPurpose Purpose => NewEmail is null ? EmailVerificationPurpose.PasswordChange
-        : CurrentEmailVerifiedAtUtc is null ? EmailVerificationPurpose.CurrentEmail : EmailVerificationPurpose.NewEmail;
+    public EmailVerificationPurpose Purpose
+    {
+        get
+        {
+            EmailVerificationPurpose purpose = EmailVerificationPurpose.PasswordChange;
+            if (NewEmail is not null)
+            {
+                purpose = CurrentEmailVerifiedAtUtc is null
+                    ? EmailVerificationPurpose.CurrentEmail
+                    : EmailVerificationPurpose.NewEmail;
+            }
 
-    public string Recipient => Purpose == EmailVerificationPurpose.NewEmail ? NewEmail! : CurrentEmail;
+            return purpose;
+        }
+    }
+
+    public string Recipient => CurrentEmailVerifiedAtUtc is null ? CurrentEmail : NewEmail ?? CurrentEmail;
 }

@@ -1,4 +1,5 @@
 using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 
 namespace Vertigo.Contracts.Models;
 
@@ -14,8 +15,9 @@ public sealed class MatchRoundSummary
     [DataMember]
     public List<MatchRoundPlayerScore> Players { get; set; } = new();
 
-    [DataMember(EmitDefaultValue = false)]
-    public bool ClosedWithoutMoves { get; set; }
+    [DataMember(Name = "ClosedWithoutMoves", EmitDefaultValue = false)]
+    [JsonPropertyName("ClosedWithoutMoves")]
+    public bool IsClosedWithoutMoves { get; set; }
 
     [DataMember(EmitDefaultValue = false)]
     public long? GlobalClosureRevision { get; set; }

@@ -42,12 +42,20 @@ public sealed class MatchTurnPresentationTests
     }
 
     [Fact]
-    public void HasLegalPlacement_OnlyAnotherTowerAcceptsCard_ReturnsTrue()
+    public void HasLegalPlacement_OnlyAnotherTowerAcceptsCard_RejectsCanPlace()
     {
         int?[] tops = { 80, null, 12 };
         int[] hand = { 15, 55 };
 
         Assert.False(MatchTurnRules.CanPlace(tops[0], hand[0]));
+    }
+
+    [Fact]
+    public void HasLegalPlacement_OnlyAnotherTowerAcceptsCard_ConfirmsHasLegalPlacement()
+    {
+        int?[] tops = { 80, null, 12 };
+        int[] hand = { 15, 55 };
+
         Assert.True(MatchTurnRules.HasLegalPlacement(tops, hand));
     }
 
@@ -96,7 +104,7 @@ public sealed class MatchTurnPresentationTests
         turn.Hand.Cards = [39, 41];
         turn.Hand.AvailableActions = MatchAvailableActions.Inversion | MatchAvailableActions.Recycle;
         turn.Hand.RecyclesRemaining = 2;
-        turn.Hand.InversionAvailable = true;
+        turn.Hand.IsInversionAvailable = true;
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
         turn.Model.SelectedPile = turn.Model.Piles[0];
         turn.Model.SelectedCard = turn.Model.Hand[0];
@@ -104,13 +112,13 @@ public sealed class MatchTurnPresentationTests
         Assert.True(turn.Model.RecycleModuleCommand.CanExecute(null));
         Assert.True(turn.Model.UseInversionCommand.CanExecute(null));
         Assert.Equal(2, turn.Model.RecyclesRemaining);
-        Assert.True(turn.Model.InversionAvailable);
+        Assert.True(turn.Model.IsInversionAvailable);
         turn.Model.SelectedCard = turn.Model.Hand[1];
         Assert.False(turn.Model.RecycleModuleCommand.CanExecute(null));
         Assert.False(turn.Model.UseInversionCommand.CanExecute(null));
         turn.Model.Reset();
         Assert.Null(turn.Model.RecyclesRemaining);
-        Assert.False(turn.Model.InversionAvailable);
+        Assert.False(turn.Model.IsInversionAvailable);
     }
 
     [Fact]
@@ -175,7 +183,7 @@ public sealed class MatchTurnPresentationTests
         Assert.Equal(compatible, turn.Model.ConfirmSpecialActionCommand.CanExecute(null));
         Assert.False(turn.Model.PlaceCardCommand.CanExecute(null));
         Assert.False(turn.Model.AddMasterPlanModuleCommand.CanExecute(null));
-        Assert.True(turn.Model.InversionAvailable);
+        Assert.True(turn.Model.IsInversionAvailable);
     }
 
     [Theory]
@@ -232,7 +240,7 @@ public sealed class MatchTurnPresentationTests
         turn.Board.RoundSummaries.Add(new MatchRoundSummary
         {
             RoundNumber = 1,
-            ClosedWithoutMoves = true,
+            IsClosedWithoutMoves = true,
             GlobalClosureRevision = 3
         });
         turn.Board.RecentMoves =
@@ -257,7 +265,7 @@ public sealed class MatchTurnPresentationTests
         turn.Hand.Cards = cards.ToList();
         turn.Hand.AvailableActions = actions;
         turn.Hand.RecyclesRemaining = 2;
-        turn.Hand.InversionAvailable = actions.HasFlag(MatchAvailableActions.Inversion);
+        turn.Hand.IsInversionAvailable = actions.HasFlag(MatchAvailableActions.Inversion);
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
         return turn;
     }
@@ -397,7 +405,7 @@ public sealed class MatchTurnPresentationTests
         long boardReceivedAt = turn.Clock.GetTimestamp();
         turn.Clock.MoveBy(TimeSpan.FromSeconds(4));
 
-        turn.Model.ApplyBoardAndHand(turn.Board, boardReceivedAt, turn.Hand);
+        turn.Model.ApplyBoardAndHand(turn.Board, (turn.Hand, boardReceivedAt));
 
         Assert.Equal("16", turn.Model.TurnSecondsLabel);
     }
@@ -549,7 +557,7 @@ public sealed class MatchTurnPresentationTests
         turn.Board.ExpulsionVotesRequired = 2;
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
         Assert.Null(turn.Model.Players[0].VoteCommand);
-        Assert.True(turn.Model.Players[1].VoteCommand!.CanExecute(null));
+        Assert.True(TestValue.Require(turn.Model.Players[1].VoteCommand).CanExecute(null));
 
         turn.Board.Revision++;
         turn.Hand.Revision = turn.Board.Revision;
@@ -563,7 +571,7 @@ public sealed class MatchTurnPresentationTests
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
 
         Assert.Null(turn.Model.Players[1].VoteCommand);
-        Assert.True(turn.Model.Players[2].VoteCommand!.CanExecute(null));
+        Assert.True(TestValue.Require(turn.Model.Players[2].VoteCommand).CanExecute(null));
         MatchExpulsionPrompt prompt = Assert.Single(turn.Model.ExpulsionPrompts);
         Assert.True(prompt.AcceptCommand.CanExecute(null));
         Assert.True(prompt.RejectCommand.CanExecute(null));
@@ -578,7 +586,7 @@ public sealed class MatchTurnPresentationTests
     }
 
     [Fact]
-    public void VoteCommand_LegacyBallot_KeepsSupportWithoutShowingReject()
+    public void VoteCommand_LegacyBallot_LeavesExpulsionPromptsEmpty()
     {
         TurnFixture turn = CreateTurn();
         turn.Board.Players.Add(new MatchBoardPlayer { PlayerId = Guid.NewGuid() });
@@ -589,7 +597,20 @@ public sealed class MatchTurnPresentationTests
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
 
         Assert.Empty(turn.Model.ExpulsionPrompts);
-        Assert.True(turn.Model.Players[1].VoteCommand!.CanExecute(null));
+    }
+
+    [Fact]
+    public void VoteCommand_LegacyBallot_ConfirmsCanExecute()
+    {
+        TurnFixture turn = CreateTurn();
+        turn.Board.Players.Add(new MatchBoardPlayer { PlayerId = Guid.NewGuid() });
+        turn.Board.ExpulsionVotesRequired = 2;
+        Guid target = turn.Board.Players[1].PlayerId;
+        turn.Board.ExpulsionVotes.Add(new MatchExpulsionVoteSummary { TargetPlayerId = target, VoteCount = 1 });
+
+        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+
+        Assert.True(TestValue.Require(turn.Model.Players[1].VoteCommand).CanExecute(null));
     }
 
     [Fact]
@@ -599,11 +620,11 @@ public sealed class MatchTurnPresentationTests
         turn.Board.Players.Add(new MatchBoardPlayer { PlayerId = Guid.NewGuid() });
         turn.Board.ExpulsionVotesRequired = 2;
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
-        Assert.True(turn.Model.Players[1].VoteCommand!.CanExecute(null));
+        Assert.True(TestValue.Require(turn.Model.Players[1].VoteCommand).CanExecute(null));
 
         turn.Clock.MoveBy(TimeSpan.FromSeconds(20));
 
-        Assert.False(turn.Model.Players[1].VoteCommand!.CanExecute(null));
+        Assert.False(TestValue.Require(turn.Model.Players[1].VoteCommand).CanExecute(null));
     }
 
     private static TurnFixture CreateTurn()

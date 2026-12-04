@@ -53,6 +53,57 @@ public sealed class ClientNetTcpTransportTests
     }
 
     [Theory]
+    [InlineData(ServiceEndpoints.AccountServicePath)]
+    [InlineData(ServiceEndpoints.AuthServicePath)]
+    [InlineData(ServiceEndpoints.FriendshipServicePath)]
+    [InlineData(ServiceEndpoints.FriendshipNotificationServicePath)]
+    [InlineData(ServiceEndpoints.LobbyInvitationServicePath)]
+    [InlineData(ServiceEndpoints.BlockedPlayerServicePath)]
+    [InlineData(ServiceEndpoints.ChatServicePath)]
+    [InlineData(ServiceEndpoints.LobbyServicePath)]
+    [InlineData(ServiceEndpoints.StatisticsServicePath)]
+    public void CreateEndpoint_ValidService_MatchesScheme(string path)
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 18081);
+        Uri uri = transport.CreateEndpoint(path).Uri;
+        Assert.Equal("net.tcp", uri.Scheme);
+    }
+
+    [Theory]
+    [InlineData(ServiceEndpoints.AccountServicePath)]
+    [InlineData(ServiceEndpoints.AuthServicePath)]
+    [InlineData(ServiceEndpoints.FriendshipServicePath)]
+    [InlineData(ServiceEndpoints.FriendshipNotificationServicePath)]
+    [InlineData(ServiceEndpoints.LobbyInvitationServicePath)]
+    [InlineData(ServiceEndpoints.BlockedPlayerServicePath)]
+    [InlineData(ServiceEndpoints.ChatServicePath)]
+    [InlineData(ServiceEndpoints.LobbyServicePath)]
+    [InlineData(ServiceEndpoints.StatisticsServicePath)]
+    public void CreateEndpoint_ValidService_MatchesHost(string path)
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 18081);
+        Uri uri = transport.CreateEndpoint(path).Uri;
+        Assert.Equal("127.0.0.1", uri.Host);
+    }
+
+    [Theory]
+    [InlineData(ServiceEndpoints.AccountServicePath)]
+    [InlineData(ServiceEndpoints.AuthServicePath)]
+    [InlineData(ServiceEndpoints.FriendshipServicePath)]
+    [InlineData(ServiceEndpoints.FriendshipNotificationServicePath)]
+    [InlineData(ServiceEndpoints.LobbyInvitationServicePath)]
+    [InlineData(ServiceEndpoints.BlockedPlayerServicePath)]
+    [InlineData(ServiceEndpoints.ChatServicePath)]
+    [InlineData(ServiceEndpoints.LobbyServicePath)]
+    [InlineData(ServiceEndpoints.StatisticsServicePath)]
+    public void CreateEndpoint_ValidService_MatchesPort(string path)
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 18081);
+        Uri uri = transport.CreateEndpoint(path).Uri;
+        Assert.Equal(18081, uri.Port);
+    }
+
+    [Theory]
     [InlineData(ServiceEndpoints.AccountServicePath, "/AccountService")]
     [InlineData(ServiceEndpoints.AuthServicePath, "/AuthService")]
     [InlineData(ServiceEndpoints.FriendshipServicePath, "/FriendshipService")]
@@ -62,13 +113,10 @@ public sealed class ClientNetTcpTransportTests
     [InlineData(ServiceEndpoints.ChatServicePath, "/ChatService")]
     [InlineData(ServiceEndpoints.LobbyServicePath, "/LobbyService")]
     [InlineData(ServiceEndpoints.StatisticsServicePath, "/StatisticsService")]
-    public void CreateEndpoint_ValidService_UsesConfiguredPortAndPath(string path, string expectedPath)
+    public void CreateEndpoint_ValidService_MatchesAbsolutePath(string path, string expectedPath)
     {
         ClientNetTcpTransport transport = new("127.0.0.1", 18081);
         Uri uri = transport.CreateEndpoint(path).Uri;
-        Assert.Equal("net.tcp", uri.Scheme);
-        Assert.Equal("127.0.0.1", uri.Host);
-        Assert.Equal(18081, uri.Port);
         Assert.Equal(expectedPath, uri.AbsolutePath);
     }
 
@@ -106,11 +154,21 @@ public sealed class ClientNetTcpTransportTests
     [InlineData("192.168.1.10")]
     [InlineData("localhost")]
     [InlineData("vertigo.lan")]
-    public void CreateEndpoint_WithDestination_KeepsLogicalServerIdentity(string host)
+    public void CreateEndpoint_WithDestination_MatchesHost(string host)
     {
         ClientNetTcpTransport transport = new(host, 8081);
         EndpointAddress endpoint = transport.CreateEndpoint(ServiceEndpoints.AuthServicePath);
         Assert.Equal(host, endpoint.Uri.Host);
+    }
+
+    [Theory]
+    [InlineData("192.168.1.10")]
+    [InlineData("localhost")]
+    [InlineData("vertigo.lan")]
+    public void CreateEndpoint_WithDestination_MatchesResourceServerIdentity(string host)
+    {
+        ClientNetTcpTransport transport = new(host, 8081);
+        EndpointAddress endpoint = transport.CreateEndpoint(ServiceEndpoints.AuthServicePath);
         Assert.Equal(ServiceEndpoints.ServerIdentity, endpoint.Identity.IdentityClaim.Resource);
     }
 

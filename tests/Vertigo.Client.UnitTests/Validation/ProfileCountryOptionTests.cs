@@ -27,19 +27,38 @@ public sealed class ProfileCountryOptionTests
     [InlineData("México (MX)", true)]
     [InlineData("Méx", false)]
     [InlineData("MEX", false)]
-    public void MatchesExactly_NameOrStoredCode_RequiresACompleteMatch(string text, bool expected)
+    public void MatchesExactly_NameOrStoredCode_MatchesIsExactMatch(string text, bool expected)
     {
         ProfileCountryOption option = new("MX", "México");
 
-        Assert.Equal(expected, option.MatchesExactly(text));
-        Assert.True(option.Matches("mex"));
+        Assert.Equal(expected, option.IsExactMatch(text));
+    }
+
+    [Fact]
+    public void MatchesExactly_NameOrStoredCode_ConfirmsIsMatching()
+    {
+        ProfileCountryOption option = new("MX", "México");
+
+        Assert.True(option.IsMatching("mex"));
+    }
+
+    [Fact]
+    public void MatchesExactly_NameOrStoredCode_MatchesCode()
+    {
+        ProfileCountryOption option = new("MX", "México");
+
         Assert.Equal("MX", option.Code);
     }
 
     [Fact]
-    public void MatchesExactly_EmptyText_MatchesOnlyUnspecified()
+    public void MatchesExactly_EmptyText_ConfirmsIsExactMatch()
     {
-        Assert.True(new ProfileCountryOption(null, "Sin especificar").MatchesExactly(" "));
-        Assert.False(new ProfileCountryOption("ZA", "Sudáfrica").MatchesExactly(" "));
+        Assert.True(new ProfileCountryOption(null, "Sin especificar").IsExactMatch(" "));
+    }
+
+    [Fact]
+    public void MatchesExactly_EmptyText_RejectsIsExactMatch()
+    {
+        Assert.False(new ProfileCountryOption("ZA", "Sudáfrica").IsExactMatch(" "));
     }
 }

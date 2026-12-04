@@ -23,10 +23,8 @@ public sealed class MatchExpulsionVoteRequest
     [DataMember(EmitDefaultValue = false)]
     public MatchExpulsionDecision Decision { get; set; }
 
-    /// <summary>
-    /// Identifies the open ballot for a response or the rejected ballot for a new request.
-    /// Use zero for the first request or for legacy support.
-    /// </summary>
+    // Identifies the open ballot for a response or the rejected ballot for a new request.
+    // Use zero for the first request or for legacy support.
     [DataMember(EmitDefaultValue = false)]
     public long BallotId { get; set; }
 }

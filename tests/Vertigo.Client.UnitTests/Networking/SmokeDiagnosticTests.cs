@@ -45,7 +45,7 @@ public sealed class SmokeDiagnosticTests
     }
 
     [Fact]
-    public void Describe_UnknownFault_LeavesUntrustedFieldsOut()
+    public void Describe_UnknownFault_IncludesDiagnostic()
     {
         ServiceFault detail = new() { ErrorCode = FictionalSensitiveDetails, MessageKey = FictionalSensitiveDetails };
         FaultException<ServiceFault> exception = new(detail, FictionalSensitiveDetails);
@@ -53,6 +53,16 @@ public sealed class SmokeDiagnosticTests
         string diagnostic = SmokeDiagnostic.Describe("Private hand", exception);
 
         Assert.Contains("Code=Unknown Key=Unknown", diagnostic);
+    }
+
+    [Fact]
+    public void Describe_UnknownFault_ExcludesDiagnostic()
+    {
+        ServiceFault detail = new() { ErrorCode = FictionalSensitiveDetails, MessageKey = FictionalSensitiveDetails };
+        FaultException<ServiceFault> exception = new(detail, FictionalSensitiveDetails);
+
+        string diagnostic = SmokeDiagnostic.Describe("Private hand", exception);
+
         Assert.DoesNotContain(FictionalSensitiveDetails, diagnostic);
     }
 

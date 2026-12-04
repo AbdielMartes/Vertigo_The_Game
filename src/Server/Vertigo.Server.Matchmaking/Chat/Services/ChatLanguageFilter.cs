@@ -33,27 +33,27 @@ public sealed class ChatLanguageFilter
             .Select(WithWordBoundaries).ToArray();
     }
 
-    public bool ContainsBlockedLanguage(string message)
+    public bool HasBlockedLanguage(string message)
     {
         string spelling = NormalizeSpelling(message);
-        return MatchesBlockedTerm(spelling) || MatchesAlternateSpelling(spelling);
+        return IsBlockedTerm(spelling) || IsAlternateBlockedSpelling(spelling);
     }
 
-    private bool MatchesAlternateSpelling(string spelling)
+    private bool IsAlternateBlockedSpelling(string spelling)
     {
         string obfuscatedSpelling = string.Concat(spelling.Select(ReplaceDigit));
-        bool blocked = spelling != obfuscatedSpelling && MatchesBlockedTerm(obfuscatedSpelling);
+        bool blocked = spelling != obfuscatedSpelling && IsBlockedTerm(obfuscatedSpelling);
         if (!blocked)
         {
             string joined = SpelledWordPattern.Replace(obfuscatedSpelling,
                 match => SeparatorPattern.Replace(match.Value, string.Empty));
-            blocked = joined != obfuscatedSpelling && MatchesBlockedTerm(joined);
+            blocked = joined != obfuscatedSpelling && IsBlockedTerm(joined);
         }
 
         return blocked;
     }
 
-    private bool MatchesBlockedTerm(string spelling)
+    private bool IsBlockedTerm(string spelling)
     {
         string separated = SeparatorPattern.Replace(spelling, " ");
         string normalizedMessage = WithWordBoundaries(separated.Trim());
@@ -74,16 +74,22 @@ public sealed class ChatLanguageFilter
             is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.Format)));
     }
 
-    private static char ReplaceDigit(char character) => character switch
+    private static char ReplaceDigit(char character)
     {
-        '0' => 'o',
-        '1' => 'i',
-        '3' => 'e',
-        '4' => 'a',
-        '5' => 's',
-        '7' => 't',
-        _ => character
-    };
+        return character switch
+        {
+            '0' => 'o',
+            '1' => 'i',
+            '3' => 'e',
+            '4' => 'a',
+            '5' => 's',
+            '7' => 't',
+            _ => character
+        };
+    }
 
-    private static string WithWordBoundaries(string text) => $" {text} ";
+    private static string WithWordBoundaries(string text)
+    {
+        return $" {text} ";
+    }
 }

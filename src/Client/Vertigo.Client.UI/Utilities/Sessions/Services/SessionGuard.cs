@@ -35,7 +35,10 @@ public sealed class SessionGuard : ISessionGuard
         return isActive;
     }
 
-    public bool IsCurrent(long generation) => _session.IsCurrent(generation);
+    public bool IsCurrent(long generation)
+    {
+        return _session.IsCurrent(generation);
+    }
 
     public void Invalidate(long? generation = null, string? messageKey = null)
     {

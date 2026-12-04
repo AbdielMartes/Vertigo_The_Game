@@ -6,7 +6,7 @@ public static class MatchUpdateRules
 {
     public static void Validate(MatchSyncUpdate? update, (Guid MatchId, Guid PlayerId) identity, MatchSyncCursor? known)
     {
-        if (update?.Cursor is not { } current || !HasIdentity(update, identity))
+        if (update?.Cursor is not { } current || !HasIdentity(update, current, identity))
         {
             throw new InvalidDataException("Invalid match update identity or cursor.");
         }
@@ -23,15 +23,24 @@ public static class MatchUpdateRules
         }
 
         if (!HasExpectedGroups(update, current, baseline) || !HasValidPublicGroups(update)
-            || !HasValidHand(update, baseline))
+            || !HasValidHand(update, current.Hand, baseline))
         {
             throw new InvalidDataException("The match update contains invalid or contradictory groups.");
         }
     }
 
-    private static bool HasIdentity(MatchSyncUpdate update, (Guid MatchId, Guid PlayerId) identity)
+    public static bool IsValidHand(MatchPrivateHand? hand)
     {
-        MatchSyncCursor current = update.Cursor!;
+        return hand is { Cards: not null, VotedExpulsionTargetIds: not null, MasterPlans: >= 0, VotingRevision: >= 0 }
+            && hand.PlayerId != Guid.Empty && hand.MatchId != Guid.Empty
+            && hand.Cards.All(IsValidCard) && IsValidPlayerList(hand.VotedExpulsionTargetIds)
+            && hand.RecyclesRemaining is null or >= 0 and <= MatchBoardLimits.RecyclesPerRound
+            && (hand.AvailableActions is not { } actions || IsValidActions(actions));
+    }
+
+    private static bool HasIdentity(MatchSyncUpdate update, MatchSyncCursor current,
+        (Guid MatchId, Guid PlayerId) identity)
+    {
         return identity.MatchId != Guid.Empty && identity.PlayerId != Guid.Empty && update.ServerTimeUtc.HasValue
             && (current.MatchId, current.PlayerId) == identity && MatchCursorRules.IsUsable(current, current);
     }
@@ -90,33 +99,24 @@ public static class MatchUpdateRules
             && voting.Ballots.All(IsValidVote);
     }
 
-    private static bool HasValidHand(MatchSyncUpdate update, MatchSyncCursor? known)
+    private static bool HasValidHand(MatchSyncUpdate update, long revision, MatchSyncCursor? known)
     {
-        bool changed = update.Cursor!.Hand != known?.Hand;
+        bool changed = revision != known?.Hand;
         bool expelled = update.Presence?.Expelled.Contains(update.PlayerId) == true;
         bool valid = !changed || expelled;
         if (update.Hand is { } hand)
         {
-            valid = changed && !expelled && HandMatchesUpdate(hand, update);
+            valid = changed && !expelled && IsHandConsistentWithUpdate(hand, update);
         }
 
         return valid;
     }
 
-    private static bool HandMatchesUpdate(MatchPrivateHand hand, MatchSyncUpdate update)
+    private static bool IsHandConsistentWithUpdate(MatchPrivateHand hand, MatchSyncUpdate update)
     {
         return IsValidHand(hand) && hand.MatchId == update.MatchId && hand.PlayerId == update.PlayerId
             && hand.Revision == update.Revision
             && (update.Voting is null || hand.VotingRevision == update.Voting.Revision);
-    }
-
-    public static bool IsValidHand(MatchPrivateHand? hand)
-    {
-        return hand is { Cards: not null, VotedExpulsionTargetIds: not null, MasterPlans: >= 0, VotingRevision: >= 0 }
-            && hand.PlayerId != Guid.Empty && hand.MatchId != Guid.Empty
-            && hand.Cards.All(IsValidCard) && IsValidPlayerList(hand.VotedExpulsionTargetIds)
-            && hand.RecyclesRemaining is null or >= 0 and <= MatchBoardLimits.RecyclesPerRound
-            && (hand.AvailableActions is not { } actions || IsValidActions(actions));
     }
 
     private static bool IsValidActions(MatchAvailableActions actions)
@@ -171,7 +171,7 @@ public static class MatchUpdateRules
     private static bool IsValidRound(MatchRoundSummary? round, long latestRevision)
     {
         return round is { RoundNumber: > 0, Players: not null }
-            && (round.GlobalClosureRevision is null || (round.ClosedWithoutMoves
+            && (round.GlobalClosureRevision is null || (round.IsClosedWithoutMoves
                 && round.ClosedByPlayerId is null && round.GlobalClosureRevision.Value >= 1
                 && round.GlobalClosureRevision.Value <= latestRevision))
             && round.Players.All(player => player is { FloorsBuilt: >= 0, BonusFloors: >= 0, TotalFloors: >= 0 }

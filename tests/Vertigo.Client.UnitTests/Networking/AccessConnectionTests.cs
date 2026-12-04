@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Tracing;
 using System.Globalization;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
@@ -14,6 +16,7 @@ using Vertigo.Client.UI.Utilities.Settings.Services;
 using Vertigo.Client.UI.ViewModels;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 namespace Vertigo.Client.UnitTests.Networking;
 
@@ -21,12 +24,13 @@ namespace Vertigo.Client.UnitTests.Networking;
 public sealed class AccessConnectionTests
 {
     [Fact]
-    public async Task Register_UsesSharedChallengeAndKeepsLeadingZeroes()
+    public async Task Register_ChallengeWithLeadingZeroes_ConfirmsThroughSharedFlow()
     {
         using Fixture fixture = new("127.0.0.1", "20205");
         await fixture.View.InitializeAsync();
         AccountStub accounts = new() { Challenge = Challenge() };
-        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui), fixture.Session),
+        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui),
+            fixture.Session),
             accounts, fixture.View);
         access.ShowRegistrationCommand.Execute(null);
         access.RegisterUsername = "Builder";
@@ -128,7 +132,7 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public async Task Login_CorrectCodeStoresOptedInTrustAndNavigatesToHome()
+    public async Task Login_CorrectCodeWithTrustOptIn_StoresTrustAndNavigatesHome()
     {
         using Fixture fixture = new("127.0.0.1", "20205");
         await fixture.View.InitializeAsync();
@@ -137,14 +141,16 @@ public sealed class AccessConnectionTests
         Navigator navigation = new();
         UserSession session = new()
         {
-            PlayerId = Guid.NewGuid(), Username = "Builder", Token = "session", ExpiresAt = DateTime.UtcNow.AddMinutes(1)
+            PlayerId = Guid.NewGuid(), Username = "Builder", Token = "session", ExpiresAt = DateTime.UtcNow.AddMinutes(
+                1)
         };
         AccessStub sessions = new() { Challenge = Challenge() };
         sessions.Confirm = request =>
         {
-            Assert.True(request.TrustDevice);
+            Assert.True(request.HasDeviceTrustConsent);
             fixture.Session.SetSession(session);
-            return ClientResult<SignInStep>.Success(new SignInStep { Session = session, DeviceCredential = "test-device" });
+            return ClientResult<SignInStep>.Success(new SignInStep { Session = session,
+                DeviceCredential = "test-device" });
         };
         AccessContext context = new(sessions, new(navigation, fixture.Ui), fixture.Session) { DeviceTrust = store };
         AccessViewModel access = new(context, new AccountStub(), fixture.View);
@@ -153,18 +159,18 @@ public sealed class AccessConnectionTests
 
         await access.LoginCommand.ExecuteAsync(null);
         Assert.True(access.CanOfferTrust);
-        Assert.False(access.TrustDevice);
-        access.TrustDevice = true;
+        Assert.False(access.HasDeviceTrustConsent);
+        access.HasDeviceTrustConsent = true;
         access.VerificationCode = "012345";
         await access.VerifyCodeCommand.ExecuteAsync(null);
 
         Assert.Equal(NavigationPage.Home, navigation.CurrentPage);
         Assert.False(access.IsVerificationOpen);
-        Assert.Equal("test-device", store.Read(fixture.Active.Destination!, "Builder"));
+        Assert.Equal("test-device", store.Read(TestValue.Require(fixture.Active.Destination), "Builder"));
     }
 
     [Fact]
-    public async Task Login_ExpiredChallengeAndBusinessFailureLeaveRetryAndCancelAvailable()
+    public async Task Login_ExpiredChallengeAndBusinessFailure_AllowsRetryAndCancel()
     {
         using Fixture fixture = new("127.0.0.1", "20205");
         await fixture.View.InitializeAsync();
@@ -191,12 +197,13 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public async Task Register_MailDeliveryRejectionLeavesRegistrationAvailable()
+    public async Task Register_MailDeliveryRejected_LeavesRegistrationAvailable()
     {
         using Fixture fixture = new("127.0.0.1", "20205");
         await fixture.View.InitializeAsync();
         AccountStub accounts = new();
-        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui), fixture.Session),
+        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui),
+            fixture.Session),
             accounts, fixture.View);
         access.ShowRegistrationCommand.Execute(null);
         access.RegisterUsername = "Builder";
@@ -212,7 +219,7 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public async Task CancelVerification_DiscardsACompletedSessionBeforeUiNavigates()
+    public async Task CancelVerification_CompletedSessionBeforeNavigation_DiscardsSession()
     {
         using Fixture fixture = new("127.0.0.1", "20205");
         await fixture.View.InitializeAsync();
@@ -238,7 +245,7 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public async Task VerifiedAccess_ChangingDestinationDiscardsPreviousChallengeAndCode()
+    public async Task VerifiedAccess_DestinationChanged_DiscardsPreviousChallengeAndCode()
     {
         using Fixture fixture = new(saved: new UserSettings { ServerHost = "127.0.0.1", ServerPort = 20205 });
         await fixture.View.InitializeAsync();
@@ -267,8 +274,14 @@ public sealed class AccessConnectionTests
     {
         private string? _value;
 
-        public bool IsAvailable() => true;
-        public string? Read(string serverKey) => _value;
+        public bool IsAvailable()
+        {
+            return true;
+        }
+        public string? Read(string serverKey)
+        {
+            return _value;
+        }
         public bool Save(string serverKey, string value)
         {
             _value = value;
@@ -340,13 +353,29 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public async Task Initialize_InvalidExternalPort_HasNoSilentFallback()
+    public async Task Initialize_InvalidExternalPort_LeavesDestinationUnset()
     {
         using Fixture fixture = new(null, "invalid", new UserSettings { ServerHost = "127.0.0.1" });
         await fixture.View.InitializeAsync();
 
         Assert.Null(fixture.Active.Destination);
+    }
+
+    [Fact]
+    public async Task Initialize_InvalidExternalPort_MatchesCalls()
+    {
+        using Fixture fixture = new(null, "invalid", new UserSettings { ServerHost = "127.0.0.1" });
+        await fixture.View.InitializeAsync();
+
         Assert.Equal(0, fixture.Probe.Calls);
+    }
+
+    [Fact]
+    public async Task Initialize_InvalidExternalPort_FillsErrorText()
+    {
+        using Fixture fixture = new(null, "invalid", new UserSettings { ServerHost = "127.0.0.1" });
+        await fixture.View.InitializeAsync();
+
         Assert.NotEmpty(fixture.View.ErrorText);
     }
 
@@ -358,7 +387,7 @@ public sealed class AccessConnectionTests
         await fixture.View.ConnectCommand.ExecuteAsync(null);
         await fixture.View.SaveCommand.ExecuteAsync(null);
         fixture.View.Host = "second.example";
-        fixture.Settings.AllowSave = false;
+        fixture.Settings.CanSave = false;
 
         await fixture.View.ConnectCommand.ExecuteAsync(null);
         await fixture.View.SaveCommand.ExecuteAsync(null);
@@ -374,6 +403,26 @@ public sealed class AccessConnectionTests
         Assert.Equal("first.example", fixture.Settings.Value.ServerHost);
         Assert.Equal("first.example", fixture.Active.Destination?.Host);
         Assert.True(fixture.View.CanAuthenticate);
+    }
+
+    [Fact]
+    public async Task Connect_UnexpectedProbeFailure_RecordsOnlySafeDiagnostic()
+    {
+        const string InternalDetail = "private probe detail";
+        using Fixture fixture = new();
+        using ProbeDiagnostics diagnostics = new();
+        fixture.View.Host = "test.example";
+        fixture.Probe.Run = _ => throw new ArgumentException(InternalDetail);
+
+        await fixture.View.ConnectCommand.ExecuteAsync(null);
+
+        Assert.NotEmpty(fixture.View.ErrorText);
+        Assert.DoesNotContain(InternalDetail, fixture.View.ErrorText);
+        Assert.False(fixture.View.IsCandidateVerified);
+        var entry = Assert.Single(diagnostics.Failures);
+        Assert.Equal("ProbeCandidateAsync", entry[0]);
+        Assert.Equal(nameof(ArgumentException), entry[1]);
+        Assert.DoesNotContain(InternalDetail, entry.OfType<string>());
     }
 
     [Fact]
@@ -668,7 +717,7 @@ public sealed class AccessConnectionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Save_WithExternalField_PersistsOnlyTheEditableField(bool externalHost)
+    public async Task Save_WithExternalField_MatchesServerHost(bool externalHost)
     {
         using Fixture fixture = new(externalHost ? "managed.example" : null, externalHost ? null : "7777",
             new UserSettings { ServerHost = "local.example", ServerPort = 8081 });
@@ -680,7 +729,39 @@ public sealed class AccessConnectionTests
         await fixture.View.SaveCommand.ExecuteAsync(null);
 
         Assert.Equal(externalHost ? "local.example" : "changed.example", fixture.Settings.Value.ServerHost);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Save_WithExternalField_MatchesServerPort(bool externalHost)
+    {
+        using Fixture fixture = new(externalHost ? "managed.example" : null, externalHost ? null : "7777",
+            new UserSettings { ServerHost = "local.example", ServerPort = 8081 });
+        await fixture.View.InitializeAsync();
+        fixture.View.Host = "changed.example";
+        fixture.View.Port = "9090";
+        await fixture.View.ConnectCommand.ExecuteAsync(null);
+
+        await fixture.View.SaveCommand.ExecuteAsync(null);
+
         Assert.Equal(externalHost ? 9090 : 8081, fixture.Settings.Value.ServerPort);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Save_WithExternalField_MatchesDestination(bool externalHost)
+    {
+        using Fixture fixture = new(externalHost ? "managed.example" : null, externalHost ? null : "7777",
+            new UserSettings { ServerHost = "local.example", ServerPort = 8081 });
+        await fixture.View.InitializeAsync();
+        fixture.View.Host = "changed.example";
+        fixture.View.Port = "9090";
+        await fixture.View.ConnectCommand.ExecuteAsync(null);
+
+        await fixture.View.SaveCommand.ExecuteAsync(null);
+
         Assert.Equal(externalHost ? "managed.example:9090" : "changed.example:7777",
             fixture.Active.Destination?.ToString());
     }
@@ -815,23 +896,29 @@ public sealed class AccessConnectionTests
     private sealed class SettingsStub : IUserSettingsStore
     {
         public UserSettings Value { get; set; } = new();
-        public bool AllowSave { get; set; } = true;
+        public bool CanSave { get; set; } = true;
         public int Writes { get; private set; }
 
-        public UserSettings Load() => Value;
+        public UserSettings Load()
+        {
+            return Value;
+        }
 
         public bool TrySave(UserSettings settings)
         {
-            if (AllowSave)
+            if (CanSave)
             {
                 Value = settings;
                 Writes++;
             }
 
-            return AllowSave;
+            return CanSave;
         }
 
-        public bool TrySaveLanguage(string language) => TrySave(Value with { Language = language });
+        public bool TrySaveLanguage(string language)
+        {
+            return TrySave(Value with { Language = language });
+        }
 
         public bool TrySavePreferences(string language, string? host, int? port)
         {
@@ -843,8 +930,32 @@ public sealed class AccessConnectionTests
             });
         }
 
-        public bool TrySaveDestination(string? host, int? port) =>
-            TrySave(Value with { ServerHost = host ?? Value.ServerHost, ServerPort = port ?? Value.ServerPort });
+        public bool TrySaveDestination(string? host, int? port)
+        {
+            return TrySave(Value with { ServerHost = host ?? Value.ServerHost, ServerPort = port ?? Value.ServerPort });
+        }
+    }
+
+    private sealed class ProbeDiagnostics : EventListener
+    {
+        internal ConcurrentQueue<object?[]> Failures { get; } = new();
+
+        protected override void OnEventSourceCreated(EventSource eventSource)
+        {
+            if (eventSource.Name == "Vertigo-Client")
+            {
+                EnableEvents(eventSource, EventLevel.Error);
+            }
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs eventArgs)
+        {
+            if (eventArgs.EventId == 3105 && eventArgs.Payload is { Count: 3 } payload
+                && Equals(payload[0], "ProbeCandidateAsync"))
+            {
+                Failures.Enqueue(payload.ToArray());
+            }
+        }
     }
 
     private sealed class ProbeStub : IServerAvailabilityProbe
@@ -877,9 +988,18 @@ public sealed class AccessConnectionTests
 
     private sealed class Guard : ISessionGuard
     {
-        public bool HasActiveSession() => false;
-        public bool IsCurrent(long session) => false;
-        public string? TakeInvalidationMessage() => null;
+        public bool HasActiveSession()
+        {
+            return false;
+        }
+        public bool IsCurrent(long session)
+        {
+            return false;
+        }
+        public string? TakeInvalidationMessage()
+        {
+            return null;
+        }
         public void Invalidate(long? session = null, string? messageKey = null)
         {
         }
@@ -893,13 +1013,18 @@ public sealed class AccessConnectionTests
         public Guid CancelledOperation { get; private set; }
         public Func<AccessConfirmation, ClientResult<SignInStep>>? Confirm { get; set; }
         public int GuestCalls { get; private set; }
-        public ClientResult<SignInStep> BeginSignIn(LoginCredentials request) =>
-            ClientResult<SignInStep>.Success(new SignInStep { Challenge = Challenge });
-        public ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation confirmation) => Confirm!(confirmation);
+        public ClientResult<SignInStep> BeginSignIn(LoginCredentials request)
+        {
+            return ClientResult<SignInStep>.Success(new SignInStep { Challenge = Challenge });
+        }
+        public ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation confirmation)
+        {
+            return TestValue.Require(Confirm)(confirmation);
+        }
         public ClientResult<AccessChallenge> ResendAccess(Guid operationId)
         {
             ResentOperation = operationId;
-            return ClientResult<AccessChallenge>.Success(Replacement!);
+            return ClientResult<AccessChallenge>.Success(TestValue.Require(Replacement));
         }
         public ClientResult<bool> CancelAccess(Guid operationId)
         {
@@ -909,8 +1034,14 @@ public sealed class AccessConnectionTests
         public Func<ClientResult<UserSession>>? Guest { get; set; }
         public long? LoggedOutGeneration { get; private set; }
         public void InvalidatePendingAccess() { }
-        public ClientResult<UserSession> Login(string username, string password) => throw new NotSupportedException();
-        public ClientResult<UserSession> ResumeSession(string token) => throw new NotSupportedException();
+        public ClientResult<UserSession> Login(string username, string password)
+        {
+            throw new NotSupportedException();
+        }
+        public ClientResult<UserSession> ResumeSession(string token)
+        {
+            throw new NotSupportedException();
+        }
         public ClientResult<bool> Logout(long? generation = null)
         {
             LoggedOutGeneration = generation;
@@ -927,32 +1058,62 @@ public sealed class AccessConnectionTests
     {
         public AccessChallenge? Challenge { get; init; }
         public AccessConfirmation? Confirmation { get; private set; }
-        public ClientResult<AccountSecurityStatus> GetAccountSecurity(string token) => throw new NotSupportedException();
+        public ClientResult<AccountSecurityStatus> GetAccountSecurity(string token)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ClientResult<AccountSecurityStep> BeginPasswordChange(PasswordChange change, string token) => throw new NotSupportedException();
+        public ClientResult<AccountSecurityStep> BeginPasswordChange(PasswordChange change, string token)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ClientResult<AccountSecurityStep> BeginEmailChange(EmailChange change, string token) => throw new NotSupportedException();
+        public ClientResult<AccountSecurityStep> BeginEmailChange(EmailChange change, string token)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ClientResult<AccountSecurityStep> ConfirmSecurityChange(AccessConfirmation confirmation, string token) => throw new NotSupportedException();
+        public ClientResult<AccountSecurityStep> ConfirmSecurityChange(AccessConfirmation confirmation, string token)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ClientResult<AccountSecurityStep> ResendSecurityChange(Guid operationId, string token) => throw new NotSupportedException();
+        public ClientResult<AccountSecurityStep> ResendSecurityChange(Guid operationId, string token)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ClientResult<bool> CancelSecurityChange(Guid operationId, string token) => throw new NotSupportedException();
+        public ClientResult<bool> CancelSecurityChange(Guid operationId, string token)
+        {
+            throw new NotSupportedException();
+        }
 
-        public ClientResult<bool> RevokeDeviceTrust(string token) => throw new NotSupportedException();
-        public ClientResult<bool> RegisterAccount(AccountRegistration request) => throw new NotSupportedException();
-        public ClientResult<AccessChallenge> BeginRegistration(AccountRegistration request) =>
-            Challenge is null ? ClientResult<AccessChallenge>.BusinessFailure(
-                "AccessVerification.DeliveryFailed", "Access.Verification.DeliveryFailed")
-                : ClientResult<AccessChallenge>.Success(Challenge);
+        public ClientResult<bool> RevokeDeviceTrust(string token)
+        {
+            throw new NotSupportedException();
+        }
+        public ClientResult<bool> RegisterAccount(AccountRegistration request)
+        {
+            throw new NotSupportedException();
+        }
+        public ClientResult<AccessChallenge> BeginRegistration(AccountRegistration request)
+        {
+            return Challenge is null ? ClientResult<AccessChallenge>.BusinessFailure(
+                    "AccessVerification.DeliveryFailed", "Access.Verification.DeliveryFailed")
+                    : ClientResult<AccessChallenge>.Success(Challenge);
+        }
         public ClientResult<bool> ConfirmRegistration(AccessConfirmation confirmation)
         {
             Confirmation = confirmation;
             return ClientResult<bool>.Success(true);
         }
-        public ClientResult<bool> ChangePassword(PasswordChange change, string token) =>
+        public ClientResult<bool> ChangePassword(PasswordChange change, string token)
+        {
             throw new NotSupportedException();
-        public ClientResult<bool> UpdateProfile(ProfileUpdate profile, string token) =>
+        }
+        public ClientResult<bool> UpdateProfile(ProfileUpdate profile, string token)
+        {
             throw new NotSupportedException();
+        }
     }
 }

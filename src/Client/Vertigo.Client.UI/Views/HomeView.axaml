@@ -7,7 +7,7 @@
              x:Class="Vertigo.Client.UI.Views.HomeView"
              x:DataType="vm:HomeViewModel"
              x:CompileBindings="True"
-             SizeChanged="OnHomeSizeChanged">
+             SizeChanged="HandleHomeSizeChanged">
     <UserControl.Resources>
         <DataTemplate x:Key="HomeNotificationTemplate" x:DataType="social:HomeNotification">
             <Button Classes="vertigo-button neutral home-menu"
@@ -44,13 +44,13 @@
     <Grid RowDefinitions="Auto,*">
         <Border Classes="home-header">
             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{DynamicResource Space8}">
-                <Button Classes="vertigo-button neutral"
-                        Padding="{DynamicResource PaddingStatus}"
-                        HorizontalAlignment="Left"
-                        IsEnabled="{Binding !IsBusy}"
-                        AutomationProperties.Name="{Binding ProfileText}"
+                <Button AutomationProperties.Name="{Binding ProfileText}"
                         AutomationProperties.HelpText="{Binding PlayerTag}"
                         ToolTip.Tip="{Binding ProfileText}"
+                        Classes="vertigo-button neutral"
+                        IsEnabled="{Binding !IsBusy}"
+                        Padding="{DynamicResource PaddingStatus}"
+                        HorizontalAlignment="Left"
                         Command="{Binding OpenProfileCommand}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource Space8}">
                         <Image Width="32" Height="32" VerticalAlignment="Center" Source="{Binding Avatar}"/>
@@ -70,11 +70,11 @@
                 </Button>
                 <Button x:Name="btnNotifications"
                         Grid.Column="1"
+                        AutomationProperties.Name="{Binding Notifications.AutomationName}"
+                        ToolTip.Tip="{Binding Notifications.Title}"
                         Classes="vertigo-button neutral icon-button"
                         IsVisible="{Binding CanUseSocial}"
-                        IsEnabled="{Binding !IsBusy}"
-                        AutomationProperties.Name="{Binding Notifications.AutomationName}"
-                        ToolTip.Tip="{Binding Notifications.Title}">
+                        IsEnabled="{Binding !IsBusy}">
                     <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource Space4}">
                         <Path Classes="vertigo-icon" Data="{StaticResource IconBell}"/>
                         <Border Grid.Column="1"
@@ -85,7 +85,7 @@
                         </Border>
                     </Grid>
                     <Button.Flyout>
-                        <Flyout Placement="BottomEdgeAlignedRight" Opened="OnNotificationsOpened">
+                        <Flyout Placement="BottomEdgeAlignedRight" Opened="HandleNotificationsOpened">
                             <StackPanel Width="284" Spacing="{DynamicResource Space12}">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Space8}">
                                     <TextBlock Classes="vertigo-section"
@@ -93,20 +93,20 @@
                                                TextWrapping="Wrap"
                                                Text="{Binding Notifications.Title}"/>
                                     <Button Grid.Column="1"
-                                            Classes="vertigo-button neutral icon-button"
                                             AutomationProperties.Name="{Binding Notifications.RefreshText}"
                                             ToolTip.Tip="{Binding Notifications.RefreshText}"
+                                            Classes="vertigo-button neutral icon-button"
                                             Command="{Binding Notifications.RefreshCommand}">
                                         <Path Classes="vertigo-icon" Data="{StaticResource IconRefresh}"/>
                                     </Button>
                                 </Grid>
-                                <TextBlock Classes="vertigo-secondary"
+                                <TextBlock AutomationProperties.LiveSetting="Polite"
+                                           Classes="vertigo-secondary"
                                            IsVisible="{Binding Notifications.ShowStatus}"
-                                           AutomationProperties.LiveSetting="Polite"
                                            Text="{Binding Notifications.StatusText}"/>
                                 <ScrollViewer x:Name="scrollNotifications"
-                                              MaxHeight="312"
                                               IsVisible="{Binding Notifications.HasItems}"
+                                              MaxHeight="312"
                                               HorizontalScrollBarVisibility="Disabled">
                                     <ItemsControl ItemsSource="{Binding Notifications.Items}"
                                                   ItemTemplate="{StaticResource HomeNotificationTemplate}"/>
@@ -116,10 +116,10 @@
                     </Button.Flyout>
                 </Button>
                 <Button Grid.Column="2"
-                        Classes="vertigo-button danger icon-button"
-                        IsEnabled="{Binding !IsBusy}"
                         AutomationProperties.Name="{Binding LogoutText}"
                         ToolTip.Tip="{Binding LogoutText}"
+                        Classes="vertigo-button danger icon-button"
+                        IsEnabled="{Binding !IsBusy}"
                         Command="{Binding LogoutCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space8}">
                         <Path Classes="vertigo-icon"
@@ -154,20 +154,20 @@
                                                Text="{Binding BrandSubtitle}"/>
                                 </StackPanel>
                                 <StackPanel Spacing="{DynamicResource Space8}">
-                                    <Button Classes="vertigo-button access-primary home-menu"
-                                            AutomationProperties.Name="{Binding PlayText}"
+                                    <Button AutomationProperties.Name="{Binding PlayText}"
+                                            Classes="vertigo-button access-primary home-menu"
                                             Command="{Binding OpenPlayCommand}">
                                         <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space12}">
                                             <Path Classes="vertigo-icon" Data="{StaticResource IconPlay}"/>
                                             <TextBlock VerticalAlignment="Center" Text="{Binding PlayText}"/>
                                         </StackPanel>
                                     </Button>
-                                    <Button Classes="vertigo-button neutral access-secondary home-menu"
-                                            IsEnabled="{Binding CanUseSocial}"
-                                            AutomationProperties.Name="{Binding SocialText}"
+                                    <Button AutomationProperties.Name="{Binding SocialText}"
                                             AutomationProperties.HelpText="{Binding SocialTooltipText}"
                                             ToolTip.ShowOnDisabled="True"
                                             ToolTip.Tip="{Binding SocialTooltipText}"
+                                            Classes="vertigo-button neutral access-secondary home-menu"
+                                            IsEnabled="{Binding CanUseSocial}"
                                             Command="{Binding OpenSocialCommand}">
                                         <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space12}">
                                             <Path Classes="vertigo-icon" Data="{StaticResource IconPeople}"/>
@@ -196,18 +196,18 @@
                                     VerticalAlignment="Center"
                                     HorizontalAlignment="Center">
                                 <Image Classes="home-construction"
-                                       Stretch="Uniform"
                                        IsHitTestVisible="False"
+                                       Stretch="Uniform"
                                        Source="{StaticResource IllustrationHomeConstruction}"/>
                             </Border>
                         </Grid>
-                        <ContentControl Classes="vertigo-message"
+                        <ContentControl AutomationProperties.LiveSetting="Assertive"
+                                        Classes="vertigo-message"
                                         IsVisible="{Binding ErrorMessage,
-                                                   Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                        AutomationProperties.LiveSetting="Assertive">
+                                                   Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                             <TextBlock Classes="vertigo-message-text" Text="{Binding ErrorMessage}"/>
                         </ContentControl>
-                        <Expander Classes="home-glossary" AutomationProperties.Name="{Binding GlossaryText}">
+                        <Expander AutomationProperties.Name="{Binding GlossaryText}" Classes="home-glossary">
                             <Expander.Header>
                                 <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space8}">
                                     <Path Classes="vertigo-icon"

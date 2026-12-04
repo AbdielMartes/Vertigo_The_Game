@@ -8,7 +8,7 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed class MatchResultsViewModel : ViewModelBase
+public sealed partial class MatchResultsViewModel : ViewModelBase
 {
     private static readonly TimeSpan RoundPreviewDuration = TimeSpan.FromSeconds(7);
     private readonly ITextLocalizer _text;
@@ -31,24 +31,26 @@ public sealed class MatchResultsViewModel : ViewModelBase
     private int? _rewardRound;
     private bool _sharedRoundReward;
 
-    internal MatchResultsViewModel(ITextLocalizer text, TimeProvider? clock = null, MatchRoster? roster = null)
-    {
-        _text = text;
-        _clock = clock ?? TimeProvider.System;
-        _roster = roster ?? new MatchRoster();
-    }
-
     public IReadOnlyList<MatchRoundSummary> RoundSummaries => _roundSummaries;
 
     public IReadOnlyList<MatchRoundResultRow> Rounds
     {
-        get => _rounds;
-        private set => SetProperty(ref _rounds, value);
+        get
+        {
+            return _rounds;
+        }
+        private set
+        {
+            SetProperty(ref _rounds, value);
+        }
     }
 
     public MatchRoundResultRow? SelectedRound
     {
-        get => _selectedRound;
+        get
+        {
+            return _selectedRound;
+        }
         set
         {
             if (SetProperty(ref _selectedRound, value))
@@ -75,7 +77,8 @@ public sealed class MatchResultsViewModel : ViewModelBase
         {
             MatchRoundPlayerScore? closer = SelectedScores.FirstOrDefault(score =>
                 score.PlayerId == SelectedRound?.ClosedByPlayerId);
-            return closer is null ? string.Empty : string.Format(_text.Get("Match.Results.HandClosed"), closer.PlayerUsername);
+            return closer is null ? string.Empty : string.Format(_text.Get("Match.Results.HandClosed"),
+                closer.PlayerUsername);
         }
     }
     public string RoundFloorsText => _text.Get("Match.Results.RoundFloors");
@@ -99,7 +102,10 @@ public sealed class MatchResultsViewModel : ViewModelBase
 
     public bool IsExpanded
     {
-        get => _isExpanded;
+        get
+        {
+            return _isExpanded;
+        }
         set
         {
             if (SetProperty(ref _isExpanded, value))
@@ -112,45 +118,11 @@ public sealed class MatchResultsViewModel : ViewModelBase
 
     public bool LocalInversionAwarded => _rewardRound.HasValue && !HasFinalResult;
     public bool ShowRoundReward => LocalInversionAwarded && SelectedRound?.RoundNumber == _rewardRound;
-    public bool ShowGlobalClosure => SelectedRound?.ClosedWithoutMoves == true;
+    public bool ShowGlobalClosure => SelectedRound?.IsClosedWithoutMoves == true;
     public string RoundRewardTitle => _text.Get("Match.Results.InversionAwarded");
     public string RoundRewardDetail =>
         _text.Get(_sharedRoundReward ? "Match.Results.InversionShared" : "Match.Results.InversionWinner");
     public string GlobalClosureDetail => _text.Get("Match.Results.GlobalClosure");
-
-    internal void SetRoundReward(int? currentRound, bool eligible)
-    {
-        int? rewardRound = null;
-        bool shared = false;
-        if (eligible && !HasFinalResult && _roundSummaries.Count > 0
-            && _roundSummaries[^1] is { Players.Count: > 0 } previous && currentRound == previous.RoundNumber + 1)
-        {
-            int maximum = previous.Players.Max(player => player.FloorsBuilt);
-            MatchRoundPlayerScore[] leaders = previous.Players.Where(player => player.FloorsBuilt == maximum).ToArray();
-            if (leaders.Any(player => player.PlayerId == _localPlayerId))
-            {
-                rewardRound = previous.RoundNumber;
-                shared = leaders.Length > 1;
-            }
-        }
-
-        if (_rewardRound != rewardRound || _sharedRoundReward != shared)
-        {
-            _rewardRound = rewardRound;
-            _sharedRoundReward = shared;
-            RefreshRoundMessages();
-        }
-    }
-
-    private void RefreshRoundMessages()
-    {
-        OnPropertyChanged(nameof(LocalInversionAwarded));
-        OnPropertyChanged(nameof(ShowRoundReward));
-        OnPropertyChanged(nameof(ShowGlobalClosure));
-        OnPropertyChanged(nameof(RoundRewardTitle));
-        OnPropertyChanged(nameof(RoundRewardDetail));
-        OnPropertyChanged(nameof(GlobalClosureDetail));
-    }
 
     public bool HasRoundSummaries => _roundSummaries.Count > 0;
     public bool ShowRoundSummary => HasRoundSummaries && !HasFinalResult;
@@ -186,6 +158,37 @@ public sealed class MatchResultsViewModel : ViewModelBase
     public string BonusText => _text.Get("Match.Results.Bonus");
     public string TotalText => _text.Get("Match.Results.Total");
 
+    internal MatchResultsViewModel(ITextLocalizer text, TimeProvider? clock = null, MatchRoster? roster = null)
+    {
+        _text = text;
+        _clock = clock ?? TimeProvider.System;
+        _roster = roster ?? new MatchRoster();
+    }
+
+    internal void SetRoundReward(int? currentRound, bool eligible)
+    {
+        int? rewardRound = null;
+        bool shared = false;
+        if (eligible && !HasFinalResult && _roundSummaries.Count > 0
+            && _roundSummaries[^1] is { Players.Count: > 0 } previous && currentRound == previous.RoundNumber + 1)
+        {
+            int maximum = previous.Players.Max(player => player.FloorsBuilt);
+            MatchRoundPlayerScore[] leaders = previous.Players.Where(player => player.FloorsBuilt == maximum).ToArray();
+            if (leaders.Any(player => player.PlayerId == _localPlayerId))
+            {
+                rewardRound = previous.RoundNumber;
+                shared = leaders.Length > 1;
+            }
+        }
+
+        if (_rewardRound != rewardRound || _sharedRoundReward != shared)
+        {
+            _rewardRound = rewardRound;
+            _sharedRoundReward = shared;
+            RefreshRoundMessages();
+        }
+    }
+
     internal void ApplyGroups(MatchSyncUpdate update, Guid? localPlayerId)
     {
         if (update.Players is { } rosterUpdate)
@@ -215,50 +218,6 @@ public sealed class MatchResultsViewModel : ViewModelBase
         OnPropertyChanged(nameof(HeaderText));
     }
 
-    private void ApplyOutcome(MatchSyncUpdate update, bool identityChanged)
-    {
-        MatchEndReason previous = _endReason;
-        if (update.Turn is { } turn)
-        {
-            _endReason = turn.EndReason;
-            _winnerIds = turn.WinnerIds;
-        }
-
-        if (HasFinalResult && (identityChanged || update.Turn is not null
-            || update.Players is not null || update.Rounds is not null))
-        {
-            ApplyFinalResult(_players, _winnerIds);
-            if (previous == MatchEndReason.None)
-            {
-                IsExpanded = true;
-                _roundPreviewStarted = null;
-            }
-        }
-        else if (previous != _endReason)
-        {
-            _finalStandings = Array.Empty<MatchFinalStandingRow>();
-            _winnerNames = Array.Empty<string>();
-            _finalTower = null;
-            RefreshFinalResult();
-        }
-    }
-
-    private void ShowLatestRoundPreview(bool newRound)
-    {
-        if (newRound && !HasFinalResult)
-        {
-            if (!IsExpanded)
-            {
-                IsExpanded = true;
-                _roundPreviewStarted = _clock.GetTimestamp();
-            }
-            else if (_roundPreviewStarted.HasValue)
-            {
-                _roundPreviewStarted = _clock.GetTimestamp();
-            }
-        }
-    }
-
     public void ToggleRoundSummary()
     {
         if (ShowRoundSummary)
@@ -273,13 +232,6 @@ public sealed class MatchResultsViewModel : ViewModelBase
                 IsExpanded = !IsExpanded;
             }
         }
-    }
-
-    private void RefreshRoundPreviewPresentation()
-    {
-        OnPropertyChanged(nameof(IsRoundSummaryOpen));
-        OnPropertyChanged(nameof(ShowAutomaticRoundPreview));
-        OnPropertyChanged(nameof(ShowRoundDetails));
     }
 
     internal void UpdateRoundPreview()
@@ -341,6 +293,67 @@ public sealed class MatchResultsViewModel : ViewModelBase
         RefreshStandingsDetails();
     }
 
+    private void RefreshRoundMessages()
+    {
+        OnPropertyChanged(nameof(LocalInversionAwarded));
+        OnPropertyChanged(nameof(ShowRoundReward));
+        OnPropertyChanged(nameof(ShowGlobalClosure));
+        OnPropertyChanged(nameof(RoundRewardTitle));
+        OnPropertyChanged(nameof(RoundRewardDetail));
+        OnPropertyChanged(nameof(GlobalClosureDetail));
+    }
+
+    private void ApplyOutcome(MatchSyncUpdate update, bool identityChanged)
+    {
+        MatchEndReason previous = _endReason;
+        if (update.Turn is { } turn)
+        {
+            _endReason = turn.EndReason;
+            _winnerIds = turn.WinnerIds;
+        }
+
+        if (HasFinalResult && (identityChanged || update.Turn is not null
+            || update.Players is not null || update.Rounds is not null))
+        {
+            ApplyFinalResult(_players, _winnerIds);
+            if (previous == MatchEndReason.None)
+            {
+                IsExpanded = true;
+                _roundPreviewStarted = null;
+            }
+        }
+        else if (previous != _endReason)
+        {
+            _finalStandings = Array.Empty<MatchFinalStandingRow>();
+            _winnerNames = Array.Empty<string>();
+            _finalTower = null;
+            RefreshFinalResult();
+        }
+    }
+
+    private void ShowLatestRoundPreview(bool newRound)
+    {
+        if (newRound && !HasFinalResult)
+        {
+            if (!IsExpanded)
+            {
+                IsExpanded = true;
+                _roundPreviewStarted = _clock.GetTimestamp();
+            }
+            else if (_roundPreviewStarted.HasValue)
+            {
+                _roundPreviewStarted = _clock.GetTimestamp();
+            }
+        }
+    }
+
+    private void RefreshRoundPreviewPresentation()
+    {
+        OnPropertyChanged(nameof(IsRoundSummaryOpen));
+        OnPropertyChanged(nameof(ShowAutomaticRoundPreview));
+        OnPropertyChanged(nameof(ShowRoundDetails));
+    }
+
     private void UpdateRoundSummaries(IReadOnlyList<MatchRoundSummary> summaries)
     {
         int? selectedRound = SelectedRound?.RoundNumber;
@@ -379,7 +392,7 @@ public sealed class MatchResultsViewModel : ViewModelBase
         Dictionary<Guid, string> names = players.ToDictionary(
             player => player.PlayerId, player => player.Username);
         _winnerNames = winners.Select(id => names.GetValueOrDefault(id))
-            .Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name!).ToArray();
+            .OfType<string>().Where(name => !string.IsNullOrWhiteSpace(name)).ToArray();
         Dictionary<Guid, (int Built, int Bonus)?> towerFloors = players.ToDictionary(
             player => player.PlayerId, ReadFinalTowerFloors);
         int tallest = towerFloors.Values.Select(floors => floors?.Built ?? 0).DefaultIfEmpty().Max();
@@ -515,7 +528,9 @@ public sealed class MatchResultsViewModel : ViewModelBase
     {
         Rounds = _roundSummaries.Reverse().Select(round => new MatchRoundResultRow(
             round.RoundNumber, string.Format(_text.Get("Match.Results.RoundOption"), round.RoundNumber),
-            round.Players) { ClosedWithoutMoves = round.ClosedWithoutMoves, ClosedByPlayerId = round.ClosedByPlayerId }).ToArray();
+            round.Players) { IsClosedWithoutMoves = round.IsClosedWithoutMoves,
+                ClosedByPlayerId = round.ClosedByPlayerId })
+                .ToArray();
         SelectedRound = Rounds.FirstOrDefault(round => round.RoundNumber == selectedRoundNumber)
             ?? (Rounds.Count > 0 ? Rounds[0] : null);
     }

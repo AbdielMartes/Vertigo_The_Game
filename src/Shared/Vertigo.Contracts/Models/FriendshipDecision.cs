@@ -1,4 +1,5 @@
 using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 
 namespace Vertigo.Contracts.Models;
 
@@ -11,6 +12,7 @@ public class FriendshipDecision
     [DataMember]
     public Guid SenderId { get; set; }
 
-    [DataMember]
-    public bool Accept { get; set; }
+    [DataMember(Name = "Accept")]
+    [JsonPropertyName("Accept")]
+    public bool IsAccepted { get; set; }
 }

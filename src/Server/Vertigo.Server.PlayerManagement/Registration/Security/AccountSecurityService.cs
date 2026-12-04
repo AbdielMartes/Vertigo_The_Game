@@ -1,17 +1,15 @@
-using Microsoft.Data.SqlClient;
-using Microsoft.EntityFrameworkCore;
 using System.Data;
 using System.Net;
 using CoreWCF;
-using Vertigo.Contracts.Models;
+using Microsoft.Data.SqlClient;
 using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Models;
+using Vertigo.Server.DataAccess.Access;
 using Vertigo.Server.DataAccess.Access.Security;
-using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Verification;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
 using Vertigo.Server.PlayerManagement.Authentication.Verification;
-using Vertigo.Server.PlayerManagement.Verification;
 
 namespace Vertigo.Server.PlayerManagement.Registration.Security;
 
@@ -29,32 +27,28 @@ public sealed class AccountSecurityService
         _notices = notices;
     }
 
-    internal AccountSecurityStatus Status(SessionIdentity identity) =>
-        AccessChallengeFlow.Execute(() => _challenges.Atomically(database =>
-        {
-            _authorization.RequireSession(database, identity);
-            Player player = database.Players.Find(identity.PlayerId) ?? throw AccessFaults.Context();
-            return new AccountSecurityStatus
-            {
-                MaskedEmail = AccessChallengeFlow.MaskEmail(player.Email),
-                IsEmailVerified = player.IsEmailVerified
-            };
-        }));
-
-    internal AccountSecurityStep BeginPassword(SessionIdentity identity, PasswordChange input, IPAddress source) =>
-        AccessChallengeFlow.Execute(() => Begin(identity, _authorization.Password(identity, input), source));
-
-    internal AccountSecurityStep BeginEmail(SessionIdentity identity, EmailChange input, IPAddress source) =>
-        AccessChallengeFlow.Execute(() => Begin(identity, _authorization.Email(identity, input), source));
-
-    private AccountSecurityStep Begin(SessionIdentity identity, PendingSecurityChange pending, IPAddress source)
+    internal AccountSecurityStatus Status(SessionIdentity identity)
     {
-        return Send(pending, source, database =>
-        {
-            _authorization.Validate(database, identity, pending);
-            database.PendingSecurityChanges.Add(pending);
-            return true;
-        });
+        return AccessChallengeFlow.Execute(() => _challenges.Atomically(database =>
+            {
+                _authorization.RequireSession(database, identity);
+                Player player = database.FindPlayer(identity.PlayerId) ?? throw AccessFaults.Context();
+                return new AccountSecurityStatus
+                {
+                    MaskedEmail = AccessChallengeFlow.MaskEmail(player.Email),
+                    IsEmailVerified = player.IsEmailVerified
+                };
+            }));
+    }
+
+    internal AccountSecurityStep BeginPassword(SessionIdentity identity, PasswordChange input, IPAddress source)
+    {
+        return AccessChallengeFlow.Execute(() => Begin(identity, _authorization.Password(identity, input), source));
+    }
+
+    internal AccountSecurityStep BeginEmail(SessionIdentity identity, EmailChange input, IPAddress source)
+    {
+        return AccessChallengeFlow.Execute(() => Begin(identity, _authorization.Email(identity, input), source));
     }
 
     internal AccountSecurityStep Resend(SessionIdentity identity, Guid operationId, IPAddress source)
@@ -70,26 +64,30 @@ public sealed class AccountSecurityService
         });
     }
 
-    internal bool Cancel(SessionIdentity identity, Guid operationId) =>
-        AccessChallengeFlow.Execute(() => _challenges.Atomically(database =>
-        {
-            _authorization.RequireSession(database, identity);
-            PendingSecurityChange? pending = database.PendingSecurityChanges.Find(operationId);
-            if (pending is not null && AccountSecurityAuthorization.IsOwner(identity, pending))
+    internal bool Cancel(SessionIdentity identity, Guid operationId)
+    {
+        return AccessChallengeFlow.Execute(() => _challenges.Atomically(database =>
             {
-                AccountSecurityWrites.Cancel(database, pending);
-            }
+                _authorization.RequireSession(database, identity);
+                PendingSecurityChange? pending = database.FindPendingSecurityChange(operationId);
+                if (pending is not null && AccountSecurityAuthorization.IsOwner(identity, pending))
+                {
+                    database.CancelSecurityChange(pending);
+                }
 
-            return true;
-        }, IsolationLevel.Serializable));
+                return true;
+            }, IsolationLevel.Serializable));
+    }
 
-    internal bool RevokeTrust(SessionIdentity identity) =>
-        AccessChallengeFlow.Execute(() => _challenges.Atomically(database =>
-        {
-            _authorization.RequireSession(database, identity);
-            database.TrustedDevices.Where(device => device.PlayerId == identity.PlayerId).ExecuteDelete();
-            return true;
-        }, IsolationLevel.Serializable));
+    internal bool RevokeTrust(SessionIdentity identity)
+    {
+        return AccessChallengeFlow.Execute(() => _challenges.Atomically(database =>
+            {
+                _authorization.RequireSession(database, identity);
+                database.DeleteTrustedDevices(identity.PlayerId);
+                return true;
+            }, IsolationLevel.Serializable));
+    }
 
     internal AccountSecurityStep Confirm(SessionIdentity identity, AccessConfirmation? input, IPAddress source)
     {
@@ -108,7 +106,17 @@ public sealed class AccountSecurityService
         });
     }
 
-    private void ApplyVerification(VertigoDatabaseContext database,
+    private AccountSecurityStep Begin(SessionIdentity identity, PendingSecurityChange pending, IPAddress source)
+    {
+        return Send(pending, source, database =>
+        {
+            _authorization.Validate(database, identity, pending);
+            database.AddPendingSecurityChange(pending);
+            return true;
+        });
+    }
+
+    private void ApplyVerification(VerifiedAccessTransaction database,
         (SessionIdentity Identity, PendingSecurityChange Expected) context, Guid challengeId)
     {
         PendingSecurityChange current = _authorization.RequireCurrent(database, context.Identity, context.Expected);
@@ -121,7 +129,7 @@ public sealed class AccountSecurityService
         {
             try
             {
-                AccountSecurityWrites.Apply(database, current, challengeId);
+                database.ApplySecurityChange(current, challengeId);
             }
             catch (SqlException ex) when (current.NewEmail is not null && ex.Number is 2601 or 2627)
             {
@@ -130,7 +138,7 @@ public sealed class AccountSecurityService
         }
 
         DateTimeOffset now = _challenges.GetUtcNow();
-        EmailVerificationChallenge challenge = database.EmailVerificationChallenges.Find(challengeId)!;
+        EmailVerificationChallenge challenge = database.FindChallenge(challengeId) ?? throw AccessFaults.Context();
         if (now >= challenge.ExpiresAtUtc || now >= current.ExpiresAtUtc || now.UtcDateTime >= sessionExpiry)
         {
             throw AccessFaults.Verification(EmailVerificationOutcome.Expired);
@@ -140,20 +148,23 @@ public sealed class AccountSecurityService
     private AccountSecurityStep DeliverNext(SessionIdentity identity, PendingSecurityChange previous, IPAddress source)
     {
         previous.CurrentEmailVerifiedAtUtc = _challenges.GetUtcNow();
+        AccountSecurityStep step;
         try
         {
-            return Resend(identity, previous.OperationId, source);
+            step = Resend(identity, previous.OperationId, source);
         }
-        catch (FaultException<ServiceFault> error) when (error.Detail.ErrorCode != ServiceErrorCodes.Unauthorized)
+        catch (FaultException<ServiceFault> ex) when (ex.Detail.ErrorCode != ServiceErrorCodes.Unauthorized)
         {
-            // The first verification is already committed. Expose the next stage for an explicit resend.
-            return new AccountSecurityStep
+            step = new AccountSecurityStep
             {
                 Stage = AccountSecurityStage.NewEmail,
-                Challenge = _challenges.DescribeUnsent(AccountSecurityAuthorization.ToIntent(previous), previous.ExpiresAtUtc),
-                MessageKey = error.Detail.MessageKey
+                Challenge = _challenges.DescribeUnsent(AccountSecurityAuthorization.ToIntent(previous),
+                    previous.ExpiresAtUtc),
+                MessageKey = ex.Detail.MessageKey
             };
         }
+
+        return step;
     }
 
     private AccountSecurityStep NotifyCompleted(PendingSecurityChange change)
@@ -163,7 +174,7 @@ public sealed class AccountSecurityService
     }
 
     private AccountSecurityStep Send(PendingSecurityChange change, IPAddress source,
-        Func<VertigoDatabaseContext, bool> prepare)
+        Func<VerifiedAccessTransaction, bool> prepare)
     {
         return new AccountSecurityStep
         {
@@ -173,7 +184,8 @@ public sealed class AccountSecurityService
                 EmailVerificationPurpose.CurrentEmail => AccountSecurityStage.CurrentEmail,
                 _ => AccountSecurityStage.NewEmail
             },
-            Challenge = _challenges.Send(AccountSecurityAuthorization.ToIntent(change), (source, change.ExpiresAtUtc), prepare)
+            Challenge = _challenges.Send(AccountSecurityAuthorization.ToIntent(change), (source, change.ExpiresAtUtc),
+                prepare)
         };
     }
 }

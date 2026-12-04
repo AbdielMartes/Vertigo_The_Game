@@ -18,7 +18,7 @@ internal static class DirectoryPageItems
             && capacity is >= 2 and <= 6 && current > 0 && current <= capacity ? code : null;
     }
 
-    internal static bool MatchesPlayer(PlayerDirectoryCursor cursor, PlayerDirectoryKind kind,
+    internal static bool IsMatchingPlayer(PlayerDirectoryCursor cursor, PlayerDirectoryKind kind,
         (string Username, Guid Id, string? Lobby) entry)
     {
         return cursor.Kind == kind && cursor.LobbyCode == entry.Lobby

@@ -1,6 +1,7 @@
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using PlatformCertificate = System.Security.Cryptography.X509Certificates.X509Certificate;
 using Microsoft.Extensions.Caching.Memory;
 using Org.BouncyCastle.Asn1;
 using Org.BouncyCastle.Asn1.X509;
@@ -8,9 +9,8 @@ using Org.BouncyCastle.Pkix;
 using Org.BouncyCastle.Security.Certificates;
 using Org.BouncyCastle.Utilities.Collections;
 using Org.BouncyCastle.X509;
-using Vertigo.Server.Host.Email.Configuration;
-using PlatformCertificate = System.Security.Cryptography.X509Certificates.X509Certificate;
 using PkixCertificate = Org.BouncyCastle.X509.X509Certificate;
+using Vertigo.Server.Host.Email.Configuration;
 
 namespace Vertigo.Server.Host.Email.Transport;
 
@@ -24,7 +24,7 @@ internal static class GmailCertificateRevocation
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(15);
     private static readonly MemoryCache VerifiedChains = new(new MemoryCacheOptions { SizeLimit = 16 });
 
-    internal static bool AppliesTo(SmtpSettings settings, bool isMacOS)
+    internal static bool IsApplicable(SmtpSettings settings, bool isMacOS)
     {
         return isMacOS && settings.Port == 587 && settings.Security == SmtpTransportSecurity.StartTls
             && string.Equals(settings.Host, SmtpHost, StringComparison.OrdinalIgnoreCase);
@@ -33,23 +33,23 @@ internal static class GmailCertificateRevocation
     internal static bool Validate((PlatformCertificate? Certificate, X509Chain? Chain, SslPolicyErrors Errors) peer,
         CancellationToken deadline)
     {
+        bool valid = false;
         if (peer.Errors == SslPolicyErrors.None)
         {
-            return !deadline.IsCancellationRequested;
+            valid = !deadline.IsCancellationRequested;
         }
-
-        if (!NeedsSupplement(peer.Errors, peer.Chain?.ChainStatus)
-            || peer.Certificate is not X509Certificate2 leaf || !MatchesPeer(leaf, peer.Chain))
+        else if (peer.Chain is { } chain && IsSupplementRequired(peer.Errors, chain.ChainStatus)
+            && peer.Certificate is X509Certificate2 leaf && IsMatchingPeer(leaf, chain))
         {
-            return false;
+            using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(deadline);
+            bounded.CancelAfter(DownloadBudget);
+            valid = CheckPath(chain, bounded.Token);
         }
 
-        using CancellationTokenSource bounded = CancellationTokenSource.CreateLinkedTokenSource(deadline);
-        bounded.CancelAfter(DownloadBudget);
-        return CheckPath(peer.Chain!, bounded.Token);
+        return valid;
     }
 
-    internal static bool NeedsSupplement(SslPolicyErrors errors, X509ChainStatus[]? status)
+    internal static bool IsSupplementRequired(SslPolicyErrors errors, X509ChainStatus[]? status)
     {
         const X509ChainStatusFlags Unknown = X509ChainStatusFlags.RevocationStatusUnknown;
         const X509ChainStatusFlags Allowed = Unknown | X509ChainStatusFlags.OfflineRevocation;
@@ -58,43 +58,11 @@ internal static class GmailCertificateRevocation
             && status.All(entry => (entry.Status & ~Allowed) == 0);
     }
 
-    internal static bool MatchesPeer(X509Certificate2 leaf, X509Chain? chain)
+    internal static bool IsMatchingPeer(X509Certificate2 leaf, X509Chain? chain)
     {
         return chain is not null && chain.ChainElements.Count is >= 2 and <= MaximumChainLength
             && leaf.RawDataMemory.Span.SequenceEqual(chain.ChainElements[0].Certificate.RawDataMemory.Span)
             && leaf.MatchesHostname(SmtpHost, allowWildcards: true, allowCommonName: false);
-    }
-
-    private static bool CheckPath(X509Chain chain, CancellationToken cancellationToken)
-    {
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            string key = string.Join("/", chain.ChainElements.Select(
-                element => element.Certificate.GetCertHashString(HashAlgorithmName.SHA256)));
-            if (VerifiedChains.TryGetValue(key, out _))
-            {
-                return !cancellationToken.IsCancellationRequested;
-            }
-
-            X509CertificateParser parser = new();
-            PkixCertificate[] certificates = chain.ChainElements
-                .Select(element => parser.ReadCertificate(element.Certificate.RawData)).ToArray();
-            X509Crl[] lists = ReadLists(certificates[..^1], cancellationToken);
-            DateTime now = DateTime.UtcNow;
-            if (!VerifyPath(certificates, lists, now) || cancellationToken.IsCancellationRequested)
-            {
-                return false;
-            }
-
-            CacheSuccess((key, now), certificates, lists);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException
-                                   or ArgumentException or CertificateException or CrlException)
-        {
-            return false;
-        }
     }
 
     internal static bool VerifyPath(PkixCertificate[] certificates, X509Crl[] lists, DateTime now)
@@ -105,6 +73,7 @@ internal static class GmailCertificateRevocation
             return false;
         }
 
+        bool verified = false;
         try
         {
             PkixParameters policy = new(new HashSet<TrustAnchor> { new(certificates[^1], null) })
@@ -115,13 +84,69 @@ internal static class GmailCertificateRevocation
             policy.AddStoreCrl(CollectionUtilities.CreateStore(lists));
             PkixCertPath path = new(certificates[..^1]);
             new PkixCertPathValidator().Validate(path, policy);
-            return true;
+            verified = true;
         }
         catch (Exception ex) when (ex is PkixCertPathValidatorException or CertificateException or CrlException
                                    or ArgumentException)
         {
-            return false;
         }
+
+        return verified;
+    }
+
+    internal static Uri[] DistributionPoints(PkixCertificate certificate)
+    {
+        Asn1OctetString extension = certificate.GetExtensionValue(X509Extensions.CrlDistributionPoints);
+        if (extension is null)
+        {
+            return [];
+        }
+
+        CrlDistPoint points = CrlDistPoint.GetInstance(Asn1Object.FromByteArray(extension.GetOctets()));
+        return points.GetDistributionPoints()
+            .Where(point => point.DistributionPointName?.Type == DistributionPointName.FullName)
+            .SelectMany(point => GeneralNames.GetInstance(point.DistributionPointName.Name).GetNames())
+            .Where(name => name.TagNo == GeneralName.UniformResourceIdentifier)
+            .Select(name => DerIA5String.GetInstance(name.Name).GetString())
+            .Select(value => Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri : null)
+            .OfType<Uri>().Where(GoogleCrlDownload.IsAllowed).Distinct().ToArray();
+    }
+
+    private static bool CheckPath(X509Chain chain, CancellationToken cancellationToken)
+    {
+        bool verified = false;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string key = string.Join("/", chain.ChainElements.Select(
+                element => element.Certificate.GetCertHashString(HashAlgorithmName.SHA256)));
+            verified = VerifiedChains.TryGetValue(key, out _)
+                ? !cancellationToken.IsCancellationRequested
+                : CheckAndCachePath(chain, key, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException
+                                   or ArgumentException or CertificateException or CrlException)
+        {
+            verified = false;
+        }
+
+        return verified;
+    }
+
+    private static bool CheckAndCachePath(X509Chain chain, string key, CancellationToken cancellationToken)
+    {
+        X509CertificateParser parser = new();
+        PkixCertificate[] certificates = chain.ChainElements
+            .Select(element => parser.ReadCertificate(element.Certificate.RawData)).ToArray();
+        X509Crl[] lists = ReadLists(certificates[..^1], cancellationToken);
+        DateTime now = DateTime.UtcNow;
+        bool verified = VerifyPath(certificates, lists, now) && !cancellationToken.IsCancellationRequested;
+        if (verified)
+        {
+            CacheSuccess((key, now), certificates, lists);
+        }
+
+        return verified;
     }
 
     private static bool IsCurrentCompleteList(X509Crl list, DateTime now)
@@ -153,27 +178,10 @@ internal static class GmailCertificateRevocation
         return locations.Select(uri => parser.ReadCrl(GoogleCrlDownload.Read(uri, cancellationToken))).ToArray();
     }
 
-    internal static Uri[] DistributionPoints(PkixCertificate certificate)
+    private static void CacheSuccess((string Key, DateTime Now) verification, PkixCertificate[] certificates,
+        X509Crl[] lists)
     {
-        Asn1OctetString extension = certificate.GetExtensionValue(X509Extensions.CrlDistributionPoints);
-        if (extension is null)
-        {
-            return [];
-        }
-
-        CrlDistPoint points = CrlDistPoint.GetInstance(Asn1Object.FromByteArray(extension.GetOctets()));
-        return points.GetDistributionPoints()
-            .Where(point => point.DistributionPointName?.Type == DistributionPointName.FullName)
-            .SelectMany(point => GeneralNames.GetInstance(point.DistributionPointName.Name).GetNames())
-            .Where(name => name.TagNo == GeneralName.UniformResourceIdentifier)
-            .Select(name => DerIA5String.GetInstance(name.Name).GetString())
-            .Select(value => Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri : null)
-            .OfType<Uri>().Where(GoogleCrlDownload.IsAllowed).Distinct().ToArray();
-    }
-
-    private static void CacheSuccess((string Key, DateTime Now) verification, PkixCertificate[] certificates, X509Crl[] lists)
-    {
-        DateTime expiry = lists.Select(list => list.NextUpdate!.Value)
+        DateTime expiry = lists.Select(list => list.NextUpdate.GetValueOrDefault())
             .Concat(certificates.Select(certificate => certificate.NotAfter))
             .Append(verification.Now + CacheLifetime).Min();
         VerifiedChains.Set(verification.Key, true, new MemoryCacheEntryOptions

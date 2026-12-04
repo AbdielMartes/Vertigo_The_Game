@@ -38,7 +38,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
             await WaitForDisconnectAsync(observer, code, target.Session.PlayerId);
 
             LobbyService lobby = server.Services.GetRequiredService<LobbyService>();
-            DateTimeOffset turnDeadline = started.TurnDeadlineUtc!.Value;
+            DateTimeOffset turnDeadline = TestValue.Require(started.TurnDeadlineUtc);
             clock.Set(turnDeadline.AddTicks(-1));
             lobby.ProcessExpiredMatchTurns();
             Assert.Equal(started.Revision, observer.Channel.ReadBoard(code, observer.Session.Token).Revision);
@@ -117,7 +117,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
             ((IClientChannel)target.Channel).Abort();
             await WaitForDisconnectAsync(observer, code, target.Session.PlayerId);
 
-            clock.Set(started.TurnDeadlineUtc!.Value);
+            clock.Set(TestValue.Require(started.TurnDeadlineUtc));
             server.Services.GetRequiredService<LobbyService>().ProcessExpiredMatchTurns();
             MatchObservation board = PlayWhileAway(players, observer, code);
             MatchActionReceipt vote = observer.Channel.VoteToExpelMatchPlayer(new MatchExpulsionVoteRequest
@@ -198,16 +198,18 @@ public sealed class MatchReconnectDeadlineNetTcpTests
         Assert.Equal(previous.Board.Revision, update.BaseRevision);
         Assert.Equal(access.Vote.Revision, update.Revision);
         Assert.True(update.Revision >= previous.Board.Revision + 5);
-        Assert.Equal(previous.Cursor!.Instance, update.Cursor!.Instance);
+        Assert.Equal(TestValue.Require(previous.Cursor).Instance, TestValue.Require(update.Cursor).Instance);
         Assert.NotNull(update.RecentMoves);
         Assert.NotNull(update.Turn);
         Assert.Equal(access.Player.PlayerId, Assert.Single(received.Board.ExpulsionVotes).TargetPlayerId);
         Assert.Null(update.Rounds);
         Assert.NotNull(update.Hand);
         Assert.Equal(access.Player.PlayerId, update.Hand.PlayerId);
-        Assert.Equal(previous.Hand!.Cards, received.Hand!.Cards);
-        Assert.Equal(previous.Hand.RecyclesRemaining, received.Hand.RecyclesRemaining);
-        Assert.Equal(previous.Hand.InversionAvailable, received.Hand.InversionAvailable);
+        Assert.Equal(TestValue.Require(previous.Hand).Cards, TestValue.Require(received.Hand).Cards);
+        Assert.Equal(TestValue.Require(previous.Hand).RecyclesRemaining, TestValue.Require(
+            received.Hand).RecyclesRemaining);
+        Assert.Equal(TestValue.Require(previous.Hand).IsInversionAvailable, TestValue.Require(
+            received.Hand).IsInversionAvailable);
     }
 
     private static void VerifyAccepted(ILobbyService channel, MatchPresenceRequest request, MatchPrivateHand original)

@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
@@ -13,12 +12,8 @@ using Vertigo.Registration;
 
 namespace Vertigo.Client.UI.ViewModels.Security;
 
-public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPanel
+public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificationPanel
 {
-    private enum Panel
-    {
-        Summary, Password, Email, Verify, Revoke
-    }
 
     private readonly IAccountClient _account;
     private readonly SecurityClientSession _session;
@@ -37,23 +32,6 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
     private string _passwordConfirmation = string.Empty;
     private string _newEmail = string.Empty;
     private string _verificationCode = string.Empty;
-
-    public AccountSecurityViewModel(IAccountClient account, SecurityClientSession session, UiServices ui)
-    {
-        _account = account;
-        _session = session;
-        _ui = ui;
-        _countdown = new VerificationCountdown(ui.Text, RefreshCountdown);
-        OpenPasswordCommand = new RelayCommand(() => Select(Panel.Password));
-        OpenEmailCommand = new RelayCommand(() => Select(Panel.Email));
-        OpenRevokeCommand = new RelayCommand(() => Select(Panel.Revoke));
-        ContinueCommand = new AsyncRelayCommand(ContinueAsync);
-        VerifyCodeCommand = new AsyncRelayCommand(VerifyAsync);
-        ResendCodeCommand = new AsyncRelayCommand(ResendAsync);
-        CancelVerificationCommand = new AsyncRelayCommand(CancelAsync);
-        RevokeCommand = new AsyncRelayCommand(RevokeAsync);
-        RefreshCommand = new AsyncRelayCommand(RefreshAsync);
-    }
 
     public IRelayCommand OpenPasswordCommand { get; }
     public IRelayCommand OpenEmailCommand { get; }
@@ -76,19 +54,81 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
     public bool CanAct => !_busy && _generation is long generation && _session.IsCurrent(generation);
     public bool CanRefresh => CanAct && ShowSummary;
     public bool CanOfferTrust => false;
-    public bool TrustDevice { get => false; set { } }
+    public bool HasDeviceTrustConsent
+    {
+        get
+        {
+            return false;
+        }
+        set
+        {
+        }
+    }
     public bool CanVerifyCode => CanAct && _countdown.CanVerify(VerificationCode);
     public bool CanResendCode => CanAct && _countdown.CanResend;
 
-    public string Error { get => _error; private set => SetProperty(ref _error, value); }
-    public string CurrentPassword { get => _currentPassword; set => SetProperty(ref _currentPassword, value); }
-    public string NewPassword { get => _newPassword; set => SetProperty(ref _newPassword, value); }
-    public string PasswordConfirmation { get => _passwordConfirmation; set => SetProperty(ref _passwordConfirmation, value); }
-    public string NewEmail { get => _newEmail; set => SetProperty(ref _newEmail, value); }
+    public string Error
+    {
+        get
+        {
+            return _error;
+        }
+        private set
+        {
+            SetProperty(ref _error, value);
+        }
+    }
+    public string CurrentPassword
+    {
+        get
+        {
+            return _currentPassword;
+        }
+        set
+        {
+            SetProperty(ref _currentPassword, value);
+        }
+    }
+    public string NewPassword
+    {
+        get
+        {
+            return _newPassword;
+        }
+        set
+        {
+            SetProperty(ref _newPassword, value);
+        }
+    }
+    public string PasswordConfirmation
+    {
+        get
+        {
+            return _passwordConfirmation;
+        }
+        set
+        {
+            SetProperty(ref _passwordConfirmation, value);
+        }
+    }
+    public string NewEmail
+    {
+        get
+        {
+            return _newEmail;
+        }
+        set
+        {
+            SetProperty(ref _newEmail, value);
+        }
+    }
 
     public string VerificationCode
     {
-        get => _verificationCode;
+        get
+        {
+            return _verificationCode;
+        }
         set
         {
             if (SetProperty(ref _verificationCode, value))
@@ -128,6 +168,23 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
     public string TrustDeviceText => string.Empty;
     public string ExpiryText => _countdown.ExpiryText;
     public string ResendStatusText => _countdown.ResendText;
+
+    public AccountSecurityViewModel(IAccountClient account, SecurityClientSession session, UiServices ui)
+    {
+        _account = account;
+        _session = session;
+        _ui = ui;
+        _countdown = new VerificationCountdown(ui.Text, RefreshCountdown);
+        OpenPasswordCommand = new RelayCommand(() => Select(Panel.Password));
+        OpenEmailCommand = new RelayCommand(() => Select(Panel.Email));
+        OpenRevokeCommand = new RelayCommand(() => Select(Panel.Revoke));
+        ContinueCommand = new AsyncRelayCommand(ContinueAsync);
+        VerifyCodeCommand = new AsyncRelayCommand(VerifyAsync);
+        ResendCodeCommand = new AsyncRelayCommand(ResendAsync);
+        CancelVerificationCommand = new AsyncRelayCommand(CancelAsync);
+        RevokeCommand = new AsyncRelayCommand(RevokeAsync);
+        RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+    }
 
     public void Open()
     {
@@ -213,28 +270,34 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
 
     private string? ValidateInput()
     {
+        string? key = null;
         if (RegistrationRules.ValidatePassword(CurrentPassword) == FieldValidationError.Required)
         {
-            return "Security.MissingCurrent";
+            key = "Security.MissingCurrent";
         }
-
-        if (ShowEmail)
+        else if (ShowEmail)
         {
-            return RegistrationRules.ValidateEmail(NewEmail) == FieldValidationError.None ? null : "Security.InvalidEmail";
+            if (RegistrationRules.ValidateEmail(NewEmail) != FieldValidationError.None)
+            {
+                key = "Security.InvalidEmail";
+            }
         }
-
-        if (RegistrationRules.ValidatePassword(NewPassword) != FieldValidationError.None)
+        else if (RegistrationRules.ValidatePassword(NewPassword) != FieldValidationError.None)
         {
-            return "Security.InvalidPassword";
+            key = "Security.InvalidPassword";
+        }
+        else if (RegistrationRules.ValidateConfirmation(NewPassword, PasswordConfirmation) != FieldValidationError.None)
+        {
+            key = "Security.ConfirmationMismatch";
         }
 
-        return RegistrationRules.ValidateConfirmation(NewPassword, PasswordConfirmation) == FieldValidationError.None
-            ? null : "Security.ConfirmationMismatch";
+        return key;
     }
 
     private Func<string, ClientResult<AccountSecurityStep>> BuildRequest()
     {
         string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+        Func<string, ClientResult<AccountSecurityStep>> request;
         if (ShowPassword)
         {
             PasswordChange change = new()
@@ -242,11 +305,15 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
                 CurrentPassword = CurrentPassword, NewPassword = NewPassword,
                 NewPasswordConfirmation = PasswordConfirmation, Language = language
             };
-            return token => _account.BeginPasswordChange(change, token);
+            request = token => _account.BeginPasswordChange(change, token);
+        }
+        else
+        {
+            EmailChange change = new() { CurrentPassword = CurrentPassword, NewEmail = NewEmail, Language = language };
+            request = token => _account.BeginEmailChange(change, token);
         }
 
-        EmailChange email = new() { CurrentPassword = CurrentPassword, NewEmail = NewEmail, Language = language };
-        return token => _account.BeginEmailChange(email, token);
+        return request;
     }
 
     private Task VerifyAsync()
@@ -315,7 +382,8 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
         (long Generation, ServerDestination? Destination) session, bool finalConfirmation)
     {
         bool completed = result.Value?.Stage == AccountSecurityStage.Completed;
-        if (!_session.WasCurrent(session.Generation) || (!completed && !(finalConfirmation && IsUncertain(result))))
+        if (!_session.IsCurrentOrEnded(session.Generation) || (!completed && !(finalConfirmation && IsUncertain(
+            result))))
         {
             return false;
         }
@@ -325,8 +393,10 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
         return true;
     }
 
-    private static bool IsUncertain(ClientResult<AccountSecurityStep> result) =>
-        !result.IsSuccess && result.Failure is not (FailureKind.Business or FailureKind.ConfigurationFailure);
+    private static bool IsUncertain(ClientResult<AccountSecurityStep> result)
+    {
+        return !result.IsSuccess && result.Failure is not (FailureKind.Business or FailureKind.ConfigurationFailure);
+    }
 
     private async Task CancelAsync()
     {
@@ -341,7 +411,8 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
         if (operation is Guid id)
         {
             int revision = _revision;
-            ClientResult<bool> result = await _session.Run(generation, token => _account.CancelSecurityChange(id, token));
+            ClientResult<bool> result = await _session.Run(generation, token => _account.CancelSecurityChange(id,
+                token));
             if (IsCurrent(generation, revision))
             {
                 HandleFailure(result, generation);
@@ -387,8 +458,10 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
         }
     }
 
-    private bool IsCurrent(long generation, int revision) =>
-        _generation == generation && _revision == revision && _session.IsCurrent(generation);
+    private bool IsCurrent(long generation, int revision)
+    {
+        return _generation == generation && _revision == revision && _session.IsCurrent(generation);
+    }
 
     private void Select(Panel panel)
     {
@@ -437,5 +510,12 @@ public sealed class AccountSecurityViewModel : ObservableObject, IVerificationPa
         OnPropertyChanged(nameof(ResendStatusText));
     }
 
-    private string Text(string key) => _ui.Text.Get(key);
+    private string Text(string key)
+    {
+        return _ui.Text.Get(key);
+    }
+    private enum Panel
+    {
+        Summary, Password, Email, Verify, Revoke
+    }
 }
