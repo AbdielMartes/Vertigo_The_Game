@@ -23,4 +23,20 @@ public interface IAuthService
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
     bool Logout(SessionLogout logout);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
+    SignInStep BeginSignIn(LoginCredentials credentials);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
+    SignInStep ConfirmSignIn(AccessConfirmation confirmation);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
+    AccessChallenge ResendAccess(Guid operationId);
+
+    [OperationContract]
+    [FaultContract(typeof(ServiceFault))]
+    bool CancelAccess(Guid operationId);
 }

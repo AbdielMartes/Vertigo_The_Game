@@ -1,3 +1,4 @@
+using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using CoreWCF.Configuration;
@@ -150,6 +151,12 @@ static async Task RunHostAsync(string[] args)
 static WebApplication BuildApplication(WebApplicationBuilder builder)
 {
     builder.Services.AddEmailServices(builder.Configuration, builder.Environment);
+    if (!builder.Configuration.GetSection(EmailVerificationRegistration.SectionName).Exists())
+    {
+        throw StartupConfigurationError.Create("Verified account access requires Email:Verification and Email:Smtp.");
+    }
+
+    builder.Services.AddEmailVerification(builder.Configuration);
     RegisterServices(builder);
     builder.Host.UseDefaultServiceProvider(options =>
     {
@@ -276,16 +283,17 @@ static void RegisterServices(WebApplicationBuilder builder)
     builder.Services.AddSingleton<IGuestSessionRegistry, GuestSessionRegistry>();
     builder.Services.AddScoped<SessionIdentityResolverDependencies>();
     builder.Services.AddScoped<ISessionIdentityResolver, SessionIdentityResolver>();
-    builder.Services.AddTransient<AccountPasswordStore>();
-    builder.Services.AddTransient<AccountPasswordService>();
     builder.Services.AddTransient<PlayerCredentialsVerifier>();
     builder.Services.AddTransient<RegisteredPlayerSessions>();
     builder.Services.AddTransient<SessionService>();
     builder.Services.AddTransient<AuthenticationService>();
     builder.Services.AddTransient<AccountService>();
+    builder.Services.AddTransient<PlayerProfileService>();
     builder.Services.AddTransient<BlockedPlayerService>();
     builder.Services.AddSingleton<IFriendshipNotifier, FriendshipNotifier>();
-    builder.Services.AddTransient<FriendshipQueries>();
+    builder.Services.AddTransient(provider => new FriendshipQueries(provider.GetRequiredService<IPlayerRepository>(),
+        provider.GetRequiredService<IFriendshipRepository>(),
+        (provider.GetRequiredService<IBlockedPlayerRepository>(), provider.GetRequiredService<IFriendshipNotifier>())));
     builder.Services.AddTransient<FriendshipCommands>();
     builder.Services.AddTransient<FriendshipService>();
     builder.Services.AddSingleton<FriendshipNotificationService>();

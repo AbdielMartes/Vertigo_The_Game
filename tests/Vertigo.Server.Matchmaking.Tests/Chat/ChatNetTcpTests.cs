@@ -1,5 +1,6 @@
 using System.ServiceModel;
 using System.Threading.Channels;
+using Microsoft.Data.Sqlite;
 using Vertigo.Contracts.Callbacks;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
@@ -31,7 +32,7 @@ public sealed class ChatNetTcpTests
         ILobbyService guest = guestFactory.CreateChannel();
         IChatService hostChat = chatFactory.CreateChannel();
         IChatService guestChat = chatFactory.CreateChannel();
-        var hostSession = server.Guests.Create();
+        var hostSession = server.RegisterPlayer();
         var guestSession = server.Guests.Create();
 
         try
@@ -86,7 +87,7 @@ public sealed class ChatNetTcpTests
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
         ChatPlayer[] players = Enumerable.Range(0, playerCount)
-            .Select(_ => new ChatPlayer(server, chatFactory)).ToArray();
+            .Select(index => new ChatPlayer(server, chatFactory, index == 0 ? server.RegisterPlayer() : null)).ToArray();
 
         try
         {
@@ -160,7 +161,7 @@ public sealed class ChatNetTcpTests
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
         using ChatPlayer guest = new(server, factory);
         ChatPlayer[] players = [host, guest];
         ChatRoom lobby = StartChatRoom(players, inMatch: false);
@@ -176,6 +177,53 @@ public sealed class ChatNetTcpTests
         ];
         Assert.Equal(expected, await ReadHistoryAsync(host.Callbacks, expected.Length));
         Assert.Equal(expected, await ReadHistoryAsync(guest.Callbacks, expected.Length));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_PreservesMembershipAndPrivacy(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        ChatRoom other = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        AssertChatFault((outsider.Chat, outsider.Session.Token), own, ServiceErrorCodes.LobbyChatNotAllowed);
+        AssertChatFault((host.Chat, "malformed-token"), own, ServiceErrorCodes.Unauthorized);
+        Assert.True(Send(host.Chat, own, host.Session.Token, "Solo aquí"));
+        Assert.True(Send(outsider.Chat, other, outsider.Session.Token, "Allá"));
+        Assert.Equal("Solo aquí", (await host.Callbacks.ReadAsync()).Text);
+        Assert.Equal("Solo aquí", (await guest.Callbacks.ReadAsync()).Text);
+        Assert.Equal("Allá", (await outsider.Callbacks.ReadAsync()).Text);
+        Assert.Equal("Allá", (await outsiderGuest.Callbacks.ReadAsync()).Text);
+
+        LeaveChatRoom(guest, own);
+        AssertChatFault((guest.Chat, guest.Session.Token), own, ServiceErrorCodes.LobbyChatNotAllowed);
+        Assert.False(host.Callbacks.HasPendingMessage);
+        Assert.False(outsider.Callbacks.HasPendingMessage);
+    }
+
+    private static void AssertChatFault((IChatService Chat, string Token) sender, ChatRoom room, string errorCode)
+    {
+        FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
+            () => Send(sender.Chat, room, sender.Token, "Probando"));
+        Assert.Equal(errorCode, fault.Detail.ErrorCode);
+    }
+
+    private static void LeaveChatRoom(ChatPlayer player, ChatRoom room)
+    {
+        bool left = room.MatchId is Guid matchId
+            ? player.Lobby.LeaveMatch(new MatchLeaveRequest
+            {
+                MatchId = matchId, LobbyCode = room.Code, SessionToken = player.Session.Token
+            })
+            : player.Lobby.LeaveLobby(room.Code, player.Session.Token);
+        Assert.True(left);
     }
 
     [Fact]
@@ -194,14 +242,16 @@ public sealed class ChatNetTcpTests
 
     private static async Task VerifyChatAfterHostRestartAsync(string directory)
     {
+        using SqliteConnection database = new("Data Source=:memory:");
+        database.Open();
         ChatRoom room;
         AuthenticatedSession first;
         AuthenticatedSession second;
         using (RecoveryDirectory journal = new(directory))
-        await using (LobbyHarness before = await LobbyHarness.StartAsync(recovery: journal))
+        await using (LobbyHarness before = await LobbyHarness.StartAsync(database, journal))
         {
             using ChannelFactory<IChatService> chatFactory = CreateChatFactory(before);
-            using ChatPlayer host = new(before, chatFactory);
+            using ChatPlayer host = new(before, chatFactory, before.RegisterPlayer());
             using ChatPlayer guest = new(before, chatFactory);
             room = StartChatRoom([host, guest], inMatch: true);
             first = host.Session;
@@ -211,7 +261,7 @@ public sealed class ChatNetTcpTests
         }
 
         using RecoveryDirectory retained = new(directory);
-        await using LobbyHarness after = await LobbyHarness.StartAsync(recovery: retained);
+        await using LobbyHarness after = await LobbyHarness.StartAsync(database, retained);
         using ChannelFactory<IChatService> restoredChatFactory = CreateChatFactory(after);
         using ChatPlayer restoredHost = new(after, restoredChatFactory, first);
         using ChatPlayer restoredGuest = new(after, restoredChatFactory, second);
@@ -280,15 +330,26 @@ public sealed class ChatNetTcpTests
             Assert.Equal(ServiceErrorCodes.InvalidData, missingRequest.Detail.ErrorCode);
         }
 
-        string?[] invalid = [null, "", "  \t\r\n", "hola\nmundo", "hola\rmundo", "hola\u0085mundo",
-            "hola\u2028mundo", "hola\u2029mundo", new string('a', 31), string.Concat(Enumerable.Repeat(
-                "😀",
-                15)) + "a"];
-        foreach (string? text in invalid)
+        (string? Text, string Key)[] invalid =
+        [
+            (null, ServiceMessageKeys.ChatEmpty), ("", ServiceMessageKeys.ChatEmpty),
+            ("   ", ServiceMessageKeys.ChatEmpty), ("  \t\r\n", ServiceMessageKeys.ChatInvalidCharacters),
+            ("hola\nmundo", ServiceMessageKeys.ChatInvalidCharacters),
+            ("hola\rmundo", ServiceMessageKeys.ChatInvalidCharacters),
+            ("hola\u0085mundo", ServiceMessageKeys.ChatInvalidCharacters),
+            ("hola\u2028mundo", ServiceMessageKeys.ChatInvalidCharacters),
+            ("hola\u2029mundo", ServiceMessageKeys.ChatInvalidCharacters),
+            ("hola\u202e", ServiceMessageKeys.ChatInvalidCharacters),
+            ("<b>hola</b>", ServiceMessageKeys.ChatInvalidCharacters),
+            ("hola 😀", ServiceMessageKeys.ChatInvalidCharacters),
+            (new string('a', 31), ServiceMessageKeys.ChatTooLong)
+        ];
+        foreach ((string? text, string key) in invalid)
         {
             FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
                 () => Send(chat, room, token, text!));
             Assert.Equal(ServiceErrorCodes.InvalidData, fault.Detail.ErrorCode);
+            Assert.Equal(key, fault.Detail.MessageKey);
         }
 
         FaultException<ServiceFault> blocked = Assert.Throws<FaultException<ServiceFault>>(
@@ -301,14 +362,21 @@ public sealed class ChatNetTcpTests
         ChatRoom room,
         (ChatCallbacks Host, ChatCallbacks Guest) recipients)
     {
-        string[] valid = ["a", new string('a', 30), "¡Sí, mañana! 🏙️", "<b>hola</b>", "O'Connor -- ;",
-            "Bien jugado, diputado.", string.Concat(Enumerable.Repeat("😀", 15))];
-        foreach (string text in valid)
+        (string Draft, string Expected)[] valid =
+        [
+            ("a", "a"), (new string('a', 30), new string('a', 30)),
+            ("  ¡Si\u0301, man\u0303ana!  ", "¡Sí, mañana!"),
+            ("O'Connor -- ;", "O'Connor -- ;"),
+            ("Bien jugado, diputado.", "Bien jugado, diputado."),
+            ("Select  a tower :)", "Select  a tower :)"),
+            (string.Concat(Enumerable.Repeat("u\u0308", 30)), new string('ü', 30))
+        ];
+        foreach ((string draft, _) in valid)
         {
-            Assert.True(Send(sender.Chat, room, sender.Token, text));
+            Assert.True(Send(sender.Chat, room, sender.Token, draft));
         }
 
-        foreach (string text in valid)
+        foreach ((_, string text) in valid)
         {
             LobbyChatMessage echo = await recipients.Host.ReadAsync();
             LobbyChatMessage received = await recipients.Guest.ReadAsync();

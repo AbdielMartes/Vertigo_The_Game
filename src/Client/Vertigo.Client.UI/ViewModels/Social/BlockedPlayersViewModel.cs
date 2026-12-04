@@ -44,21 +44,23 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
             ? PlayersPage.RefreshAsync(session) : Task.CompletedTask;
     }
 
-    private Task BlockAsync() => ChangeAsync(true);
-    private Task UnblockAsync() => ChangeAsync(false);
+    private Task BlockAsync() => ChangeAsync(SelectedPlayerId, true);
+    internal Task BlockPlayerAsync(Guid playerId, Action<string> report) => ChangeAsync(playerId, true, report);
+    private Task UnblockAsync() => ChangeAsync(SelectedPlayerId, false);
 
-    private async Task ChangeAsync(bool block)
+    private async Task ChangeAsync(Guid playerId, bool block, Action<string>? report = null)
     {
-        Guid playerId = SelectedPlayerId;
         bool hasTarget = block || BlockedPlayers.Any(row => row.PlayerId == playerId);
         if (!IsBusy && playerId != Guid.Empty && hasTarget && Operation.GetRegisteredGeneration() is { } session)
         {
+            report ??= message => ErrorMessage = message;
+            report(string.Empty);
             IsBusy = true;
             try
             {
                 ClientResult<bool> result = await Operation.RunAsync(session,
                     token => block ? _client.BlockPlayer(playerId, token) : _client.UnblockPlayer(playerId, token));
-                if (!CanApplyBlockChange(result, session))
+                if (!CanApplyBlockChange(result, session, report))
                 {
                     return;
                 }
@@ -67,7 +69,7 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
             {
                 if (Operation.IsCurrent(session))
                 {
-                    ErrorMessage = Text.Get("Social.BlockFailed");
+                    report(Text.Get("Social.BlockFailed"));
                 }
             }
             finally
@@ -81,12 +83,12 @@ public sealed class BlockedPlayersViewModel : SocialViewModelBase
         }
     }
 
-    private bool CanApplyBlockChange(ClientResult<bool> result, long session)
+    private bool CanApplyBlockChange(ClientResult<bool> result, long session, Action<string> report)
     {
         bool canApply = Operation.Check(result, session);
         if (canApply && (!result.IsSuccess || !result.Value))
         {
-            ErrorMessage = Operation.Error(result, "Social.BlockFailed");
+            report(Operation.Error(result, "Social.BlockFailed"));
             canApply = false;
         }
 

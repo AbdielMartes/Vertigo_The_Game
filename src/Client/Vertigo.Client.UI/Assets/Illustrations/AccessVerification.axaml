@@ -1,0 +1,20 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DrawingImage x:Key="IllustrationAccessVerification">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="{DynamicResource ColorSurface}" Geometry="M0,0 H280 V142 H0 Z"/>
+                <GeometryDrawing Geometry="M22,122 H258 M36,122 V67 H70 V122 M63,67 V49 H100 V122 M43,78 H56 M43,90 H56 M43,102 H56 M74,61 H89 M74,74 H89 M74,87 H89 M74,100 H89 M184,122 V77 H214 V122 M207,77 V41 H242 V122 M217,53 H232 M217,66 H232 M217,79 H232 M217,92 H232 M191,90 H202 M191,103 H202">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="{DynamicResource ColorSnesBlue}" Thickness="2"/>
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M140,19 L177,33 V63 C177,85 157,102 140,110 C123,102 103,85 103,63 V33 Z M125,57 V49 A15,15 0 0 1 155,49 V57 M121,57 H159 V81 H121 Z M140,65 V73">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="{DynamicResource ColorSnesBlue}" Thickness="3"/>
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+</ResourceDictionary>

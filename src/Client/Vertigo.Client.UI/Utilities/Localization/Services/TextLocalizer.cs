@@ -21,9 +21,9 @@ public sealed class TextLocalizer : ITextLocalizer
         _getCulture = getCulture;
     }
 
-    internal static string? FindTranslation(string key)
+    internal static string? FindTranslation(string key, CultureInfo? culture = null)
     {
-        return Resources.GetString(key, CultureInfo.CurrentUICulture);
+        return Resources.GetString(key, culture ?? CultureInfo.CurrentUICulture);
     }
 
     public string Get(string key)

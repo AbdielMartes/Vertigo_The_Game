@@ -116,3 +116,43 @@ un transporte distinto de SMTP, registra otra implementación de `IEmailSender` 
 Ante una clave comprometida, elimínala de inmediato en **Settings → SMTP & API → SMTP** de Brevo. Genera una clave
 nueva, reemplázala en el gestor de secretos, reinicia los procesos afectados y ejecuta la prueba controlada.
 [Gestión y revocación de claves SMTP](https://help.brevo.com/hc/en-us/articles/7959631848850-Create-and-manage-your-SMTP-keys)
+
+## Gmail directo y verificación interna
+
+Para una cuenta personal que admita contraseñas de aplicación, usa `smtp.gmail.com`, puerto 587 y modo
+`StartTls`, o puerto 465 y modo `TlsOnConnect`. Configura la dirección completa de Gmail en
+`Email__Smtp__Username` y `Email__Smtp__SenderAddress`. Activa la verificación en dos pasos en Google y guarda
+una contraseña de aplicación para Vértigo en el gestor local de secretos como `Email__Smtp__Password`.
+Algunas cuentas o políticas de seguridad restringen esa opción. Google revoca estas claves si cambias la contraseña
+de tu cuenta. [Contraseñas de aplicación de Google](https://support.google.com/accounts/answer/185833)
+
+Para habilitar el componente interno, configura `Email__Verification__HmacKey` con 32 bytes aleatorios
+codificados en Base64 y conservados como un secreto dedicado al servidor. Si omites la sección de verificación,
+el componente queda desactivado. Una sección incompleta, una clave inválida o la falta de SMTP impiden el arranque.
+Cambiar la clave invalida los desafíos pendientes y reinicia efectivamente el historial de límites vinculado a la clave.
+
+Los ajustes opcionales bajo `Email__Verification__` son `ValidityMinutes` (5), `MaximumAttempts` (5),
+`ResendSeconds` (60), `HourlySendLimit` (5) y `SourceHourlyLimit` (20). La limpieza conserva cada registro
+durante al menos 24 horas después de su vencimiento y elimina hasta 1 000 por ciclo horario, incluidos los
+consumidos, revocados y fallidos. Un envío fallido también cuenta para los límites. Las futuras integraciones
+deben resolver en el servidor la operación, la identidad, la sesión y la IP de origen confiable antes de llamar
+al componente. El parche deja los flujos públicos en su estado actual.
+
+## Activación de cuentas verificadas
+
+A partir de 10.5.2, el host requiere `Email:Verification` y `Email:Smtp` para iniciar los servicios
+NetTCP. Conserva una clave HMAC distinta por servidor o despliegue. Usa el mismo cliente y servidor
+de esta versión. El registro anterior y el inicio de sesión en una sola llamada devuelven una
+indicación de actualización.
+
+Programa la activación entre partidas. La migración marca como pendientes de verificación los
+correos históricos y revoca las sesiones registradas ya emitidas. Cada jugador conserva su cuenta y
+verifica su dirección en el siguiente acceso. Las sesiones nuevas pueden reconectarse según su
+vigencia y el cierre de sesión conserva la confianza elegida.
+
+Las solicitudes pendientes duran 30 minutos. Cada código mantiene su propia vigencia y su
+presupuesto de reenvíos. La confianza de dispositivo vence siete días después de verificar un código
+y no se prolonga al iniciar sesión. Cambiar la contraseña revoca la confianza y las sesiones
+existentes. Cambiar los datos de credenciales invalida los desafíos y verificadores vinculados a los
+datos anteriores. El cliente guarda la confianza por servidor en el Llavero de macOS o el
+Administrador de credenciales de Windows.

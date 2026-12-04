@@ -25,7 +25,7 @@ string? secondCode = null;
 int exitCode = 0;
 try
 {
-    string hostToken = CreateGuest(first);
+    string hostToken = SmokeVerifiedAccess.CreateRegistered(first.GetRequiredService<ISessionCoordinator>(), first.GetRequiredService<IAccountClient>()).Token;
     string guestToken = CreateGuest(second);
     Guid hostId = first.GetRequiredService<PlayerSession>().PlayerId
         ?? throw SmokeDiagnostic.Assertion("Session missing.");
@@ -154,8 +154,8 @@ try
     LogoutQuietly(first);
     LogoutQuietly(second);
 
-    hostToken = CreateGuest(first);
-    guestToken = CreateGuest(second);
+    hostToken = SmokeVerifiedAccess.CreateRegistered(first.GetRequiredService<ISessionCoordinator>(), first.GetRequiredService<IAccountClient>()).Token;
+    guestToken = SmokeVerifiedAccess.CreateRegistered(second.GetRequiredService<ISessionCoordinator>(), second.GetRequiredService<IAccountClient>()).Token;
     guestId = second.GetRequiredService<PlayerSession>().PlayerId
         ?? throw SmokeDiagnostic.Assertion("Session missing.");
 
@@ -166,7 +166,7 @@ try
     Require(afterJoining.ReadyPlayerIds.Count == 0, "New arrival did not reset Ready flags");
     Console.WriteLine("PASS: NEW PLAYER RESETS READY");
     Require(hostLobby.LeaveLobby(secondCode, hostToken), "Host could not leave second lobby");
-    Require(hostTransferredEvent.Wait(TimeSpan.FromSeconds(10)), "Guest missed host-transfer callback");
+    Require(hostTransferredEvent.Wait(TimeSpan.FromSeconds(10)), "Registered successor missed host-transfer callback");
     LobbyPreparation afterTransfer = guestLobby.GetPreparation(secondCode, guestToken);
     Require(afterTransfer.HostPlayerId == guestId, "Host was not reassigned");
     Console.WriteLine("PASS: HOST TRANSFER CALLBACK");

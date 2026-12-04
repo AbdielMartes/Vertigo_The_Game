@@ -1,122 +1,145 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Vertigo.Client.UI.ViewModels"
-             xmlns:contracts="using:Vertigo.Contracts.Models"
-             xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:models="using:Vertigo.Contracts.Models"
+             xmlns:controls="using:Vertigo.Client.UI.Controls"
              x:Class="Vertigo.Client.UI.Views.PlayView"
-             x:DataType="vm:PlayViewModel"
-             x:CompileBindings="True">
-    <ScrollViewer Background="{DynamicResource ColorCanvas}">
-        <StackPanel Margin="{DynamicResource MarginScreen}"
-                    Spacing="{DynamicResource Space24}" MaxWidth="1000">
-            <DockPanel LastChildFill="True">
-                <Button DockPanel.Dock="Left" Classes="vertigo-button neutral"
-                        Command="{Binding BackCommand}" TabIndex="0"
-                        AutomationProperties.Name="{Binding BackText}">
-                    <Path Classes="vertigo-icon" Data="{StaticResource IconBack}"/>
+             x:DataType="vm:PlayViewModel" x:CompileBindings="True"
+             SizeChanged="OnPlaySizeChanged">
+    <Grid RowDefinitions="Auto,*">
+        <Border Classes="home-header">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" MaxWidth="1440">
+                <Button Classes="vertigo-button access-secondary" Command="{Binding BackCommand}"
+                        IsEnabled="{Binding !IsBusy}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Path Classes="vertigo-icon" Data="{StaticResource IconBack}"/>
+                        <TextBlock Text="{Binding BackText}"/>
+                    </StackPanel>
                 </Button>
-                <StackPanel Margin="22,0,0,0" VerticalAlignment="Center" Spacing="4">
-                    <TextBlock Classes="vertigo-title" TextWrapping="Wrap" Text="{Binding TitleText}"/>
-                    <TextBlock Classes="vertigo-secondary" Text="{Binding SubtitleText}"/>
-                </StackPanel>
-            </DockPanel>
-            <ContentControl Classes="vertigo-message"
-                            IsVisible="{Binding ErrorMessage,
-                                       Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                            AutomationProperties.LiveSetting="Assertive">
-                <TextBlock Classes="vertigo-message-text" Text="{Binding ErrorMessage}"/>
-            </ContentControl>
-            <Border IsVisible="{Binding HasExistingLobby}" Classes="vertigo-lobby-panel">
-                <StackPanel Spacing="12">
-                    <TextBlock Text="{Binding ExistingLobbyCode}" FontFamily="{DynamicResource FontMono}"/>
-                    <Button Classes="vertigo-button secondary" Command="{Binding ResumeLobbyCommand}"
-                            Content="{Binding ResumeLobbyText}" IsEnabled="{Binding !IsBusy}"
-                            AutomationProperties.Name="{Binding ResumeLobbyText}"/>
-                </StackPanel>
-            </Border>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="{DynamicResource Space16}">
-                <Border Grid.Column="0" Classes="vertigo-card">
-                    <StackPanel Spacing="16">
-                        <Path Width="40" Height="42" HorizontalAlignment="Left"
-                              Stroke="{DynamicResource ColorSnesBlue}" StrokeThickness="2"
-                              Data="M 5,38 L 5,20 L 18,20 L 18,38 M 18,38 L 18,8 L 35,8 L 35,38 M 2,38 L 39,38"/>
-                        <TextBlock Classes="vertigo-section" TextWrapping="Wrap" Text="{Binding CreateTitleText}"/>
-                        <CheckBox IsChecked="{Binding IsPublic, Mode=TwoWay}"
-                                  Content="{Binding PublicText}" TabIndex="1"
-                                  AutomationProperties.Name="{Binding PublicText}"/>
-                        <TextBlock Text="{Binding MaxPlayersText}"/>
-                        <NumericUpDown Classes="vertigo-input" Minimum="2" Maximum="6" Increment="1"
-                                       Value="{Binding MaxPlayers, Mode=TwoWay}"
-                                       Width="120" HorizontalAlignment="Left" TabIndex="2"
-                                       AutomationProperties.Name="{Binding MaxPlayersText}"/>
-                        <Button Classes="vertigo-button primary" Command="{Binding CreateCommand}"
-                                Content="{Binding CreateText}" IsEnabled="{Binding !IsBusy}"
-                                TabIndex="3"/>
-                    </StackPanel>
-                </Border>
-                <Border Grid.Column="1" Classes="vertigo-card">
-                    <StackPanel Spacing="16">
-                        <Path Width="40" Height="42" HorizontalAlignment="Left"
-                              Stroke="{DynamicResource ColorSnesGreen}" StrokeThickness="2"
-                              Data="M 2,15 L 14,15 L 14,28 L 2,28 Z M 14,21 L 32,21 M 25,13 L 33,21 L 25,29"/>
-                        <TextBlock Classes="vertigo-section" TextWrapping="Wrap" Text="{Binding JoinTitleText}"/>
-                        <TextBlock Text="{Binding CodeText}"/>
-                        <TextBox Text="{Binding LobbyCode, Mode=TwoWay}" MaxLength="6"
-                                 Classes="vertigo-input" TabIndex="4"
-                                 AutomationProperties.Name="{Binding CodeText}"/>
-                        <Button Classes="vertigo-button secondary" Command="{Binding JoinCodeCommand}"
-                                Content="{Binding JoinText}" IsEnabled="{Binding !IsBusy}"
-                                TabIndex="5"/>
-                    </StackPanel>
-                </Border>
+                <TextBlock Grid.Column="1" Classes="vertigo-title lobby-header-text"
+                           VerticalAlignment="Center" Text="{Binding TitleText}"/>
             </Grid>
-            <Border Classes="vertigo-card">
-                <StackPanel Spacing="16">
-                    <TextBlock Classes="vertigo-section" TextWrapping="Wrap" Text="{Binding BrowseTitleText}"/>
-                    <WrapPanel ItemSpacing="{DynamicResource Space12}" LineSpacing="{DynamicResource Space8}">
-                        <Button Classes="vertigo-button secondary" Command="{Binding TogglePublicCommand}"
-                                Content="{Binding BrowseText}" TabIndex="6"/>
-                        <Button Classes="vertigo-button neutral" Command="{Binding RefreshPublicCommand}"
-                                Content="{Binding RefreshText}" IsEnabled="{Binding !IsBusy}"
-                                IsVisible="{Binding IsPublicListOpen}" TabIndex="7"/>
-                    </WrapPanel>
-                    <StackPanel IsVisible="{Binding IsPublicListOpen}" Spacing="12">
-                        <ContentControl Classes="vertigo-message status"
-                                        IsVisible="{Binding IsPublicListEmpty}"
-                                        AutomationProperties.LiveSetting="Polite">
-                            <TextBlock Classes="vertigo-message-text" Text="{Binding EmptyText}"/>
-                        </ContentControl>
-                        <ListBox Classes="vertigo-list" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 ItemsSource="{Binding PublicLobbies}"
-                                 SelectedItem="{Binding SelectedPublicLobby, Mode=TwoWay}"
-                                 TabIndex="8" MaxHeight="260"
-                                 AutomationProperties.Name="{Binding BrowseTitleText}">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="contracts:LobbySummary">
-                                    <Grid ColumnDefinitions="140,*,Auto" ColumnSpacing="16" Margin="8">
-                                        <TextBlock Grid.Column="0" Text="{Binding LobbyCode}"
-                                                   FontFamily="{DynamicResource FontMono}" FontWeight="Bold"/>
-                                        <TextBlock Grid.Column="1"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Text="{Binding HostUsername}"/>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
-                                            <TextBlock Text="{Binding CurrentPlayers}"/>
-                                            <TextBlock Text="/"/>
-                                            <TextBlock Text="{Binding MaxPlayers}"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                        <Button Classes="vertigo-button neutral" Content="{Binding LoadMoreText}"
-                                Command="{Binding PublicLobbiesPage.LoadMoreCommand}"
-                                IsVisible="{Binding PublicLobbiesPage.HasMore}"/>
-                        <Button Classes="vertigo-button primary" Command="{Binding JoinSelectedCommand}"
-                                Content="{Binding JoinText}" IsEnabled="{Binding !IsBusy}"
-                                HorizontalAlignment="Right" TabIndex="9"/>
+        </Border>
+        <Border Grid.Row="1" Classes="home-screen">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="24" MaxWidth="1440" Spacing="16">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{Binding ErrorMessage}" Classes="vertigo-secondary"
+                                   Foreground="{DynamicResource ColorError}" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasError}"/>
+                        <Button Classes="vertigo-button access-secondary" HorizontalAlignment="Left"
+                                IsEnabled="{Binding !IsBusy}" IsVisible="{Binding HasExistingLobby}"
+                                Command="{Binding ResumeLobbyCommand}" Content="{Binding ResumeLobbyText}"/>
                     </StackPanel>
+                    <TextBlock Classes="vertigo-secondary" Text="{Binding CreationNotice}"
+                               TextWrapping="Wrap" IsVisible="{Binding ShowCreationNotice}"/>
+                    <Grid x:Name="gridPlayActions" ColumnDefinitions="*,*" ColumnSpacing="16" RowSpacing="16"
+                          IsEnabled="{Binding !IsBusy}">
+                        <Border x:Name="brdCreateLobby" Classes="access-form" IsVisible="{Binding CanCreateLobby}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Classes="vertigo-section" Text="{Binding CreateTitleText}"/>
+                                <WrapPanel ItemSpacing="8" LineSpacing="8">
+                                    <RadioButton Classes="room-visibility" IsChecked="{Binding IsPublic, Mode=OneWay}"
+                                                 Command="{Binding PublicRoomCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Path Classes="vertigo-icon" Data="{StaticResource IconGlobe}"/>
+                                            <TextBlock Text="{Binding PublicText}"/>
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton Classes="room-visibility" IsChecked="{Binding IsPrivate, Mode=OneWay}"
+                                                 Command="{Binding PrivateRoomCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Path Classes="vertigo-icon" Data="{StaticResource IconLock}"/>
+                                            <TextBlock Text="{Binding PrivateText}"/>
+                                        </StackPanel>
+                                    </RadioButton>
+                                </WrapPanel>
+                                <TextBlock Classes="vertigo-label" Text="{Binding MaxPlayersText}"/>
+                                <ListBox Classes="room-capacity community-selectors"
+                                         ItemsSource="{x:Static vm:PlayViewModel.Capacities}"
+                                         SelectedItem="{Binding MaxPlayers, Mode=TwoWay}"
+                                         AutomationProperties.Name="{Binding MaxPlayersText}">
+                                    <ListBox.ItemsPanel>
+                                        <ItemsPanelTemplate><UniformGrid Columns="5"/></ItemsPanelTemplate>
+                                    </ListBox.ItemsPanel>
+                                </ListBox>
+                                <Button Classes="vertigo-button access-primary lobby-action"
+                                        Content="{Binding CreateText}" Command="{Binding CreateCommand}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="brdCodeEntry" Grid.Column="1" Classes="access-form">
+                            <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
+                                <TextBlock Classes="vertigo-section" Text="{Binding JoinTitleText}"/>
+                                <StackPanel Grid.Row="1" Spacing="4">
+                                    <TextBlock Classes="vertigo-label" Text="{Binding CodeText}" TextWrapping="Wrap"/>
+                                    <controls:LimitedTextBox Classes="vertigo-input lobby-code"
+                                                             Text="{Binding LobbyCode, Mode=TwoWay}"
+                                                             AutomationProperties.Name="{Binding CodeText}"
+                                                             MaxLength="{x:Static models:LobbyCodeRules.Length}"
+                                                             RejectOversizedPaste="True">
+                                        <TextBox.KeyBindings>
+                                            <KeyBinding Gesture="Enter" Command="{Binding JoinCodeCommand}"/>
+                                        </TextBox.KeyBindings>
+                                    </controls:LimitedTextBox>
+                                </StackPanel>
+                                <TextBlock Grid.Row="2" Foreground="{DynamicResource ColorError}"
+                                           TextWrapping="Wrap" Text="{Binding CodeError}"/>
+                                <Button Grid.Row="4" Classes="vertigo-button access-primary lobby-action"
+                                        Content="{Binding JoinText}" Command="{Binding JoinCodeCommand}"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <Border Classes="access-form">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBlock Classes="vertigo-section" Text="{Binding BrowseTitleText}"
+                                           VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <Button Grid.Column="1" Classes="vertigo-button access-secondary"
+                                        IsEnabled="{Binding !IsBusy}" Command="{Binding RefreshPublicCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Path Classes="vertigo-icon" Data="{StaticResource IconRefresh}"/>
+                                        <TextBlock Text="{Binding RefreshText}"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <ProgressBar IsIndeterminate="True" IsVisible="{Binding PublicLobbiesPage.IsLoading}"/>
+                            <TextBlock Classes="vertigo-secondary" Text="{Binding EmptyText}"
+                                       TextWrapping="Wrap" IsVisible="{Binding IsPublicListEmpty}"/>
+                            <TextBlock Foreground="{DynamicResource ColorError}" TextWrapping="Wrap"
+                                       Text="{Binding PublicLobbiesPage.Error}"/>
+                            <ItemsControl ItemsSource="{Binding PublicLobbies}" IsEnabled="{Binding !IsBusy}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:LobbySummary">
+                                        <Border Classes="lobby-list-row" Margin="0,0,0,6">
+                                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="16">
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Classes="vertigo-label" Text="{Binding HostUsername}"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Classes="vertigo-secondary" Text="{Binding LobbyCode}"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5"
+                                                            VerticalAlignment="Center">
+                                                    <Path Classes="vertigo-icon" Data="{StaticResource IconPeople}"/>
+                                                    <TextBlock Text="{Binding CurrentPlayers}"/>
+                                                    <TextBlock Text="/"/>
+                                                    <TextBlock Text="{Binding MaxPlayers}"/>
+                                                </StackPanel>
+                                                <Button Grid.Column="2" Classes="vertigo-button access-secondary"
+                                                        Content="{Binding $parent[ItemsControl].((vm:PlayViewModel)DataContext).JoinText}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:PlayViewModel)DataContext).JoinPublicCommand}"
+                                                        CommandParameter="{Binding}"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Classes="vertigo-button access-secondary" HorizontalAlignment="Left"
+                                    IsVisible="{Binding PublicLobbiesPage.HasMore}" IsEnabled="{Binding !IsBusy}"
+                                    Content="{Binding LoadMoreText}" Command="{Binding PublicLobbiesPage.LoadMoreCommand}"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
-            </Border>
-        </StackPanel>
-    </ScrollViewer>
+            </ScrollViewer>
+        </Border>
+    </Grid>
 </UserControl>

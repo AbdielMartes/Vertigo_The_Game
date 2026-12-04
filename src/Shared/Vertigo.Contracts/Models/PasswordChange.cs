@@ -13,4 +13,10 @@ public class PasswordChange
 
     [DataMember]
     public string NewPassword { get; set; } = string.Empty;
+
+    [DataMember]
+    public string? NewPasswordConfirmation { get; set; }
+
+    [DataMember]
+    public string? Language { get; set; }
 }

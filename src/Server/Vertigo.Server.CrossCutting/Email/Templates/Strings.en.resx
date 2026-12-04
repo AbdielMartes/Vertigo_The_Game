@@ -2,6 +2,9 @@
 <root>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
   <resheader name="version"><value>2.0</value></resheader>
+  <data name="Email.SignOff" xml:space="preserve"><value>See you at the top.</value></data>
+  <data name="Email.SecurityNotice" xml:space="preserve"><value>Security notice</value></data>
+  <data name="Email.Verification" xml:space="preserve"><value>Security verification</value></data>
   <data name="Email.Footer" xml:space="preserve">
     <value>The Vértigo team</value>
   </data>
@@ -59,4 +62,20 @@
   <data name="EmailChanged.Description" xml:space="preserve">
     <value>The email address linked to your Vértigo account was changed. If you do not recognize this change, contact support.</value>
   </data>
+  <data name="Verification.Expiry" xml:space="preserve"><value>This code expires {0} min after it is issued.</value></data>
+  <data name="Verification.Outcome.Sent" xml:space="preserve"><value>The code was sent.</value></data>
+  <data name="Verification.Outcome.Verified" xml:space="preserve"><value>Code verified.</value></data>
+  <data name="Verification.Outcome.InvalidCode" xml:space="preserve"><value>The code is incorrect.</value></data>
+  <data name="Verification.Outcome.Expired" xml:space="preserve"><value>The code has expired.</value></data>
+  <data name="Verification.Outcome.NotFound" xml:space="preserve"><value>The verification request was not found.</value></data>
+  <data name="Verification.Outcome.Consumed" xml:space="preserve"><value>This code was already used.</value></data>
+  <data name="Verification.Outcome.Revoked" xml:space="preserve"><value>This code is no longer available.</value></data>
+  <data name="Verification.Outcome.Pending" xml:space="preserve"><value>The code is still being prepared.</value></data>
+  <data name="Verification.Outcome.AttemptsExhausted" xml:space="preserve"><value>No verification attempts remain.</value></data>
+  <data name="Verification.Outcome.TooSoon" xml:space="preserve"><value>Wait before requesting another code.</value></data>
+  <data name="Verification.Outcome.SendLimit" xml:space="preserve"><value>The send limit was reached.</value></data>
+  <data name="Verification.Outcome.DeliveryFailed" xml:space="preserve"><value>The email could not be sent.</value></data>
+  <data name="Verification.Outcome.StorageUnavailable" xml:space="preserve"><value>Verification is currently unavailable.</value></data>
+  <data name="Verification.Outcome.InvalidContext" xml:space="preserve"><value>The verification request is invalid.</value></data>
+  <data name="Verification.Outcome.Cancelled" xml:space="preserve"><value>Sending the code was cancelled.</value></data>
 </root>

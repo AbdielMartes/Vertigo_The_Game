@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using CoreWCF;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Callbacks;
 using Vertigo.Contracts.Faults;
@@ -35,6 +36,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
     private readonly LobbyLifecycle _lifecycle;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly LobbyGameOperations _gameOperations;
+    private readonly CancellationToken _stopping;
 
     public LobbyService(LobbyLifecycle lifecycle, IServiceScopeFactory scopeFactory,
         LobbyGameOperations gameOperations)
@@ -46,6 +48,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         _scopeFactory = scopeFactory;
         _gameOperations = gameOperations;
         using IServiceScope scope = scopeFactory.CreateScope();
+        _stopping = scope.ServiceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? default;
         IMatchRecovery? recovery = scope.ServiceProvider.GetService<IMatchRecovery>();
         if (recovery is not null)
         {
@@ -81,6 +84,10 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
 
         SessionIdentity identity = ResolveIdentity(ReadCreationToken(sessionToken));
+        if (identity.IsGuest)
+        {
+            throw CreateFault(ServiceErrorCodes.LobbyRegisteredHostRequired, ServiceMessageKeys.LobbyRegisteredHostRequired);
+        }
         LobbyMember host = CreateMember(identity);
         LobbyCreation creation = _lifecycle.PrepareCreation(isPublic, maxPlayers);
         string lobbyCode;
@@ -211,37 +218,47 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         SessionIdentity identity = ResolveIdentity(sessionToken);
         Guid playerId = identity.PlayerId;
         string normalizedCode = RequireLobbyCode(lobbyCode);
-        List<ILobbyCallback> callbacksToNotify = new();
-        List<Guid> withdrawnInvitedIds = new();
-        LobbyPreparation? preparation = null;
-        bool wasRemoved = false;
+        WaitingDeparture departure;
 
         lock (_lobbyLock)
         {
-            if (_lobbies.TryGetValue(normalizedCode, out LobbyState? lobby)
-                && lobby.Status == LobbyStatus.Waiting && lobby.Remove(playerId))
+            if (!_lobbies.TryGetValue(normalizedCode, out LobbyState? lobby)
+                || lobby.Status != LobbyStatus.Waiting || !lobby.Remove(playerId))
             {
-                wasRemoved = true;
-                if (lobby.IsEmpty)
-                {
-                    withdrawnInvitedIds = lobby.GetInvitedPlayerIds();
-                    _lobbies.Remove(lobby.LobbyCode);
-                }
-                else
-                {
-                    callbacksToNotify = lobby.GetCallbacksExcept(playerId);
-                    preparation = lobby.ToPreparation();
-                }
+                return false;
             }
+
+            departure = CompleteWaitingDeparture(lobby);
         }
 
-        Notify(callbacksToNotify, CreatePlayerLeftNotification(playerId));
-        if (preparation is not null)
+        NotifyWaitingDeparture(departure, playerId);
+        return true;
+    }
+
+    private WaitingDeparture CompleteWaitingDeparture(LobbyState lobby)
+    {
+        List<ILobbyCallback> callbacks = lobby.GetCallbacksExcept(Guid.Empty);
+        if (lobby.HostPlayerId != Guid.Empty)
         {
-            Notify(callbacksToNotify, CreatePreparationNotification(preparation));
+            return new WaitingDeparture(callbacks, lobby.ToPreparation(), []);
         }
-        _lifecycle.WithdrawInvitations(normalizedCode, withdrawnInvitedIds);
-        return wasRemoved;
+
+        _lobbies.Remove(lobby.LobbyCode);
+        return new WaitingDeparture(callbacks, new LobbyPreparation
+        {
+            LobbyCode = lobby.LobbyCode, Revision = lobby.Revision, IsClosed = true
+        }, lobby.GetInvitedPlayerIds());
+    }
+
+    private void NotifyWaitingDeparture(WaitingDeparture departure, Guid playerId)
+    {
+        if (!departure.Preparation.IsClosed)
+        {
+            Notify(departure.Callbacks, CreatePlayerLeftNotification(playerId));
+        }
+
+        Notify(departure.Callbacks, CreatePreparationNotification(departure.Preparation));
+        _lifecycle.WithdrawInvitations(departure.Preparation.LobbyCode, departure.InvitedIds);
     }
 
     public bool LeaveMatch(MatchLeaveRequest request)
@@ -863,6 +880,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         lock (_lobbyLock)
         {
             available = _lobbies.TryGetValue(lobbyCode, out LobbyState? lobby)
+                && lobby.Status == LobbyStatus.Waiting && !lobby.IsFull
                 && !lobby.IsInvited(playerId)
                 && !_lobbies.Values.Any(candidate => candidate.Contains(playerId));
         }
@@ -878,7 +896,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         lock (_lobbyLock)
         {
             if (_lobbies.TryGetValue(normalizedCode, out LobbyState? lobby)
-                && lobby.Status == LobbyStatus.Waiting
+                && lobby.Status == LobbyStatus.Waiting && !lobby.IsFull
                 && lobby.Contains(senderPlayerId)
                 && !_lobbies.Values.Any(candidate => candidate.Contains(targetPlayerId)))
             {
@@ -1125,7 +1143,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         channel.Faulted -= OnChannelClosed;
         string sessionId = channel.SessionId ?? string.Empty;
         List<(List<ILobbyCallback> Callbacks, List<Guid> LeftIds, LobbyPreparation State)> notifications = new();
-        List<(string LobbyCode, List<Guid> InvitedIds)> withdrawals = new();
+        List<LobbyState> reconnectingHosts = new();
 
         lock (_lobbyLock)
         {
@@ -1133,14 +1151,14 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
             foreach (LobbyState lobby in _lobbies.Values.ToList())
             {
+                bool waitingHost = lobby.Status == LobbyStatus.Waiting && lobby.RetainDisconnectedHost(sessionId);
                 List<Guid> leftIds = DetachSessionMembers(lobby, sessionId);
-
-                if (lobby.IsEmpty)
+                if (waitingHost)
                 {
-                    withdrawals.Add((lobby.LobbyCode, lobby.GetInvitedPlayerIds()));
-                    _lobbies.Remove(lobby.LobbyCode);
+                    reconnectingHosts.Add(lobby);
                 }
-                else if (leftIds.Count > 0)
+
+                if (waitingHost || leftIds.Count > 0)
                 {
                     notifications.Add((lobby.GetCallbacksExcept(Guid.Empty), leftIds, lobby.ToPreparation()));
                 }
@@ -1152,10 +1170,39 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             NotifySessionDeparture((callbacks, leftIds, state));
         }
 
-        foreach ((string lobbyCode, List<Guid> invitedIds) in withdrawals)
+        foreach (LobbyState lobby in reconnectingHosts)
         {
-            _lifecycle.WithdrawInvitations(lobbyCode, invitedIds);
+            _ = ExpireWaitingHostAsync(lobby, sessionId);
         }
+    }
+
+    private async Task ExpireWaitingHostAsync(LobbyState lobby, string sessionId)
+    {
+        try
+        {
+            await _lifecycle.WaitForHostReconnectAsync(_stopping);
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
+        WaitingDeparture departure;
+        Guid playerId;
+        lock (_lobbyLock)
+        {
+            if (!_lobbies.TryGetValue(lobby.LobbyCode, out LobbyState? current) || current != lobby
+                || lobby.Status != LobbyStatus.Waiting || !lobby.IsHostDisconnectedFrom(sessionId))
+            {
+                return;
+            }
+
+            playerId = lobby.HostPlayerId;
+            lobby.Remove(playerId);
+            departure = CompleteWaitingDeparture(lobby);
+        }
+
+        NotifyWaitingDeparture(departure, playerId);
     }
 
     private List<Guid> DetachSessionMembers(LobbyState lobby, string sessionId)
@@ -1172,11 +1219,14 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
         else
         {
-            affected = lobby.RemoveSession(sessionId);
+            affected = lobby.RemoveSession(sessionId, lobby.HostPlayerId);
         }
 
         return affected;
     }
+
+    private sealed record WaitingDeparture(List<ILobbyCallback> Callbacks, LobbyPreparation Preparation,
+        List<Guid> InvitedIds);
 
     private void NotifySessionDeparture(
         (List<ILobbyCallback> Callbacks, List<Guid> LeftIds, LobbyPreparation State) departure)

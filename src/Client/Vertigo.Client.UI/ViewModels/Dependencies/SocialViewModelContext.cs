@@ -6,4 +6,5 @@ namespace Vertigo.Client.UI.ViewModels.Dependencies;
 public sealed record SocialViewModelContext(
     LobbyInvitationsViewModel Invitations,
     IFriendshipNotificationClient Notifications,
-    SocialNavigationContext NavigationContext);
+    SocialNavigationContext NavigationContext,
+    SocialNotificationSubscription Subscription);

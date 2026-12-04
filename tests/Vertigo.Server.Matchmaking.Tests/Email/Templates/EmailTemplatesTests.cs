@@ -53,6 +53,10 @@ public sealed class EmailTemplatesTests
         Assert.Contains("contact support", english.PlainText);
         Assert.DoesNotContain("Código de verificación", spanish.PlainText);
         Assert.DoesNotContain("Verification code", english.Html);
+        Assert.Contains("Nos vemos en las alturas.", spanish.PlainText);
+        Assert.Contains("See you at the top.", english.PlainText);
+        Assert.Contains("Aviso de seguridad", spanish.Html);
+        Assert.Contains("Security notice", english.Html);
     }
 
     [Theory]

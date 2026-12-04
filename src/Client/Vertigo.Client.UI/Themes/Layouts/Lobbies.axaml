@@ -1,0 +1,38 @@
+<Styles xmlns="https://github.com/avaloniaui">
+    <Style Selector="TextBlock.lobby-header-text">
+        <Setter Property="Foreground" Value="{DynamicResource ColorTextOnAccent}"/>
+    </Style>
+    <Style Selector="Button.lobby-action">
+        <Setter Property="MinHeight" Value="48"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    </Style>
+    <Style Selector="Button.lobby-ready">
+        <Setter Property="MinHeight" Value="56"/>
+    </Style>
+    <Style Selector="Button.lobby-ready.access-primary Path.vertigo-icon">
+        <Setter Property="Stroke" Value="{DynamicResource ColorTextOnAccent}"/>
+    </Style>
+    <Style Selector="TextBox.lobby-code">
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeSection}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="RadioButton.room-visibility">
+        <Setter Property="MinHeight" Value="{DynamicResource ControlHeight}"/>
+        <Setter Property="Background" Value="{DynamicResource ColorSurfaceMuted}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusSmall}"/>
+        <Setter Property="Padding" Value="8,4"/>
+    </Style>
+    <Style Selector="RadioButton.room-visibility:checked">
+        <Setter Property="Background" Value="{DynamicResource ColorAccessSelection}"/>
+    </Style>
+    <Style Selector="ListBox.room-capacity ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="MinHeight" Value="{DynamicResource ControlHeight}"/>
+        <Setter Property="Padding" Value="0"/>
+    </Style>
+    <Style Selector="Border.lobby-list-row">
+        <Setter Property="Background" Value="{DynamicResource ColorSurfaceMuted}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusSmall}"/>
+        <Setter Property="Padding" Value="12,8"/>
+    </Style>
+</Styles>

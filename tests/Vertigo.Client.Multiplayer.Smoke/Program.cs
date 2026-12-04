@@ -24,7 +24,7 @@ Guid guestId = Guid.Empty;
 int exitCode = 0;
 try
 {
-    hostToken = CreateGuestToken(first);
+    hostToken = SmokeVerifiedAccess.CreateRegistered(first.GetRequiredService<ISessionCoordinator>(), first.GetRequiredService<IAccountClient>()).Token;
     guestToken = CreateGuestToken(second);
     guestId = second.GetRequiredService<Vertigo.Client.Core.Sessions.PlayerSession>()
         .PlayerId

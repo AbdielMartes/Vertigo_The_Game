@@ -16,6 +16,7 @@ Para una cuenta registrada de laboratorio, inyecta `VERTIGO_TEST_HOST_USER` y
 dotnet run --project tests/Vertigo.Client.Networking.Smoke -- login
 ```
 
-El ensayo verifica autenticación, creación de sala, chat, salida y cierre de sesión. La salida
-indica si recibió un token y omite su valor. Los argumentos adicionales y la falta de las dos
-variables de laboratorio producen el código de salida 2.
+Ambos modos verifican la autenticación y el cierre de sesión. El modo `guest` verifica que la
+creación de salas se rechace. El modo `login` comprueba creación de sala, chat y salida.
+La salida indica si recibió un token y omite su valor. Los argumentos adicionales y la falta de
+las dos variables de laboratorio producen el código de salida 2.

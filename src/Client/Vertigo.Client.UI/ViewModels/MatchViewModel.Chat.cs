@@ -1,13 +1,14 @@
 using System;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Callbacks;
+using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
+using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.ViewModels.Presentation;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
@@ -16,15 +17,18 @@ namespace Vertigo.Client.UI.ViewModels;
 
 public sealed partial class MatchViewModel
 {
-    private const int MaximumRetainedChatMessages = 100;
+    private readonly ChatTimeline _chatTimeline = new();
     private const string ChatSendFailed = "Lobby.MessageFailed";
 
     private readonly IChatClient? _chatClient;
     private string _draftMessage = string.Empty;
     private string _chatErrorMessage = string.Empty;
+    private ChatValidation _draftValidation = MatchChatRules.Validate(null);
+    private bool _isSendingChat;
+    private long _draftRevision;
 
     public IAsyncRelayCommand SendChatCommand { get; }
-    public ObservableCollection<MatchChatRow> ChatMessages { get; } = new();
+    public ObservableCollection<MatchChatRow> ChatMessages => _chatTimeline.Rows;
 
     public string DraftMessage
     {
@@ -33,13 +37,17 @@ public sealed partial class MatchViewModel
         {
             if (SetProperty(ref _draftMessage, value ?? string.Empty))
             {
-                OnPropertyChanged(nameof(ChatLengthLabel));
-                SendChatCommand.NotifyCanExecuteChanged();
+                _draftRevision++;
+                _draftValidation = MatchChatRules.Validate(_draftMessage);
+                ChatErrorMessage = string.Empty;
+                RefreshChatComposer();
             }
         }
     }
 
-    public string ChatLengthLabel => $"{DraftMessage.Length}/{MatchChatRules.MaximumLength}";
+    public string ChatLengthLabel => ChatComposerText.Counter(_draftValidation);
+    public string ChatStatus => ChatComposerText.Status(_text, _draftValidation, (_isSendingChat, ChatErrorMessage));
+    public bool HasChatStatus => !string.IsNullOrEmpty(ChatStatus);
 
     public string ChatErrorMessage
     {
@@ -48,17 +56,16 @@ public sealed partial class MatchViewModel
         {
             if (SetProperty(ref _chatErrorMessage, value))
             {
-                OnPropertyChanged(nameof(HasChatError));
+                OnPropertyChanged(nameof(ChatStatus));
+                OnPropertyChanged(nameof(HasChatStatus));
             }
         }
     }
 
-    public bool HasChatError => !string.IsNullOrEmpty(ChatErrorMessage);
-
     private bool CanSendChat()
     {
         return _chatClient is not null && !NeedsReconnect && !MatchUnavailable && !_isLeavingMatch
-            && !IsExitConfirmationOpen && MatchChatRules.CanSend(DraftMessage)
+            && !IsExitConfirmationOpen && !_isSendingChat && _draftValidation.IsValid
             && _session?.Generation is { } session
             && _turn is { EndReason: MatchEndReason.None, DeadlineUtc: not null }
             && _voting.Players.Exists(player => player.PlayerId == (_session?.GetPlayerId(session) ?? Guid.Empty));
@@ -77,9 +84,12 @@ public sealed partial class MatchViewModel
         BoardRequestIdentity identity = new(session.Value, _matchId, _generation);
         MatchChatRequest request = new()
         {
-            LobbyCode = _lobbyCode, MatchId = _matchId, Text = DraftMessage
+            LobbyCode = _lobbyCode, MatchId = _matchId, Text = _draftValidation.Text
         };
+        long revision = _draftRevision;
+        _isSendingChat = true;
         ChatErrorMessage = string.Empty;
+        RefreshChatComposer();
         ClientResult<bool> result;
         try
         {
@@ -91,20 +101,21 @@ public sealed partial class MatchViewModel
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Match chat send failed: {ex.GetType().Name}.");
-            result = ClientResult<bool>.TechnicalFailure(FailureKind.Unexpected);
+            ClientDiagnostics.Log.UnexpectedFailure(nameof(SendChatAsync), ex.GetType().Name, ex.HResult);
+            result = ClientResult<bool>.TechnicalFailure(CommunicationFailureClassifier.Classify(ex));
         }
 
-        await Dispatcher.UIThread.InvokeAsync(() => ApplyChatSendResult(identity, request.Text, result));
+        await Dispatcher.UIThread.InvokeAsync(() => ApplyChatSendResult(identity, revision, result));
     }
 
-    private void ApplyChatSendResult(BoardRequestIdentity identity, string sentText, ClientResult<bool> result)
+    private void ApplyChatSendResult(BoardRequestIdentity identity, long sentRevision, ClientResult<bool> result)
     {
         if (!IsCurrent(identity.Session, identity.MatchId, identity.Generation))
         {
             return;
         }
 
+        _isSendingChat = false;
         if (_errors?.IsUnauthorized(result) == true)
         {
             _guard?.Invalidate(identity.Session);
@@ -115,21 +126,21 @@ public sealed partial class MatchViewModel
             if (blocked)
             {
                 string username = _session?.GetUsername(identity.Session) ?? string.Empty;
-                AddChatRow(MatchChatRow.Blocked(username, _text.Get("Chat.ExplicitContent")));
+                _chatTimeline.Add(MatchChatRow.Blocked(username, _text.Get("Chat.ExplicitContent")));
             }
 
-            if (blocked || (result.IsSuccess && result.Value))
+            if (!result.IsSuccess || !result.Value)
             {
-                if (DraftMessage == sentText)
-                {
-                    DraftMessage = string.Empty;
-                }
+                ChatErrorMessage = result.ErrorCode == ServiceErrorCodes.LobbyChatNotAllowed
+                    ? _text.Get("Chat.MatchUnavailable")
+                    : _errors?.FromResult(result, ChatSendFailed) ?? _text.Get(ChatSendFailed);
             }
-            else
+            else if (_draftRevision == sentRevision)
             {
-                ChatErrorMessage = _errors?.FromResult(result, ChatSendFailed) ?? _text.Get(ChatSendFailed);
+                DraftMessage = string.Empty;
             }
         }
+        RefreshChatComposer();
     }
 
     private void OnMatchChatReceived(object? sender, LobbyChatMessage message)
@@ -161,15 +172,24 @@ public sealed partial class MatchViewModel
             return;
         }
 
-        AddChatRow(MatchChatRow.FromMessage(message));
+        _chatTimeline.Receive(message);
     }
 
-    private void AddChatRow(MatchChatRow row)
+    private void RefreshChatComposer()
     {
-        ChatMessages.Add(row);
-        if (ChatMessages.Count > MaximumRetainedChatMessages)
-        {
-            ChatMessages.RemoveAt(0);
-        }
+        OnPropertyChanged(nameof(ChatLengthLabel));
+        OnPropertyChanged(nameof(ChatStatus));
+        OnPropertyChanged(nameof(HasChatStatus));
+        SendChatCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ResetChat()
+    {
+        _isSendingChat = false;
+        _chatTimeline.Clear();
+        _draftValidation = MatchChatRules.Validate(null);
+        DraftMessage = string.Empty;
+        ChatErrorMessage = string.Empty;
+        RefreshChatComposer();
     }
 }

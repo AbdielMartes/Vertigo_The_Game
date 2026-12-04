@@ -49,7 +49,7 @@ public sealed class MatchRecoveryNetTcpTests
 
     private static (string Code, string Token, MatchObservation Board) StartGuestMatch(LobbyHarness server)
     {
-        string host = server.Guests.Create().Token;
+        string host = server.RegisterPlayer().Token;
         string player = server.Guests.Create().Token;
         ILobbyService lobby = server.Channel;
         string code = lobby.CreateLobby(true, 2, host);
@@ -107,11 +107,11 @@ public sealed class MatchRecoveryNetTcpTests
             Assert.True(before.Guests.Revoke(tokens.HashSessionToken(revokedGuestToken)));
             registeredToken = before.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
             ILobbyService lobby = before.Channel;
-            code = lobby.CreateLobby(true, 2, guestToken);
-            lobby.JoinLobby(code, registeredToken);
+            code = lobby.CreateLobby(true, 2, registeredToken);
+            lobby.JoinLobby(code, guestToken);
             lobby.SetReady(code, true, guestToken);
             lobby.SetReady(code, true, registeredToken);
-            lobby.StartMatch(code, guestToken);
+            lobby.StartMatch(code, registeredToken);
 
             MatchObservation first = lobby.ReadBoard(code, guestToken);
             string openingToken = first.CurrentTurnPlayerId == guest.PlayerId ? guestToken : registeredToken;

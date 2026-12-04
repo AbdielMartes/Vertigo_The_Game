@@ -1,5 +1,6 @@
 using CoreWCF;
 using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Registration;
 using Vertigo.Server.DataAccess.Entities.Enums;
@@ -18,15 +19,17 @@ public sealed class FriendshipQueries
     private readonly IPlayerRepository _playerRepository;
     private readonly IFriendshipRepository _friendshipRepository;
     private readonly IBlockedPlayerRepository _blockedPlayerRepository;
+    private readonly IFriendshipNotifier _notifier;
 
     public FriendshipQueries(
         IPlayerRepository playerRepository,
         IFriendshipRepository friendshipRepository,
-        IBlockedPlayerRepository blockedPlayerRepository)
+        (IBlockedPlayerRepository Blocks, IFriendshipNotifier Notifier) social)
     {
         _playerRepository = playerRepository;
         _friendshipRepository = friendshipRepository;
-        _blockedPlayerRepository = blockedPlayerRepository;
+        _blockedPlayerRepository = social.Blocks;
+        _notifier = social.Notifier;
     }
 
     internal List<FriendEntry> GetFriendsForPlayer(Guid playerId)
@@ -202,9 +205,15 @@ public sealed class FriendshipQueries
         }
     }
 
-    private static FriendEntry CreateDirectoryFriend(DirectoryPlayerRow friend)
+    private FriendEntry CreateDirectoryFriend(DirectoryPlayerRow friend)
     {
-        return new FriendEntry { PlayerId = friend.PlayerId, Username = friend.Username, AvatarId = friend.AvatarId };
+        return new FriendEntry
+        {
+            PlayerId = friend.PlayerId,
+            Username = friend.Username,
+            AvatarId = friend.AvatarId,
+            IsOnline = _notifier.IsOnline(friend.PlayerId)
+        };
     }
 
     internal static FriendEntry CreateFriendEntry(Player player)

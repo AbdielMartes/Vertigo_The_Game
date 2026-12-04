@@ -52,6 +52,10 @@ public sealed class AuthClient : IAuthClient
             (request, sessionToken));
     }
 
+    public ClientResult<bool> DiscardSession(string sessionToken) =>
+        _serviceCaller.Call<IAuthService, SessionLogout, bool>(
+            ServiceEndpoints.AuthServicePath, LogoutOperation, new SessionLogout { SessionToken = sessionToken });
+
     private static UserSession LoginOperation(IAuthService channel, LoginCredentials request)
     {
         return channel.Login(request);
@@ -71,4 +75,20 @@ public sealed class AuthClient : IAuthClient
     {
         return channel.Logout(request);
     }
+
+    public ClientResult<SignInStep> BeginSignIn(LoginCredentials request) =>
+        _serviceCaller.Call<IAuthService, LoginCredentials, SignInStep>(
+            ServiceEndpoints.AuthServicePath, static (client, value) => client.BeginSignIn(value), request);
+
+    public ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation request) =>
+        _serviceCaller.Call<IAuthService, AccessConfirmation, SignInStep>(
+            ServiceEndpoints.AuthServicePath, static (client, value) => client.ConfirmSignIn(value), request);
+
+    public ClientResult<AccessChallenge> ResendAccess(Guid operationId) =>
+        _serviceCaller.Call<IAuthService, Guid, AccessChallenge>(
+            ServiceEndpoints.AuthServicePath, static (client, value) => client.ResendAccess(value), operationId);
+
+    public ClientResult<bool> CancelAccess(Guid operationId) =>
+        _serviceCaller.Call<IAuthService, Guid, bool>(
+            ServiceEndpoints.AuthServicePath, static (client, value) => client.CancelAccess(value), operationId);
 }

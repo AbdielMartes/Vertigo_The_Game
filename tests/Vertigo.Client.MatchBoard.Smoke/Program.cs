@@ -60,7 +60,7 @@ static async Task<bool> RunMatchAsync()
     bool dismantled = false;
     try
     {
-        UserSession hostSession = CreateGuest(host);
+        UserSession hostSession = CreateRegistered(host);
         UserSession memberSession = CreateGuest(member);
         SmokeParticipant hostPlayer = new(hostLobby, hostSession);
         SmokeParticipant memberPlayer = new(memberLobby, memberSession);
@@ -298,7 +298,7 @@ static async Task RunMatchChatAsync()
     using ServiceProvider host = CreateClient();
     using ServiceProvider member = CreateClient();
     using ServiceProvider outsider = CreateClient();
-    SmokeParticipant hostPlayer = new(host.GetRequiredService<ILobbyClient>(), CreateGuest(host));
+    SmokeParticipant hostPlayer = new(host.GetRequiredService<ILobbyClient>(), CreateRegistered(host));
     SmokeParticipant memberPlayer = new(member.GetRequiredService<ILobbyClient>(), CreateGuest(member));
     UserSession outsiderSession = CreateGuest(outsider);
     (string lobbyCode, Guid matchId) = StartSmokeMatch(hostPlayer, new[] { memberPlayer });
@@ -388,8 +388,8 @@ static async Task RunExpulsionVoteAsync()
     using ServiceProvider outsider = CreateClient();
     using ILobbyClient outsiderLobby = outsider.GetRequiredService<ILobbyClient>();
     string outsiderToken = CreateGuest(outsider).Token;
-    SmokeParticipant[] clients = new[] { first, second, third }.Select(provider =>
-        new SmokeParticipant(provider.GetRequiredService<ILobbyClient>(), CreateGuest(provider))).ToArray();
+    SmokeParticipant[] clients = new[] { first, second, third }.Select((provider, index) =>
+        new SmokeParticipant(provider.GetRequiredService<ILobbyClient>(), index == 0 ? CreateRegistered(provider) : CreateGuest(provider))).ToArray();
 
     SmokeParticipant host = clients[0];
     string lobbyCode = StartSmokeMatch(host, clients[1..]).LobbyCode;
@@ -550,8 +550,8 @@ static async Task RunMatchExitAsync()
     using ServiceProvider second = CreateClient();
     ILobbyClient leaving = first.GetRequiredService<ILobbyClient>();
     ILobbyClient staying = second.GetRequiredService<ILobbyClient>();
-    UserSession firstSession = CreateGuest(first);
-    UserSession secondSession = CreateGuest(second);
+    UserSession firstSession = CreateRegistered(first);
+    UserSession secondSession = CreateRegistered(second);
 
     try
     {
@@ -741,6 +741,9 @@ static ServiceProvider CreateClient()
     services.AddVertigoClientNetworking();
     return services.BuildServiceProvider();
 }
+
+static UserSession CreateRegistered(ServiceProvider provider) =>
+    SmokeVerifiedAccess.CreateRegistered(provider.GetRequiredService<ISessionCoordinator>(), provider.GetRequiredService<IAccountClient>());
 
 static UserSession CreateGuest(ServiceProvider provider)
 {

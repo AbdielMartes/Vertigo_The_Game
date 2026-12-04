@@ -24,17 +24,8 @@ public class SessionService
         _guests = guests;
     }
 
-    public AuthenticatedSession? Login(string username, string password)
-    {
-        AuthenticatedSession? session = null;
-        Player? player = _credentials.FindVerifiedPlayer(username, password);
-        if (player is not null)
-        {
-            session = _registeredSessions.Create(player);
-        }
-
-        return session;
-    }
+    internal bool HasValidCredentials(string username, string password) =>
+        _credentials.FindVerifiedPlayer(username, password) is not null;
 
     public AuthenticatedSession? ResumeSession(string sessionToken)
     {

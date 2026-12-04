@@ -105,4 +105,7 @@
     <SolidColorBrush x:Key="ColorPlanCountSurface" Color="#183D58"/>
     <SolidColorBrush x:Key="ColorPlanCountIcon" Color="#F4DB96"/>
     <SolidColorBrush x:Key="ColorPlanStepArrow" Color="#315971"/>
+    <SolidColorBrush x:Key="ColorPodiumGold" Color="#967021"/>
+    <SolidColorBrush x:Key="ColorPodiumSilver" Color="#657D94"/>
+    <SolidColorBrush x:Key="ColorPodiumBronze" Color="#945E40"/>
 </ResourceDictionary>

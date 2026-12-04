@@ -3,6 +3,8 @@ namespace Vertigo.Client.UI.ViewModels.Presentation;
 public sealed class MatchPileRow : ViewModelBase
 {
     private bool _isCompatible;
+    private bool _isPlanCompatible;
+    private bool _canDismantle;
     private string _compatibilityText = string.Empty;
 
     public int Position { get; init; }
@@ -15,6 +17,18 @@ public sealed class MatchPileRow : ViewModelBase
     {
         get => _isCompatible;
         set => SetProperty(ref _isCompatible, value);
+    }
+
+    public bool IsPlanCompatible
+    {
+        get => _isPlanCompatible;
+        set => SetProperty(ref _isPlanCompatible, value);
+    }
+
+    public bool CanDismantle
+    {
+        get => _canDismantle;
+        set => SetProperty(ref _canDismantle, value);
     }
 
     public string CompatibilityText

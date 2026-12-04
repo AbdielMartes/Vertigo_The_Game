@@ -6,6 +6,7 @@ namespace Vertigo.Client.UI.ViewModels.Presentation;
 public sealed class MatchTowerResult
 {
     private const double DrawingHeight = 108;
+    private const double MinimumVisibleHeight = 8;
 
     internal MatchTowerResult((int Built, int Bonus, int Total) floors, int tallest, bool includeBonusInDrawing)
     {
@@ -26,6 +27,12 @@ public sealed class MatchTowerResult
         }
 
         Segments = segments;
+    }
+
+    internal static double GetRelativeHeight(int floors, int tallest)
+    {
+        return floors <= 0 ? 0 : Math.Clamp(DrawingHeight * floors / Math.Max(1, tallest),
+            MinimumVisibleHeight, DrawingHeight);
     }
 
     public int BuiltFloors { get; }

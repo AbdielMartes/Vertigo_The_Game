@@ -34,7 +34,7 @@
   <data name="Lobby.LeaveFailed" xml:space="preserve"><value>No se pudo salir de la sala.</value></data>
   <data name="Authentication.Unauthorized" xml:space="preserve"><value>Tu sesión ya no es válida. Inicia sesión nuevamente.</value></data>
   <data name="Chat.LanguageBlocked" xml:space="preserve"><value>El mensaje contiene lenguaje no permitido. Edítalo y vuelve a enviarlo.</value></data>
-  <data name="Chat.ExplicitContent" xml:space="preserve"><value>Mensaje bloqueado por contenido explícito</value></data>
+  <data name="Chat.ExplicitContent" xml:space="preserve"><value>Mensaje bloqueado</value></data>
   <data name="Match.Connection.SyncRetry" xml:space="preserve"><value>No se pudo actualizar el tablero. Se volverá a intentar en unos segundos.</value></data>
   <data name="Lobby.ChatNotAllowed" xml:space="preserve"><value>No puedes enviar mensajes en esta sala.</value></data>
   <data name="RegisterAccount.UsernameAlreadyRegistered" xml:space="preserve"><value>Ese nombre de usuario ya está registrado.</value></data>
@@ -238,7 +238,7 @@
       <value>Cerrar</value>
   </data>
   <data name="Home.Glossary" xml:space="preserve">
-      <value>Glosario y reglas del juego</value>
+      <value>Glosario</value>
   </data>
   <data name="Home.NotAvailable" xml:space="preserve">
       <value>Disponible en una fase posterior</value>
@@ -334,7 +334,7 @@
       <value>Código de sala (6 caracteres)</value>
   </data>
   <data name="Play.Join" xml:space="preserve">
-      <value>Unirse</value>
+      <value>Entrar</value>
   </data>
   <data name="Play.BrowseTitle" xml:space="preserve">
       <value>Partidas públicas disponibles</value>
@@ -423,9 +423,6 @@
   <data name="Room.Chat" xml:space="preserve">
       <value>Chat de la sala</value>
   </data>
-  <data name="Room.MessagePlaceholder" xml:space="preserve">
-      <value>Escribe un mensaje...</value>
-  </data>
   <data name="Room.Send" xml:space="preserve">
       <value>Enviar</value>
   </data>
@@ -456,9 +453,7 @@
   <data name="Match.Chat" xml:space="preserve">
     <value>CHAT DE PARTIDA</value>
   </data>
-  <data name="Match.MessageHint" xml:space="preserve">
-    <value>Escribe un mensaje</value>
-  </data>
+  <data name="Chat.DraftLabel" xml:space="preserve"><value>Mensaje</value></data>
   <data name="Match.Send" xml:space="preserve">
     <value>Enviar</value>
   </data>
@@ -700,7 +695,7 @@
     <value>Cargando perfil…</value>
   </data>
   <data name="Profile.Edit" xml:space="preserve">
-    <value>Modificar perfil</value>
+    <value>Editar perfil</value>
   </data>
   <data name="Profile.Username" xml:space="preserve">
     <value>Nombre de usuario</value>
@@ -1068,4 +1063,234 @@
   <data name="Connection.UseLocal" xml:space="preserve"><value>Usar servidor local</value></data>
   <data name="Connection.CancelCheck" xml:space="preserve"><value>Cancelar comprobación</value></data>
   <data name="Connection.CheckCanceled" xml:space="preserve"><value>Comprobación cancelada</value></data>
+  <data name="Home.NotificationsEmpty" xml:space="preserve">
+    <value>No tienes notificaciones pendientes.</value>
+  </data>
+  <data name="Home.NotificationsLoading" xml:space="preserve">
+    <value>Consultando notificaciones…</value>
+  </data>
+  <data name="Home.NotificationsFailed" xml:space="preserve">
+    <value>No se pudieron consultar las notificaciones.</value>
+  </data>
+  <data name="Home.NotificationsStale" xml:space="preserve">
+    <value>Se interrumpió la conexión. Actualiza para consultar los pendientes.</value>
+  </data>
+  <data name="Home.NotificationsRefresh" xml:space="preserve">
+    <value>Actualizar notificaciones</value>
+  </data>
+  <data name="Home.NotificationsCount" xml:space="preserve">
+    <value>Notificaciones pendientes: {0}</value>
+  </data>
+  <data name="Home.NotificationFriendRequest" xml:space="preserve">
+    <value>Solicitud de amistad</value>
+  </data>
+  <data name="Home.NotificationLobbyInvitation" xml:space="preserve">
+    <value>Invitación a una partida</value>
+  </data>
+  <data name="Home.Glossary.Modules.Term" xml:space="preserve">
+    <value>Módulos</value>
+  </data>
+  <data name="Home.Glossary.Modules.Description" xml:space="preserve">
+    <value>Piezas numeradas de construcción. El 1 inicia la primera torre central; los demás se reparten y forman el mazo.</value>
+  </data>
+  <data name="Home.Glossary.CentralTowers.Term" xml:space="preserve">
+    <value>Torres centrales</value>
+  </data>
+  <data name="Home.Glossary.CentralTowers.Description" xml:space="preserve">
+    <value>Pilas compartidas. Una colocación normal añade un módulo entre 1 y 10 números por encima del tope.</value>
+  </data>
+  <data name="Home.Glossary.PersonalTower.Term" xml:space="preserve">
+    <value>Rascacielos personal</value>
+  </data>
+  <data name="Home.Glossary.PersonalTower.Description" xml:space="preserve">
+    <value>Construcción que reúne los pisos obtenidos por cada jugador y determina su altura en la puntuación.</value>
+  </data>
+  <data name="Home.Glossary.Dismantle.Term" xml:space="preserve">
+    <value>Desmontaje</value>
+  </data>
+  <data name="Home.Glossary.Dismantle.Description" xml:space="preserve">
+    <value>Si ningún módulo de tu mano admite una colocación normal, puedes desmontar una torre ocupada para obtener altura.</value>
+  </data>
+  <data name="Home.Glossary.MasterPlan.Term" xml:space="preserve">
+    <value>Plan Maestro</value>
+  </data>
+  <data name="Home.Glossary.MasterPlan.Description" xml:space="preserve">
+    <value>Gasta un uso para colocar dos o más módulos en una torre siguiendo el ascenso normal. Se obtiene con un desmontaje que cumpla el mínimo.</value>
+  </data>
+  <data name="Home.Glossary.Recycle.Term" xml:space="preserve">
+    <value>Reciclaje</value>
+  </data>
+  <data name="Home.Glossary.Recycle.Description" xml:space="preserve">
+    <value>Hasta dos veces por ronda puedes retirar un módulo sin colocación normal y tomar el siguiente del mazo, si queda alguno.</value>
+  </data>
+  <data name="Home.Glossary.Inversion.Term" xml:space="preserve">
+    <value>Inversión estructural</value>
+  </data>
+  <data name="Home.Glossary.Inversion.Description" xml:space="preserve">
+    <value>Con un comodín, coloca un módulo entre 1 y 5 números por debajo del tope de una torre ocupada.</value>
+  </data>
+  <data name="Home.Glossary.IndividualBlock.Term" xml:space="preserve">
+    <value>Bloqueo individual</value>
+  </data>
+  <data name="Home.Glossary.IndividualBlock.Description" xml:space="preserve">
+    <value>Si el jugador activo no tiene acciones válidas, se omite su turno sin penalización.</value>
+  </data>
+  <data name="Home.Glossary.GlobalBlock.Term" xml:space="preserve">
+    <value>Bloqueo global</value>
+  </data>
+  <data name="Home.Glossary.GlobalBlock.Description" xml:space="preserve">
+    <value>La ronda termina cuando ningún jugador elegible tiene una acción válida.</value>
+  </data>
+  <data name="Community.Retry" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="SocialUi.SearchHint" xml:space="preserve">
+    <value>Nombre de usuario</value>
+  </data>
+  <data name="SocialUi.Searching" xml:space="preserve">
+    <value>Buscando jugadores…</value>
+  </data>
+  <data name="SocialUi.NoResults" xml:space="preserve">
+    <value>No se encontraron jugadores.</value>
+  </data>
+  <data name="SocialUi.RequestAlreadySent" xml:space="preserve">
+    <value>La solicitud ya está enviada.</value>
+  </data>
+  <data name="SocialUi.ActionUnavailable" xml:space="preserve">
+    <value>Esta acción no está disponible para ese jugador.</value>
+  </data>
+  <data name="SocialUi.RequestPending" xml:space="preserve">
+    <value>Tienes una solicitud de este jugador en Solicitudes.</value>
+  </data>
+  <data name="SocialUi.Block" xml:space="preserve">
+    <value>Bloquear</value>
+  </data>
+  <data name="SocialUi.ConfirmUnblock" xml:space="preserve">
+    <value>¿Quieres desbloquear a este jugador?</value>
+  </data>
+  <data name="Ranking.EmptyFriends" xml:space="preserve">
+    <value>Todavía no hay amigos en la clasificación.</value>
+  </data>
+  <data name="Ranking.EmptyCountry" xml:space="preserve">
+    <value>Todavía no hay jugadores en la clasificación de tu país.</value>
+  </data>
+  <data name="Profile.ChangeUsername" xml:space="preserve">
+    <value>Cambiar nombre de usuario</value>
+  </data>
+  <data name="Profile.NewUsername" xml:space="preserve">
+    <value>Nuevo nombre de usuario</value>
+  </data>
+  <data name="Profile.ReviewUsername" xml:space="preserve">
+    <value>Continuar</value>
+  </data>
+  <data name="Profile.ConfirmUsername" xml:space="preserve">
+    <value>Confirmar cambio</value>
+  </data>
+  <data name="Profile.UsernameWarning" xml:space="preserve">
+    <value>Si cambias tu nombre de usuario, otro jugador podría utilizar tu nombre anterior. ¿Deseas continuar?</value>
+  </data>
+  <data name="Profile.UsernameUnchanged" xml:space="preserve">
+    <value>Ese es tu nombre de usuario actual.</value>
+  </data>
+  <data name="Country.IE" xml:space="preserve">
+    <value>Irlanda</value>
+  </data>
+  <data name="Country.NL" xml:space="preserve">
+    <value>Países Bajos</value>
+  </data>
+  <data name="Play.Private" xml:space="preserve"><value>Sala privada</value></data>
+  <data name="Play.CodeLength" xml:space="preserve"><value>Introduce los seis caracteres del código de sala.</value></data>
+  <data name="Play.CodeAlphabet" xml:space="preserve"><value>Usa letras de A a Z y números del 2 al 9, sin I ni O.</value></data>
+  <data name="Room.Copy" xml:space="preserve"><value>Copiar código</value></data>
+  <data name="Room.Copied" xml:space="preserve"><value>Código copiado.</value></data>
+  <data name="Room.CopyFailed" xml:space="preserve"><value>No se pudo copiar el código.</value></data>
+  <data name="Room.FreePlaces" xml:space="preserve"><value>Plazas libres: {0}</value></data>
+  <data name="Room.Self" xml:space="preserve"><value>Tú</value></data>
+  <data name="Lobby.InviteClose" xml:space="preserve"><value>Cerrar invitaciones</value></data>
+  <data name="Lobby.InviteLoading" xml:space="preserve"><value>Consultando amigos…</value></data>
+  <data name="Lobby.InviteRetry" xml:space="preserve"><value>Reintentar</value></data>
+  <data name="Friends.Online" xml:space="preserve"><value>Conectado</value></data>
+  <data name="Friends.Offline" xml:space="preserve"><value>Desconectado</value></data>
+  <data name="Lobby.InviteEmpty" xml:space="preserve"><value>No hay amigos disponibles para invitar.</value></data>
+  <data name="Lobby.InviteAvailable" xml:space="preserve"><value>Disponible para invitar</value></data>
+  <data name="Lobby.InviteSent" xml:space="preserve"><value>Invitación enviada a {0}.</value></data>
+  <data name="Lobby.InviteUnavailable" xml:space="preserve"><value>El jugador ya no está disponible o ya tiene una invitación pendiente.</value></data>
+  <data name="Chat.Empty" xml:space="preserve"><value>Escribe un mensaje.</value></data>
+  <data name="Chat.TooLong" xml:space="preserve"><value>El mensaje no puede superar los 30 caracteres.</value></data>
+  <data name="Chat.InvalidCharacters" xml:space="preserve"><value>Usa letras en español o inglés, números, espacios o signos de puntuación admitidos.</value></data>
+  <data name="Chat.Sending" xml:space="preserve"><value>Enviando mensaje…</value></data>
+  <data name="Chat.MatchUnavailable" xml:space="preserve"><value>El chat de esta partida no está disponible.</value></data>
+  <data name="Match.Player.ActiveTurn" xml:space="preserve"><value>En turno</value></data>
+  <data name="Match.Player.Expelled" xml:space="preserve"><value>Expulsado</value></data>
+  <data name="Match.Player.Unavailable" xml:space="preserve"><value>No disponible</value></data>
+  <data name="Match.Player.Disconnected" xml:space="preserve"><value>Desconectado</value></data>
+  <data name="Match.Player.Grace" xml:space="preserve"><value>En tolerancia</value></data>
+  <data name="Match.Results.HandClosed" xml:space="preserve"><value>{0} cerró la ronda al agotar su mano.</value></data>
+  <data name="Match.Results.RoundLeader" xml:space="preserve"><value>Mayor altura de la ronda</value></data>
+  <data name="Match.Action.Pending" xml:space="preserve"><value>Enviando jugada…</value></data>
+  <data name="Match.Action.Available" xml:space="preserve"><value>Disponible</value></data>
+  <data name="Match.Action.Spent" xml:space="preserve"><value>Consumido</value></data>
+  <data name="Match.Action.Unavailable" xml:space="preserve"><value>No disponible</value></data>
+  <data name="Match.Action.Selected" xml:space="preserve"><value>Seleccionado</value></data>
+  <data name="Match.Action.PlanTarget" xml:space="preserve"><value>Plan Maestro</value></data>
+  <data name="Match.Action.DismantleTarget" xml:space="preserve"><value>Desmontaje</value></data>
+  <data name="Match.Action.InversionTarget" xml:space="preserve"><value>Inversión</value></data>
+  <data name="Match.Results.RoundFloors" xml:space="preserve"><value>Pisos de la ronda</value></data>
+  <data name="Match.Results.FinalFloors" xml:space="preserve"><value>Puntuación final</value></data>
+  <data name="Match.Results.AccumulatedFloors" xml:space="preserve"><value>Acumulado</value></data>
+  <data name="Match.Results.FinalBuiltFloors" xml:space="preserve"><value>Pisos construidos</value></data>
+  <data name="Access.Verification.RegisterTitle" xml:space="preserve"><value>Verifica tu registro</value></data>
+  <data name="Access.Verification.SignInTitle" xml:space="preserve"><value>Verifica tu inicio de sesión</value></data>
+  <data name="Access.Verification.Address" xml:space="preserve"><value>Enviamos un código a {0}.</value></data>
+  <data name="Access.Verification.Code" xml:space="preserve"><value>Código de seis dígitos</value></data>
+  <data name="Access.Verification.Verify" xml:space="preserve"><value>Verificar código</value></data>
+  <data name="Access.Verification.Resend" xml:space="preserve"><value>Reenviar código</value></data>
+  <data name="Access.Verification.Cancel" xml:space="preserve"><value>Cancelar</value></data>
+  <data name="Access.Verification.Trust" xml:space="preserve"><value>Confiar en este dispositivo durante 7 días</value></data>
+  <data name="Access.Verification.ExpiresIn" xml:space="preserve"><value>Vence en {0} s</value></data>
+  <data name="Access.Verification.ResendIn" xml:space="preserve"><value>Puedes reenviar en {0} s</value></data>
+  <data name="Access.Verification.ResendReady" xml:space="preserve"><value>Ya puedes pedir otro código.</value></data>
+  <data name="Access.Verification.Required" xml:space="preserve"><value>Actualiza Vértigo para verificar tu acceso.</value></data>
+  <data name="Access.Verification.InvalidCode" xml:space="preserve"><value>El código es incorrecto.</value></data>
+  <data name="Access.Verification.Expired" xml:space="preserve"><value>El código venció. Pide otro para continuar.</value></data>
+  <data name="Access.Verification.AttemptsExhausted" xml:space="preserve"><value>Agotaste los intentos. Inténtalo más tarde.</value></data>
+  <data name="Access.Verification.TooSoon" xml:space="preserve"><value>Espera antes de pedir otro código.</value></data>
+  <data name="Access.Verification.SendLimit" xml:space="preserve"><value>Alcanzaste el límite de envíos. Inténtalo más tarde.</value></data>
+  <data name="Access.Verification.DeliveryFailed" xml:space="preserve"><value>El servidor de correo no aceptó el envío. Inténtalo de nuevo más tarde.</value></data>
+  <data name="Access.Verification.StorageUnavailable" xml:space="preserve"><value>El servicio no pudo completar la solicitud. Inténtalo más tarde.</value></data>
+  <data name="Access.Verification.InvalidContext" xml:space="preserve"><value>La solicitud caducó o cambió. Vuelve a iniciar el proceso.</value></data>
+  <data name="Access.Verification.NotFound" xml:space="preserve"><value>El código ya no está disponible.</value></data>
+  <data name="Access.Verification.Revoked" xml:space="preserve"><value>Ese código ya no es válido.</value></data>
+  <data name="Access.Verification.Consumed" xml:space="preserve"><value>El código ya fue utilizado.</value></data>
+  <data name="Access.Verification.Pending" xml:space="preserve"><value>El envío todavía está en curso.</value></data>
+  <data name="Access.Verification.Cancelled" xml:space="preserve"><value>La verificación fue cancelada.</value></data>
+  <data name="Security.Title" xml:space="preserve"><value>Seguridad de cuenta</value></data>
+  <data name="Security.Verified" xml:space="preserve"><value>Correo verificado</value></data>
+  <data name="Security.Unverified" xml:space="preserve"><value>Correo pendiente de verificación</value></data>
+  <data name="Security.ChangePassword" xml:space="preserve"><value>Cambiar contraseña</value></data>
+  <data name="Security.ChangeEmail" xml:space="preserve"><value>Cambiar correo electrónico</value></data>
+  <data name="Security.RevokeTrust" xml:space="preserve"><value>Revocar confianza de dispositivos</value></data>
+  <data name="Security.CurrentPassword" xml:space="preserve"><value>Contraseña actual</value></data>
+  <data name="Security.NewPassword" xml:space="preserve"><value>Nueva contraseña</value></data>
+  <data name="Security.Confirmation" xml:space="preserve"><value>Confirmar nueva contraseña</value></data>
+  <data name="Security.NewEmail" xml:space="preserve"><value>Nuevo correo electrónico</value></data>
+  <data name="Security.ChangeConsequence" xml:space="preserve"><value>Al completar el cambio, se cerrarán todas tus sesiones y se revocará la confianza de tus dispositivos.</value></data>
+  <data name="Security.RevokeConfirmation" xml:space="preserve"><value>Los dispositivos deberán verificarse de nuevo en próximos inicios de sesión. Las sesiones activas siguen abiertas.</value></data>
+  <data name="Security.Continue" xml:space="preserve"><value>Continuar</value></data>
+  <data name="Security.Refresh" xml:space="preserve"><value>Consultar estado</value></data>
+  <data name="Security.VerifyPassword" xml:space="preserve"><value>Verifica el cambio de contraseña</value></data>
+  <data name="Security.VerifyCurrent" xml:space="preserve"><value>Paso 1 de 2 · Verifica el correo actual</value></data>
+  <data name="Security.VerifyNew" xml:space="preserve"><value>Paso 2 de 2 · Verifica el correo nuevo</value></data>
+  <data name="Security.Changed" xml:space="preserve"><value>El cambio de seguridad se completó. Vuelve a iniciar sesión.</value></data>
+  <data name="Security.OutcomeUnknown" xml:space="preserve"><value>Se perdió la respuesta. Inicia sesión para comprobar qué credenciales están vigentes.</value></data>
+  <data name="Security.TrustRevoked" xml:space="preserve"><value>Se revocó la confianza de los dispositivos.</value></data>
+  <data name="Security.Failed" xml:space="preserve"><value>No se pudo completar la operación de seguridad.</value></data>
+  <data name="Security.MissingCurrent" xml:space="preserve"><value>Introduce la contraseña actual.</value></data>
+  <data name="Security.InvalidPassword" xml:space="preserve"><value>La nueva contraseña no cumple los requisitos de registro.</value></data>
+  <data name="Security.ConfirmationMismatch" xml:space="preserve"><value>La confirmación debe coincidir con la nueva contraseña.</value></data>
+  <data name="Security.SamePassword" xml:space="preserve"><value>Elige una contraseña diferente de la actual.</value></data>
+  <data name="Security.InvalidEmail" xml:space="preserve"><value>Introduce una dirección de correo válida de hasta 70 caracteres.</value></data>
+  <data name="Security.EmailUnavailable" xml:space="preserve"><value>Esa dirección no se puede usar para el cambio.</value></data>
+  <data name="Lobby.WaitingRoomClosed" xml:space="preserve"><value>La sala se cerró porque no quedan jugadores registrados que puedan ser anfitriones</value></data>
+  <data name="Lobby.RegisteredHostRequired" xml:space="preserve"><value>Solo una cuenta registrada puede crear una sala.</value></data>
 </root>

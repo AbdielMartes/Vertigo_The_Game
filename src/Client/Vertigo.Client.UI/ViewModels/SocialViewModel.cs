@@ -26,18 +26,20 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
     private LobbyInvitationEntry? _selectedInvitation;
     private BlockedPlayerSummary? _selectedBlocked;
     private readonly IFriendshipNotificationClient _notifications;
+    private readonly SocialNotificationSubscription _subscription;
     private readonly PlayerSession _session;
     private readonly INavigator _navigation;
     private readonly ISessionGuard _guard;
     private readonly IClientErrorText _errors;
     private bool _disposed;
     private bool _active;
-    private bool _subscribed;
     private bool _isRefreshing;
     private int _generation;
     private long? _subscribedSession;
-    private long? _pendingSubscription;
+    private int _selectedTabIndex;
     private string _errorMessage = string.Empty;
+    private string _blockError = string.Empty;
+    private bool _isConfirmingUnblock;
 
     public SocialViewModel(FriendsViewModel friends, BlockedPlayersViewModel blocked,
         SocialViewModelContext context, ProfileNavigation profileNavigation)
@@ -47,6 +49,7 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         Invitations = context.Invitations;
         _text = context.NavigationContext.Services.Text;
         _notifications = context.Notifications;
+        _subscription = context.Subscription;
         _session = context.NavigationContext.Session;
         _navigation = context.NavigationContext.Navigation;
         _guard = context.NavigationContext.Services.SessionGuard;
@@ -55,9 +58,21 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         Friends.RequestsPage.PreserveSelection(() => SelectedRequest, item => SelectedRequest = item);
         Invitations.InvitationsPage.PreserveSelection(() => SelectedInvitation, item => SelectedInvitation = item);
         Blocked.PlayersPage.PreserveSelection(() => SelectedBlocked, item => SelectedBlocked = item);
+        Invitations.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(Invitations.IsBusy))
+            {
+                OnPropertyChanged(nameof(CanHandleInvitation));
+            }
+        };
         BackCommand = new RelayCommand(() => _navigation.NavigateTo(NavigationPage.Home));
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
         ViewProfileCommand = new RelayCommand<Guid?>(profileNavigation.Open);
+        BlockPlayerCommand = new AsyncRelayCommand<Guid?>(BlockPlayerAsync);
+        ReviewUnblockCommand = new RelayCommand(() => IsConfirmingUnblock = SelectedBlocked is not null);
+        CancelUnblockCommand = new RelayCommand(() => IsConfirmingUnblock = false);
+        ConfirmUnblockCommand = new AsyncRelayCommand(ConfirmUnblockAsync);
+        _notifications.ConnectionLost += OnConnectionLost;
         _notifications.FriendRequestReceived += OnFriendRequest;
         _notifications.FriendshipEstablished += OnFriendship;
         _notifications.LobbyInvitationReceived += OnInvitation;
@@ -67,7 +82,28 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
     public string HeadingText => _text.Get("SocialUi.Title");
     public string BackText => _text.Get("Navigation.Back");
     public string LoadMoreText => _text.Get("Directory.LoadMore");
-    public string RefreshText => _text.Get("SocialUi.Refresh");
+    public string RefreshText => _text.Get("Community.Retry");
+    public string SearchHintText => _text.Get("SocialUi.SearchHint");
+    public string BlockText => _text.Get("SocialUi.Block");
+    public string UnblockConfirmationText => _text.Get("SocialUi.ConfirmUnblock");
+    public string CancelText => _text.Get("Profile.Cancel");
+    public bool CanHandleInvitation => !Invitations.IsBusy && SelectedInvitation is not null;
+    public bool HasBlockedSelection => SelectedBlocked is not null;
+    public IAsyncRelayCommand<Guid?> BlockPlayerCommand { get; }
+    public IRelayCommand ReviewUnblockCommand { get; }
+    public IRelayCommand CancelUnblockCommand { get; }
+    public IAsyncRelayCommand ConfirmUnblockCommand { get; }
+    public string BlockError
+    {
+        get => _blockError;
+        private set => SetProperty(ref _blockError, value);
+    }
+
+    public bool IsConfirmingUnblock
+    {
+        get => _isConfirmingUnblock;
+        private set => SetProperty(ref _isConfirmingUnblock, value);
+    }
     public string FriendsTabText => _text.Get("SocialUi.Friends");
     public string RequestsTabText => _text.Get("SocialUi.Requests");
     public string InvitationsTabText => _text.Get("SocialUi.Invitations");
@@ -127,6 +163,7 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
                 string code = value?.LobbyCode ?? string.Empty;
                 Invitations.AcceptedCode = code;
                 Invitations.DeclinedCode = code;
+                OnPropertyChanged(nameof(CanHandleInvitation));
             }
         }
     }
@@ -139,6 +176,8 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
             if (SetProperty(ref _selectedBlocked, value))
             {
                 Blocked.SelectedPlayerId = value?.PlayerId ?? Guid.Empty;
+                IsConfirmingUnblock = false;
+                OnPropertyChanged(nameof(HasBlockedSelection));
             }
         }
     }
@@ -160,6 +199,10 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         OnPropertyChanged(nameof(AcceptText));
         OnPropertyChanged(nameof(RejectText));
         OnPropertyChanged(nameof(UnblockText));
+        OnPropertyChanged(nameof(SearchHintText));
+        OnPropertyChanged(nameof(BlockText));
+        OnPropertyChanged(nameof(UnblockConfirmationText));
+        OnPropertyChanged(nameof(CancelText));
         OnPropertyChanged(nameof(ViewProfileText));
     }
 
@@ -171,6 +214,29 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
     public IRelayCommand<Guid?> ViewProfileCommand { get; }
     public IAsyncRelayCommand RefreshCommand { get; }
 
+    public int SelectedTabIndex
+    {
+        get => _selectedTabIndex;
+        set
+        {
+            int previous = _selectedTabIndex;
+            if (SetProperty(ref _selectedTabIndex, value) && _active)
+            {
+                ClearTabError(previous);
+                if (value == 1)
+                {
+                    _ = Friends.RefreshRequestsAsync();
+                }
+            }
+        }
+    }
+
+    internal void OpenNotifications(bool invitations)
+    {
+        SelectedTabIndex = invitations ? 2 : 1;
+        _navigation.NavigateTo(NavigationPage.Social);
+    }
+
     public void OnNavigatedTo()
     {
         RefreshViewText();
@@ -180,15 +246,21 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
 
     public void OnNavigatedFrom()
     {
+        _active = false;
+        SelectedTabIndex = 0;
         SelectedFriend = null;
         SelectedSearch = null;
         SelectedRequest = null;
         SelectedInvitation = null;
         SelectedBlocked = null;
-        _active = false;
+        IsConfirmingUnblock = false;
+        ErrorMessage = string.Empty;
+        BlockError = string.Empty;
+        Blocked.ClearError();
+        Invitations.ClearError();
         _generation++;
         _isRefreshing = false;
-        DisconnectSubscription();
+        ResetSubscription();
         Friends.ResetPages();
         Blocked.PlayersPage.Reset();
         Invitations.InvitationsPage.Reset();
@@ -213,8 +285,9 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
             {
                 _navigation.NavigateTo(NavigationPage.Home);
             }
-            else if (await EnsureSubscribedAsync(session.Value, generation))
+            else
             {
+                await EnsureSubscribedAsync(session.Value, generation);
                 await RefreshSectionsAsync(session.Value, generation);
             }
         }
@@ -227,55 +300,39 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         }
     }
 
-    private async Task<bool> EnsureSubscribedAsync(long session, int generation)
+    private async Task EnsureSubscribedAsync(long session, int generation)
     {
-        bool isSubscribed = _subscribed && (session == _subscribedSession);
-        if (!isSubscribed)
+        try
         {
-            _pendingSubscription = session;
-            try
+            bool accepted = await _subscription.EnsureAsync(session);
+            if (IsActive(session, generation))
             {
-                bool accepted = await Task.Run(() => _session.RunWithToken(session,
-                    token => _notifications.Subscribe(token)));
-                if (IsActive(session, generation))
+                if (accepted)
                 {
-                    if (accepted)
-                    {
-                        _subscribed = true;
-                        _subscribedSession = session;
-                        isSubscribed = true;
-                    }
-                    else
-                    {
-                        ErrorMessage = _errors.FromException(new InvalidOperationException(),
-                            "Social.NotificationsFailed");
-                    }
+                    _subscribedSession = session;
+                    ErrorMessage = string.Empty;
+                }
+                else
+                {
+                    ErrorMessage = _text.Get("Social.NotificationsFailed");
                 }
             }
-            catch (Exception ex)
+        }
+        catch (Exception ex)
+        {
+            if (IsActive(session, generation))
             {
-                if (IsActive(session, generation))
+                if (_errors.IsUnauthorized(ex))
                 {
-                    if (_errors.IsUnauthorized(ex))
-                    {
-                        _guard.Invalidate(session);
-                    }
-                    else
-                    {
-                        ErrorMessage = _errors.FromException(ex, "Social.NotificationsFailed");
-                    }
+                    _guard.Invalidate(session);
                 }
-            }
-            finally
-            {
-                if (generation == _generation)
+                else
                 {
-                    _pendingSubscription = null;
+                    ErrorMessage = _errors.FromException(ex, "Social.NotificationsFailed");
                 }
             }
         }
 
-        return isSubscribed;
     }
 
     private async Task RefreshSectionsAsync(long session, int generation)
@@ -300,6 +357,80 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
     {
         return !_disposed && _active && generation == _generation
             && (_session.Generation == session);
+    }
+
+    private void ClearTabError(int previous)
+    {
+        switch (previous)
+        {
+            case 0 when !Friends.IsBusy && !Blocked.IsBusy:
+                Friends.ClearError();
+                BlockError = string.Empty;
+                break;
+            case 1:
+                Friends.ClearRequestError();
+                break;
+            case 2 when !Invitations.IsBusy:
+                Invitations.ClearError();
+                break;
+            case 3 when !Blocked.IsBusy:
+                Blocked.ClearError();
+                IsConfirmingUnblock = false;
+                break;
+        }
+    }
+
+    private async Task BlockPlayerAsync(Guid? playerId)
+    {
+        bool isSelected = SelectedFriend?.PlayerId == playerId || SelectedSearch?.PlayerId == playerId;
+        if (isSelected && playerId is Guid target && !Blocked.IsBusy && !Friends.IsBusy
+            && _session.RegisteredGeneration is long session)
+        {
+            int generation = _generation;
+            await Blocked.BlockPlayerAsync(target, error => ApplyBlockError(session, generation, error));
+            if (IsActive(session, generation) && BlockError.Length == 0)
+            {
+                await Friends.RefreshAsync();
+                if (IsActive(session, generation) && SelectedTabIndex == 0 && Friends.SearchTerm.Trim().Length >= 3)
+                {
+                    await Friends.SearchCommand.ExecuteAsync(null);
+                }
+            }
+        }
+    }
+
+    private void ApplyBlockError(long session, int generation, string error)
+    {
+        if (IsActive(session, generation))
+        {
+            BlockError = error;
+        }
+    }
+
+    private async Task ConfirmUnblockAsync()
+    {
+        if (IsConfirmingUnblock && SelectedBlocked is not null)
+        {
+            IsConfirmingUnblock = false;
+            await Blocked.UnblockCommand.ExecuteAsync(null);
+        }
+    }
+
+    private void OnConnectionLost(object? sender, EventArgs args)
+    {
+        if (sender is FriendshipCallbackHandler { SessionGeneration: long session })
+        {
+            Dispatcher.UIThread.Post(() => ShowSubscriptionFailure(session));
+        }
+    }
+
+    private void ShowSubscriptionFailure(long session)
+    {
+        if (_active && _session.RegisteredGeneration == session)
+        {
+            ResetSubscription();
+            ErrorMessage = _text.Get("Social.NotificationsFailed");
+        }
     }
 
     private void OnFriendRequest(object? sender, FriendshipInvitationEntry entry)
@@ -336,16 +467,9 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         });
     }
 
-    private void DisconnectSubscription()
+    private void ResetSubscription()
     {
-        long? generation = _pendingSubscription ?? _subscribedSession;
-        _subscribed = false;
-        _pendingSubscription = null;
         _subscribedSession = null;
-        if (generation is long previous)
-        {
-            _notifications.Disconnect(previous);
-        }
     }
 
     public void Reset()
@@ -353,7 +477,7 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
         _active = false;
         _generation++;
         _isRefreshing = false;
-        DisconnectSubscription();
+        ResetSubscription();
         ErrorMessage = string.Empty;
         Friends.Reset(); Blocked.Reset(); Invitations.Reset();
     }
@@ -365,6 +489,7 @@ public sealed class SocialViewModel : ObservableObject, INavigationAware, IDispo
             return;
         }
         _disposed = true;
+        _notifications.ConnectionLost -= OnConnectionLost;
         _notifications.FriendRequestReceived -= OnFriendRequest;
         _notifications.FriendshipEstablished -= OnFriendship;
         _notifications.LobbyInvitationReceived -= OnInvitation;

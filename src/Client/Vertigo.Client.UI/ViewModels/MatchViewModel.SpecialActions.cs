@@ -178,20 +178,46 @@ public sealed partial class MatchViewModel
 
     private void RefreshPileCompatibility()
     {
-        bool assess = CanAssessPileCompatibility();
+        bool canAct = CanSubmitTurn() && !IsRecycling;
+        bool assess = canAct && SelectedCard?.CardNumber is not null;
+        bool canPlan = assess && HasMasterPlans && !IsSpecialActionSelected;
+        bool canDismantle = canAct && !IsSpecialActionSelected && !_hasLegalPlacement;
         foreach (MatchPileRow pile in Piles)
         {
-            bool compatible = assess && IsSelectedModuleCompatible(pile);
-            pile.IsCompatible = compatible;
-            string compatibility = compatible ? "Match.Action.Compatible" : "Match.Action.Incompatible";
-            pile.CompatibilityText = assess ? _text.Get(compatibility) : string.Empty;
+            pile.IsCompatible = assess && !HasMasterPlanDraft && IsSelectedModuleCompatible(pile);
+            pile.IsPlanCompatible = canPlan && CanAppendToPlanAt(pile);
+            pile.CanDismantle = canDismantle && !pile.IsEmpty;
+            pile.CompatibilityText = DescribePile(pile, assess);
         }
     }
 
-    private bool CanAssessPileCompatibility()
+    private bool CanAppendToPlanAt(MatchPileRow pile)
     {
-        return !NeedsReconnect && !_infrastructureSuspended && !MatchUnavailable && _isMyTurn
-            && !IsRecycling && !HasMasterPlanDraft && SelectedCard?.CardNumber is not null;
+        return (!HasMasterPlanDraft || ReferenceEquals(SelectedPile, pile))
+            && _masterPlanDraft.CanAppend(pile.TopCardNumber, SelectedCard?.CardNumber);
+    }
+
+    private string DescribePile(MatchPileRow pile, bool assess)
+    {
+        string key = string.Empty;
+        if (pile.IsCompatible)
+        {
+            key = IsInverting ? "Match.Action.InversionTarget" : "Match.Action.Compatible";
+        }
+        else if (pile.IsPlanCompatible)
+        {
+            key = "Match.Action.PlanTarget";
+        }
+        else if (pile.CanDismantle)
+        {
+            key = "Match.Action.DismantleTarget";
+        }
+        else if (assess)
+        {
+            key = "Match.Action.Incompatible";
+        }
+
+        return key.Length == 0 ? string.Empty : _text.Get(key);
     }
 
     private bool IsSelectedModuleCompatible(MatchPileRow pile)
@@ -204,7 +230,11 @@ public sealed partial class MatchViewModel
     private string ReadActionStatusKey()
     {
         string key = string.Empty;
-        if (!NeedsReconnect && !_infrastructureSuspended && !MatchUnavailable && !Results.HasFinalResult)
+        if (_isSubmittingTurn)
+        {
+            key = "Match.Action.Pending";
+        }
+        else if (!NeedsReconnect && !_infrastructureSuspended && !MatchUnavailable && !Results.HasFinalResult)
         {
             if (WasLastLocalMoveBlocked())
             {

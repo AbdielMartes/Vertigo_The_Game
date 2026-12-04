@@ -13,7 +13,7 @@ public sealed class MatchPrivateHandNetTcpTests
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ILobbyService lobby = server.Channel;
-        AuthenticatedSession host = server.Guests.Create();
+        AuthenticatedSession host = server.RegisterPlayer();
         AuthenticatedSession guest = server.Guests.Create();
         string code = PrepareLobby(lobby, host, guest);
 
@@ -29,7 +29,7 @@ public sealed class MatchPrivateHandNetTcpTests
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ILobbyService lobby = server.Channel;
-        AuthenticatedSession host = server.Guests.Create();
+        AuthenticatedSession host = server.RegisterPlayer();
         AuthenticatedSession guest = server.Guests.Create();
         string code = PrepareLobby(lobby, host, guest);
         LobbyPreparation started = lobby.StartMatch(code, host.Token);
@@ -52,7 +52,7 @@ public sealed class MatchPrivateHandNetTcpTests
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ILobbyService lobby = server.Channel;
-        AuthenticatedSession host = server.Guests.Create();
+        AuthenticatedSession host = server.RegisterPlayer();
         AuthenticatedSession guest = server.Guests.Create();
         string code = PrepareLobby(lobby, host, guest);
         lobby.StartMatch(code, host.Token);

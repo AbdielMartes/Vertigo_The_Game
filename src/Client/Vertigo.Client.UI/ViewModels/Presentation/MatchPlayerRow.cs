@@ -9,6 +9,10 @@ public sealed class MatchPlayerRow
     public required Guid PlayerId { get; init; }
     public required string Username { get; init; }
     public IImage? Avatar { get; init; }
+    public IBrush? SeatBrush { get; init; }
+    public string StatusText { get; init; } = string.Empty;
+    public bool HasStatus => !string.IsNullOrEmpty(StatusText);
+    public bool IsUnavailable { get; init; }
     public int FloorsBuilt { get; init; }
     public bool IsCurrentTurn { get; init; }
     public bool IsMe { get; init; }

@@ -12,4 +12,14 @@ public interface IAuthClient
     ClientResult<UserSession> CreateGuestSession();
 
     ClientResult<bool> Logout(string sessionToken);
+
+    ClientResult<bool> DiscardSession(string sessionToken);
+
+    ClientResult<SignInStep> BeginSignIn(LoginCredentials request);
+
+    ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation request);
+
+    ClientResult<AccessChallenge> ResendAccess(Guid operationId);
+
+    ClientResult<bool> CancelAccess(Guid operationId);
 }

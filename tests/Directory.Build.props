@@ -25,4 +25,13 @@
                      Or '$(MSBuildProjectName)' == 'Vertigo.Client.Reconnection.Smoke'">
     <Compile Include="$(MSBuildThisFileDirectory)Support/SmokeDiagnostic.cs" Link="Support/SmokeDiagnostic.cs" />
   </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Vertigo.Client.Networking.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.LobbyPreparation.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.MatchBoard.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.Multiplayer.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.Reconnection.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.PrivateInvitations.Smoke'
+                     Or '$(MSBuildProjectName)' == 'Vertigo.Client.TestAccounts.Setup'">
+    <Compile Include="$(MSBuildThisFileDirectory)Support/SmokeVerifiedAccess.cs" Link="Support/SmokeVerifiedAccess.cs" />
+  </ItemGroup>
 </Project>

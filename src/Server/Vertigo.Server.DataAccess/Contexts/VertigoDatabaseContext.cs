@@ -1,8 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Vertigo.Registration;
+using Vertigo.Server.DataAccess.Access;
+using Vertigo.Server.DataAccess.Access.Security;
 using Vertigo.Server.DataAccess.Entities.Enums;
 using Vertigo.Server.DataAccess.Entities.Game;
 using Vertigo.Server.DataAccess.Entities.Identity;
+using Vertigo.Server.DataAccess.Verification;
 
 namespace Vertigo.Server.DataAccess.Contexts;
 
@@ -15,6 +18,10 @@ public class VertigoDatabaseContext : DbContext
     public DbSet<SessionToken> SessionTokens => Set<SessionToken>();
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<BlockedPlayer> BlockedPlayers => Set<BlockedPlayer>();
+    public DbSet<EmailVerificationChallenge> EmailVerificationChallenges => Set<EmailVerificationChallenge>();
+    public DbSet<PendingAccess> PendingAccess => Set<PendingAccess>();
+    public DbSet<PendingSecurityChange> PendingSecurityChanges => Set<PendingSecurityChange>();
+    public DbSet<TrustedDevice> TrustedDevices => Set<TrustedDevice>();
     public DbSet<MatchHistory> MatchHistory => Set<MatchHistory>();
 
     public VertigoDatabaseContext(DbContextOptions<VertigoDatabaseContext> options) : base(options)
@@ -35,6 +42,9 @@ public class VertigoDatabaseContext : DbContext
         ConfigureFriendships(modelBuilder);
         ConfigureBlockedPlayers(modelBuilder);
         ConfigureMatchHistory(modelBuilder);
+        modelBuilder.ApplyConfiguration(new EmailVerificationModel());
+        VerifiedAccessModel.Configure(modelBuilder);
+        modelBuilder.ApplyConfiguration(new PendingSecurityChangeModel());
     }
 
     private static void ConfigurePlayers(ModelBuilder modelBuilder)

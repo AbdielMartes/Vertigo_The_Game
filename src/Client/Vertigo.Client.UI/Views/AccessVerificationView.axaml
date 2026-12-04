@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vertigo.Client.UI.ViewModels.Verification"
+             xmlns:controls="using:Vertigo.Client.UI.Controls"
+             xmlns:models="clr-namespace:Vertigo.Contracts.Models;assembly=Vertigo.Contracts"
+             x:Class="Vertigo.Client.UI.Views.AccessVerificationView"
+             x:DataType="vm:IVerificationPanel"
+             x:CompileBindings="True">
+    <StackPanel Spacing="{DynamicResource Space12}">
+        <Image Source="{StaticResource IllustrationAccessVerification}" Height="106" Stretch="Uniform"/>
+        <TextBlock Classes="vertigo-title access-title" AutomationProperties.HeadingLevel="1"
+                   Text="{Binding VerificationTitle}" TextWrapping="Wrap"/>
+        <TextBlock Classes="vertigo-body" Text="{Binding VerificationAddress}" TextWrapping="Wrap"/>
+        <StackPanel Spacing="{DynamicResource Space4}">
+            <TextBlock Classes="vertigo-label" Text="{Binding CodeText}"/>
+            <controls:LimitedTextBox x:Name="txtVerificationCode" Classes="vertigo-input"
+                     AutomationProperties.Name="{Binding CodeText}"
+                     Text="{Binding VerificationCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     MaxLength="{x:Static models:VerificationCodeRules.Length}"
+                     RejectOversizedPaste="True">
+                <TextBox.KeyBindings>
+                    <KeyBinding Gesture="Enter" Command="{Binding VerifyCodeCommand}"/>
+                </TextBox.KeyBindings>
+            </controls:LimitedTextBox>
+        </StackPanel>
+        <TextBlock Classes="vertigo-body" Text="{Binding ExpiryText}" TextWrapping="Wrap"/>
+        <CheckBox IsVisible="{Binding CanOfferTrust}" IsChecked="{Binding TrustDevice, Mode=TwoWay}"
+                  Content="{Binding TrustDeviceText}"/>
+        <Button Classes="vertigo-button primary" IsEnabled="{Binding CanVerifyCode}"
+                Command="{Binding VerifyCodeCommand}" Content="{Binding VerifyCodeText}"/>
+        <TextBlock Classes="vertigo-body" Text="{Binding ResendStatusText}" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space8}">
+            <Button Classes="vertigo-button neutral" IsEnabled="{Binding CanResendCode}"
+                    Command="{Binding ResendCodeCommand}" Content="{Binding ResendCodeText}"/>
+            <Button Classes="vertigo-button neutral" Command="{Binding CancelVerificationCommand}"
+                    Content="{Binding CancelVerificationText}"/>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

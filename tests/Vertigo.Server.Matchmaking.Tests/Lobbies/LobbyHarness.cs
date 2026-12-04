@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.ServiceModel;
 using CoreWCF.Configuration;
 using Microsoft.AspNetCore.Builder;
@@ -21,6 +22,8 @@ using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Recovery;
+using Vertigo.Server.CrossCutting.Email.Interfaces;
+using Vertigo.Server.CrossCutting.Email.Templates;
 using Vertigo.Server.CrossCutting.Security.Implementations;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.DataAccess.Contexts;
@@ -31,6 +34,7 @@ using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.DataAccess.Repositories.Statistics;
 using Vertigo.Server.Game.Matches.DependencyInjection;
 using Vertigo.Server.Host.Transport;
+using Vertigo.Server.Host.Email.Configuration;
 using Vertigo.Server.Matchmaking.Chat.Services;
 using Vertigo.Server.Matchmaking.Invitations.Services;
 using Vertigo.Server.Matchmaking.Lobbies.Match;
@@ -38,6 +42,7 @@ using Vertigo.Server.Matchmaking.Lobbies.Services;
 using Vertigo.Server.Matchmaking.Tests.Transport;
 using Vertigo.Server.PlayerManagement.Authentication.Dependencies;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
+using Vertigo.Server.PlayerManagement.Authentication.Models;
 using Vertigo.Server.PlayerManagement.Authentication.Services;
 using Vertigo.Server.PlayerManagement.Blocking.Services;
 using Vertigo.Server.PlayerManagement.Friendships.Services;
@@ -111,16 +116,31 @@ internal sealed class LobbyHarness : IAsyncDisposable
         return StartAsync(null, null, (null, null, TestCertificates.Valid, configureBinding));
     }
 
-    internal static Task<LobbyHarness> StartDirectoryAsync(DbCommandInterceptor interceptor)
+    internal static Task<LobbyHarness> StartDirectoryAsync(DbCommandInterceptor interceptor, string? connection = null)
     {
-        string? sql = Environment.GetEnvironmentVariable("VERTIGO_DIRECTORY_TEST_SQL");
-        return StartAsync(null, null, (null, null, TestCertificates.Valid, null), (sql, interceptor));
+        string? sql = connection ?? Environment.GetEnvironmentVariable("VERTIGO_DIRECTORY_TEST_SQL");
+        return StartAsync(null, null, (null, null, TestCertificates.Valid, null), (sql, interceptor, null));
+    }
+
+    internal static Task<LobbyHarness> StartVerifiedAccessAsync(string connection,
+        (TimeProvider Clock, byte[]? HmacKey) security, IEmailSender sender)
+    {
+        return StartAsync(null, null, (security.Clock, null, TestCertificates.Valid, null), (connection, null, services =>
+        {
+            services.AddSingleton(sender);
+            services.AddSingleton<EmailTemplates>();
+            string key = Convert.ToBase64String(security.HmacKey ?? RandomNumberGenerator.GetBytes(32));
+            services.AddEmailVerification(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Email:Verification:HmacKey"] = key
+            }).Build());
+        }));
     }
 
     private static async Task<LobbyHarness> StartAsync(SqliteConnection? retained, RecoveryDirectory? recovery,
         (TimeProvider? Clock, Serilog.ILogger? TechnicalLog, string CertificateCase,
             Action<CoreWCF.NetTcpBinding>? ConfigureBinding) options,
-        (string? Sql, DbCommandInterceptor Interceptor)? directory = null)
+        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory = null)
     {
         int port = FindAvailablePort();
         SqliteConnection connection = retained ?? new("Data Source=:memory:");
@@ -147,6 +167,7 @@ internal sealed class LobbyHarness : IAsyncDisposable
         ServerNetworkSettings network = ServerNetworkSettings.Read(builder.Configuration);
         ServerNetTcpTransport.ConfigureListener(builder.WebHost, network);
         RegisterServices(builder.Services, connection, directory);
+        directory?.Configure?.Invoke(builder.Services);
         builder.Services.AddSingleton<TimeProvider>(options.Clock ?? TimeProvider.System);
         if (recovery is not null)
         {
@@ -196,7 +217,7 @@ internal sealed class LobbyHarness : IAsyncDisposable
     }
 
     private static void RegisterServices(IServiceCollection services, SqliteConnection connection,
-        (string? Sql, DbCommandInterceptor Interceptor)? directory)
+        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory)
     {
         services.AddServiceModelServices();
         services.AddDbContext<VertigoDatabaseContext>(ConfigureDatabase);
@@ -223,9 +244,8 @@ internal sealed class LobbyHarness : IAsyncDisposable
         services.AddScoped<IFriendshipRepository, FriendshipRepository>();
         services.AddScoped<IBlockedPlayerRepository, BlockedPlayerRepository>();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
-        services.AddTransient<AccountPasswordStore>();
-        services.AddTransient<AccountPasswordService>();
         services.AddTransient<AccountService>();
+        services.AddTransient<PlayerProfileService>();
         services.AddTransient<RegisteredPlayerSessions>();
         services.AddTransient<PlayerCredentialsVerifier>();
         services.AddTransient<SessionService>();
@@ -235,7 +255,9 @@ internal sealed class LobbyHarness : IAsyncDisposable
         services.AddScoped<SessionIdentityResolverDependencies>();
         services.AddScoped<ISessionIdentityResolver, SessionIdentityResolver>();
         services.AddSingleton<IFriendshipNotifier, FriendshipNotifier>();
-        services.AddTransient<FriendshipQueries>();
+        services.AddTransient(provider => new FriendshipQueries(provider.GetRequiredService<IPlayerRepository>(),
+            provider.GetRequiredService<IFriendshipRepository>(),
+            (provider.GetRequiredService<IBlockedPlayerRepository>(), provider.GetRequiredService<IFriendshipNotifier>())));
         services.AddTransient<FriendshipCommands>();
         services.AddTransient<FriendshipService>();
         services.AddTransient<BlockedPlayerService>();
@@ -257,7 +279,11 @@ internal sealed class LobbyHarness : IAsyncDisposable
         services.AddTransient<StatisticsService>();
     }
 
-    public string SeedRegisteredSession(DateTime expiration, bool revoked)
+    public string SeedRegisteredSession(DateTime expiration, bool revoked) => SeedRegisteredPlayer(expiration, revoked).Token;
+
+    internal AuthenticatedSession RegisterPlayer() => SeedRegisteredPlayer(DateTime.UtcNow.AddHours(1), false);
+
+    private AuthenticatedSession SeedRegisteredPlayer(DateTime expiration, bool revoked)
     {
         using IServiceScope scope = Services.CreateScope();
         VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
@@ -285,7 +311,10 @@ internal sealed class LobbyHarness : IAsyncDisposable
         });
         database.SaveChanges();
 
-        return token;
+        return new AuthenticatedSession
+        {
+            PlayerId = playerId, Username = player.Username, Token = token, ExpiresAt = expiration
+        };
     }
 
     public void SeedFriendship(Guid requesterId, Guid addresseeId)
@@ -302,6 +331,8 @@ internal sealed class LobbyHarness : IAsyncDisposable
         });
         database.SaveChanges();
     }
+
+    internal Task StopAsync() => _host.StopAsync();
 
     public async ValueTask DisposeAsync()
     {

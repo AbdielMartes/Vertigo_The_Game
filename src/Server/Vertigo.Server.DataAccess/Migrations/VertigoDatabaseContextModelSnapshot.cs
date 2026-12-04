@@ -16,7 +16,7 @@ partial class VertigoDatabaseContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201081210_InitialVertigoSchema";
+    public override string LastMigrationId => "20261203075028_AccountSecurityChanges";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,144 @@ partial class VertigoDatabaseContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("Vertigo.Server.DataAccess.Access.PendingAccess", b =>
+            {
+                b.Property<Guid>("OperationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(70)
+                    .HasColumnType("nvarchar(70)");
+
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Language")
+                    .IsRequired()
+                    .HasMaxLength(2)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(2)");
+
+                b.Property<string>("PasswordHash")
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("PasswordSalt")
+                    .HasMaxLength(128)
+                    .HasColumnType("nvarchar(128)");
+
+                b.Property<Guid?>("PlayerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte>("Purpose")
+                    .HasColumnType("tinyint");
+
+                b.Property<byte[]>("SecurityBinding")
+                    .HasMaxLength(32)
+                    .HasColumnType("binary(32)")
+                    .IsFixedLength();
+
+                b.Property<string>("Username")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.HasKey("OperationId");
+
+                b.HasIndex("ExpiresAtUtc");
+
+                b.ToTable("PendingAccess", "dbo", t =>
+                    {
+                        t.HasCheckConstraint("CK_PendingAccess_Purpose", "([Purpose] = 0 AND [PlayerId] IS NULL AND [PasswordHash] IS NOT NULL\n    AND [PasswordSalt] IS NOT NULL AND [SecurityBinding] IS NULL)\nOR ([Purpose] = 1 AND [PlayerId] IS NOT NULL AND [PasswordHash] IS NULL\n    AND [PasswordSalt] IS NULL AND [SecurityBinding] IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Vertigo.Server.DataAccess.Access.Security.PendingSecurityChange", b =>
+            {
+                b.Property<Guid>("OperationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("CurrentEmail")
+                    .IsRequired()
+                    .HasMaxLength(70)
+                    .HasColumnType("nvarchar(70)");
+
+                b.Property<DateTimeOffset?>("CurrentEmailVerifiedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Language")
+                    .IsRequired()
+                    .HasMaxLength(2)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(2)");
+
+                b.Property<string>("NewEmail")
+                    .HasMaxLength(70)
+                    .HasColumnType("nvarchar(70)");
+
+                b.Property<string>("PasswordHash")
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.Property<string>("PasswordSalt")
+                    .HasMaxLength(128)
+                    .HasColumnType("nvarchar(128)");
+
+                b.Property<Guid>("PlayerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("SecurityBinding")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("binary(32)")
+                    .IsFixedLength();
+
+                b.Property<Guid>("SessionId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("OperationId");
+
+                b.HasIndex("ExpiresAtUtc");
+
+                b.HasIndex("PlayerId");
+
+                b.ToTable("PendingSecurityChanges", "dbo", t =>
+                    {
+                        t.HasCheckConstraint("CK_PendingSecurityChanges_Purpose", "([NewEmail] IS NULL AND [PasswordHash] IS NOT NULL AND [PasswordSalt] IS NOT NULL\n    AND [CurrentEmailVerifiedAtUtc] IS NULL)\nOR ([NewEmail] IS NOT NULL AND [PasswordHash] IS NULL AND [PasswordSalt] IS NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Vertigo.Server.DataAccess.Access.TrustedDevice", b =>
+            {
+                b.Property<Guid>("PlayerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("CredentialKey")
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("char(64)")
+                    .IsFixedLength();
+
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<byte[]>("SecurityBinding")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("binary(32)")
+                    .IsFixedLength();
+
+                b.HasKey("PlayerId", "CredentialKey");
+
+                b.HasIndex("ExpiresAtUtc");
+
+                b.ToTable("TrustedDevices", "dbo");
+            });
 
         modelBuilder.Entity("Vertigo.Server.DataAccess.Entities.Game.MatchHistory", b =>
             {
@@ -269,6 +407,106 @@ partial class VertigoDatabaseContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("IX_SessionTokens_TokenValue");
 
                 b.ToTable("SessionTokens", "dbo");
+            });
+
+        modelBuilder.Entity("Vertigo.Server.DataAccess.Verification.EmailVerificationChallenge", b =>
+            {
+                b.Property<Guid>("ChallengeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("AccountId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("ConsumedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("FailedAttempts")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("IssuedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("LastFailedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("OperationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte>("Purpose")
+                    .HasColumnType("tinyint");
+
+                b.Property<string>("RecipientKey")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("char(64)")
+                    .IsFixedLength();
+
+                b.Property<Guid?>("SessionId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("SourceKey")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("char(64)")
+                    .IsFixedLength();
+
+                b.Property<byte>("State")
+                    .HasColumnType("tinyint");
+
+                b.Property<byte[]>("Verifier")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("binary(32)")
+                    .IsFixedLength();
+
+                b.HasKey("ChallengeId");
+
+                b.HasIndex("ExpiresAtUtc")
+                    .HasDatabaseName("IX_EmailVerification_Expiration");
+
+                b.HasIndex("SourceKey", "IssuedAtUtc")
+                    .HasDatabaseName("IX_EmailVerification_Source");
+
+                b.HasIndex("Purpose", "AccountId", "IssuedAtUtc")
+                    .HasDatabaseName("IX_EmailVerification_Account")
+                    .HasFilter("[AccountId] IS NOT NULL");
+
+                b.HasIndex("Purpose", "OperationId", "IssuedAtUtc")
+                    .HasDatabaseName("IX_EmailVerification_Operation");
+
+                b.HasIndex("Purpose", "RecipientKey", "IssuedAtUtc")
+                    .HasDatabaseName("IX_EmailVerification_Recipient");
+
+                b.HasIndex(new[] { "Purpose", "OperationId" }, "UX_EmailVerification_OpenOperation")
+                    .IsUnique()
+                    .HasFilter("[State] IN (0,1)");
+
+                b.ToTable("EmailVerificationChallenges", "dbo", t =>
+                    {
+                        t.HasCheckConstraint("CK_EmailVerification_Attempts", "[FailedAttempts] BETWEEN 0 AND 5");
+
+                        t.HasCheckConstraint("CK_EmailVerification_Consumed", "([State] = 2 AND [ConsumedAtUtc] IS NOT NULL) OR ([State] <> 2 AND [ConsumedAtUtc] IS NULL)");
+
+                        t.HasCheckConstraint("CK_EmailVerification_Purpose", "[Purpose] BETWEEN 0 AND 4");
+
+                        t.HasCheckConstraint("CK_EmailVerification_State", "[State] BETWEEN 0 AND 3");
+
+                        t.HasCheckConstraint("CK_EmailVerification_Times", "[ExpiresAtUtc] > [IssuedAtUtc]");
+                    });
+            });
+
+        modelBuilder.Entity("Vertigo.Server.DataAccess.Access.TrustedDevice", b =>
+            {
+                b.HasOne("Vertigo.Server.DataAccess.Entities.Identity.Player", null)
+                    .WithMany()
+                    .HasForeignKey("PlayerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Vertigo.Server.DataAccess.Entities.Game.MatchHistory", b =>

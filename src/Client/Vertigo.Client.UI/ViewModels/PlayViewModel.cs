@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.ServiceModel;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -21,6 +23,8 @@ namespace Vertigo.Client.UI.ViewModels;
 
 public sealed class PlayViewModel : ObservableObject, INavigationAware
 {
+    private const int DefaultCapacity = 4;
+
     private readonly INavigator _navigation;
     private readonly ISessionGuard _guard;
     private readonly PlayerSession _session;
@@ -30,11 +34,10 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
     private readonly IClientErrorText _errors;
     private bool _isBusy;
     private bool _isPublic = true;
-    private int _maxPlayers = 4;
+    private int _maxPlayers = DefaultCapacity;
     private string _lobbyCode = string.Empty;
     private string _errorMessage = string.Empty;
-    private bool _isPublicListOpen;
-    private LobbySummary? _selectedPublicLobby;
+    private string _codeError = string.Empty;
     private int _generation;
     private string _existingLobbyCode = string.Empty;
     private bool _isCheckingMembership;
@@ -57,31 +60,24 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
             (cursor, room, _) => cursor.LobbyCode == room.LobbyCode && cursor.CreatedAtUtc != default
                 && cursor.CreatedAtUtc.Offset == TimeSpan.Zero),
             operation, "Play.NetworkError");
-        PublicLobbiesPage.PreserveSelection(() => SelectedPublicLobby, lobby => SelectedPublicLobby = lobby);
-        PublicLobbiesPage.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(PublicLobbiesPage.Error))
-            {
-                ErrorMessage = PublicLobbiesPage.Error;
-            }
-
-            OnPropertyChanged(nameof(IsPublicListEmpty));
-        };
-        PublicLobbies.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasPublicLobbies));
+        PublicLobbiesPage.PropertyChanged += (_, _) => OnPropertyChanged(nameof(IsPublicListEmpty));
+        PublicLobbies.CollectionChanged += (_, _) => OnPropertyChanged(nameof(IsPublicListEmpty));
         BackCommand = new RelayCommand(Back);
-        CreateCommand = new AsyncRelayCommand(CreateAsync);
+        PublicRoomCommand = new RelayCommand(() => IsPublic = true);
+        PrivateRoomCommand = new RelayCommand(() => IsPublic = false);
+        CreateCommand = new AsyncRelayCommand(CreateAsync, () => CanCreateLobby);
         JoinCodeCommand = new AsyncRelayCommand(JoinCodeAsync);
         RefreshPublicCommand = new AsyncRelayCommand(RefreshPublicAsync);
-        JoinSelectedCommand = new AsyncRelayCommand(JoinSelectedAsync);
-        TogglePublicCommand = new AsyncRelayCommand(TogglePublicAsync);
+        JoinPublicCommand = new AsyncRelayCommand<LobbySummary>(JoinPublicAsync);
         ResumeLobbyCommand = new AsyncRelayCommand(ResumeLobbyAsync);
     }
 
     public PagedDirectory<LobbySummary, PublicLobbiesCursor> PublicLobbiesPage { get; }
     public ObservableCollection<LobbySummary> PublicLobbies => PublicLobbiesPage.Items;
     public string LoadMoreText => _text.Get("Directory.LoadMore");
-    public bool HasPublicLobbies => PublicLobbies.Count > 0;
-    public bool IsPublicListEmpty => !IsBusy && !PublicLobbiesPage.IsLoading && !HasPublicLobbies;
+    public bool IsPublicListEmpty => !PublicLobbiesPage.IsLoading && PublicLobbies.Count == 0
+        && string.IsNullOrEmpty(PublicLobbiesPage.Error);
+    public static IReadOnlyList<int> Capacities { get; } = Array.AsReadOnly(new[] { 2, 3, 4, 5, 6 });
     public IAsyncRelayCommand ResumeLobbyCommand { get; }
     public string ExistingLobbyCode
     {
@@ -97,17 +93,29 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
     public bool HasExistingLobby => !string.IsNullOrWhiteSpace(ExistingLobbyCode);
     public string ResumeLobbyText => _text.Get("Play.ResumeLobby");
     public IRelayCommand BackCommand { get; }
+    public IRelayCommand PublicRoomCommand { get; }
+    public IRelayCommand PrivateRoomCommand { get; }
     public IAsyncRelayCommand CreateCommand { get; }
     public IAsyncRelayCommand JoinCodeCommand { get; }
     public IAsyncRelayCommand RefreshPublicCommand { get; }
-    public IAsyncRelayCommand JoinSelectedCommand { get; }
-    public IAsyncRelayCommand TogglePublicCommand { get; }
+    public IAsyncRelayCommand<LobbySummary> JoinPublicCommand { get; }
 
     public bool IsPublic
     {
         get => _isPublic;
-        set => SetProperty(ref _isPublic, value);
+        set
+        {
+            if (SetProperty(ref _isPublic, value))
+            {
+                OnPropertyChanged(nameof(IsPrivate));
+            }
+        }
     }
+
+    public bool IsPrivate => !IsPublic;
+
+    public bool CanCreateLobby => _session.RegisteredGeneration.HasValue;
+    public bool ShowCreationNotice => _session.IsGuest;
 
     public int MaxPlayers
     {
@@ -118,14 +126,34 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
     public string LobbyCode
     {
         get => _lobbyCode;
-        set => SetProperty(ref _lobbyCode, value);
+        set
+        {
+            if (SetProperty(ref _lobbyCode, value ?? string.Empty))
+            {
+                CodeError = string.Empty;
+            }
+        }
+    }
+
+    public string CodeError
+    {
+        get => _codeError;
+        private set => SetProperty(ref _codeError, value);
     }
 
     public string ErrorMessage
     {
         get => _errorMessage;
-        private set => SetProperty(ref _errorMessage, value);
+        private set
+        {
+            if (SetProperty(ref _errorMessage, value))
+            {
+                OnPropertyChanged(nameof(HasError));
+            }
+        }
     }
+
+    public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
 
     public bool IsBusy
     {
@@ -133,44 +161,34 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
         private set => SetProperty(ref _isBusy, value);
     }
 
-    public bool IsPublicListOpen
-    {
-        get => _isPublicListOpen;
-        private set => SetProperty(ref _isPublicListOpen, value);
-    }
-
-    public LobbySummary? SelectedPublicLobby
-    {
-        get => _selectedPublicLobby;
-        set => SetProperty(ref _selectedPublicLobby, value);
-    }
-
     public string TitleText => _text.Get("Play.Title");
-    public string SubtitleText => _text.Get("Play.Subtitle");
     public string CreateTitleText => _text.Get("Play.CreateTitle");
+    public string CreationNotice => _text.Get(ServiceMessageKeys.LobbyRegisteredHostRequired);
     public string PublicText => _text.Get("Play.Public");
+    public string PrivateText => _text.Get("Play.Private");
     public string MaxPlayersText => _text.Get("Play.MaxPlayers");
+
     public string CreateText => _text.Get("Play.Create");
     public string JoinTitleText => _text.Get("Play.JoinTitle");
     public string CodeText => _text.Get("Play.Code");
     public string JoinText => _text.Get("Play.Join");
     public string BrowseTitleText => _text.Get("Play.BrowseTitle");
-    public string BrowseText => _text.Get("Play.Browse");
     public string RefreshText => _text.Get("Play.Refresh");
     public string EmptyText => _text.Get("Play.Empty");
-    public string RoomText => _text.Get("Play.Room");
-    public string HostText => _text.Get("Play.Host");
-    public string PlayersText => _text.Get("Play.Players");
     public string BackText => _text.Get("Navigation.Back");
 
     public void OnNavigatedTo()
     {
         _generation++;
         _isCheckingMembership = false;
-        ErrorMessage = string.Empty;
+        ErrorMessage = _lobby.ConsumeWaitingRoomClosure() ? _text.Get("Lobby.WaitingRoomClosed") : string.Empty;
         IsBusy = false;
+        OnPropertyChanged(nameof(CanCreateLobby));
+        OnPropertyChanged(nameof(ShowCreationNotice));
+        CreateCommand.NotifyCanExecuteChanged();
         RefreshLanguage();
         _ = CheckMembershipAsync();
+        _ = RefreshPublicAsync();
     }
 
     public void OnNavigatedFrom()
@@ -179,10 +197,8 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
         _isCheckingMembership = false;
         ExistingLobbyCode = string.Empty;
         ErrorMessage = string.Empty;
-        IsPublicListOpen = false;
-        SelectedPublicLobby = null;
+        CodeError = string.Empty;
         PublicLobbiesPage.Reset();
-        OnPropertyChanged(nameof(HasPublicLobbies));
         OnPropertyChanged(nameof(IsPublicListEmpty));
     }
 
@@ -191,23 +207,6 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
         if (!IsBusy)
         {
             _navigation.NavigateTo(NavigationPage.Home);
-        }
-    }
-
-    private async Task TogglePublicAsync()
-    {
-        if (!IsBusy)
-        {
-            if (IsPublicListOpen)
-            {
-                IsPublicListOpen = false;
-                PublicLobbiesPage.Reset();
-                ErrorMessage = string.Empty;
-            }
-            else
-            {
-                await RefreshPublicAsync();
-            }
         }
     }
 
@@ -221,21 +220,25 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
 
     private async Task CreateAsync()
     {
+        if (!_guard.HasActiveSession() || _session.RegisteredGeneration is not long current)
+        {
+            return;
+        }
+
         if (HasExistingLobby)
         {
             ErrorMessage = _text.Get("Lobby.PlayerAlreadyInLobby");
             return;
         }
 
-        long? current = _session.Generation;
         int generation = _generation;
-        if (!IsBusy && _guard.HasActiveSession() && current is not null)
+        if (!IsBusy)
         {
             IsBusy = true;
             ErrorMessage = string.Empty;
             try
             {
-                await CreateLobbyForSessionAsync(current.Value, generation);
+                await CreateLobbyForSessionAsync(current, generation);
             }
             catch (Exception ex)
             {
@@ -256,13 +259,13 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
 
     private async Task CreateLobbyForSessionAsync(long current, int generation)
     {
-        if (MaxPlayers < 2 || MaxPlayers > 6)
+        if (!Capacities.Contains(MaxPlayers))
         {
             ErrorMessage = _text.Get("Play.InvalidCapacity");
         }
         else
         {
-            bool success = await _lobby.CreateAsync(IsPublic, MaxPlayers, current);
+            bool success = await _lobby.CreateAsync((IsPublic, MaxPlayers), current, () => IsCurrent(current, generation));
             if (IsCurrent(current, generation) && !success)
             {
                 ErrorMessage = _lobby.ErrorMessage;
@@ -342,21 +345,17 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
         }
         else
         {
-            ErrorMessage = _text.Get("Play.InvalidCode");
+            int length = LobbyCode.Trim().Length;
+            CodeError = _text.Get(length == LobbyCodeRules.Length ? "Play.CodeAlphabet" : "Play.CodeLength");
         }
     }
 
-    private async Task JoinSelectedAsync()
+    private async Task JoinPublicAsync(LobbySummary? selected)
     {
-        LobbySummary? selected = SelectedPublicLobby;
         if (selected is not null && PublicLobbies.Contains(selected)
             && LobbyCodeRules.TryNormalize(selected.LobbyCode, out string code))
         {
             await JoinAsync(code);
-        }
-        else
-        {
-            ErrorMessage = _text.Get("Play.SelectRoom");
         }
     }
 
@@ -370,10 +369,19 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
             ErrorMessage = string.Empty;
             try
             {
-                bool success = await _lobby.JoinAsync(code, current);
+                bool success = await _lobby.JoinAsync(code, current, () => IsCurrent(current, generation));
                 if (IsCurrent(current, generation) && !success)
                 {
                     ErrorMessage = _lobby.ErrorMessage;
+                    if (_lobby.LastJoinErrorCode is ServiceErrorCodes.LobbyNotFound or ServiceErrorCodes.LobbyFull
+                        or ServiceErrorCodes.LobbyAlreadyStarted or ServiceErrorCodes.LobbyAlreadyInGame)
+                    {
+                        await PublicLobbiesPage.RefreshAsync(current.Value);
+                    }
+                    else if (_lobby.LastJoinErrorCode == ServiceErrorCodes.PlayerAlreadyInLobby)
+                    {
+                        await CheckMembershipAsync();
+                    }
                 }
             }
             catch (Exception ex)
@@ -397,8 +405,6 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
     {
         if (!IsBusy && _guard.HasActiveSession() && _session.Generation is { } session)
         {
-            ErrorMessage = string.Empty;
-            IsPublicListOpen = true;
             await PublicLobbiesPage.RefreshAsync(session);
         }
     }
@@ -407,21 +413,19 @@ public sealed class PlayViewModel : ObservableObject, INavigationAware
     {
         OnPropertyChanged(nameof(TitleText));
         OnPropertyChanged(nameof(LoadMoreText));
-        OnPropertyChanged(nameof(SubtitleText));
         OnPropertyChanged(nameof(CreateTitleText));
+        OnPropertyChanged(nameof(CreationNotice));
         OnPropertyChanged(nameof(PublicText));
+        OnPropertyChanged(nameof(PrivateText));
         OnPropertyChanged(nameof(MaxPlayersText));
+
         OnPropertyChanged(nameof(CreateText));
         OnPropertyChanged(nameof(JoinTitleText));
         OnPropertyChanged(nameof(CodeText));
         OnPropertyChanged(nameof(JoinText));
         OnPropertyChanged(nameof(BrowseTitleText));
-        OnPropertyChanged(nameof(BrowseText));
         OnPropertyChanged(nameof(RefreshText));
         OnPropertyChanged(nameof(EmptyText));
-        OnPropertyChanged(nameof(RoomText));
-        OnPropertyChanged(nameof(HostText));
-        OnPropertyChanged(nameof(PlayersText));
         OnPropertyChanged(nameof(BackText));
         OnPropertyChanged(nameof(ResumeLobbyText));
     }

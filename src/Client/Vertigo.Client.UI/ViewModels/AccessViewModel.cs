@@ -12,12 +12,13 @@ using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
+using Vertigo.Client.UI.ViewModels.Verification;
 using Vertigo.Contracts.Models;
 using Vertigo.Registration;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed class AccessViewModel : ObservableObject, INavigationAware
+public sealed partial class AccessViewModel : ObservableObject, INavigationAware, IVerificationPanel
 {
     private readonly ISessionCoordinator _sessions;
     private readonly PlayerSession _playerSession;
@@ -51,23 +52,38 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
         _playerSession = context.PlayerSession;
         _accounts = accounts;
         Connection = connection;
+        _deviceTrust = context.DeviceTrust;
         Connection.LanguageChanged += (_, _) => NotifyLocalizationChanged();
-        Connection.DestinationChanged += (_, _) => ClearAccessSecrets();
+        Connection.DestinationChanged += (_, _) =>
+        {
+            _accessRevision++;
+            _sessions.InvalidatePendingAccess();
+            IsBusy = false;
+            ClearVerification();
+            ClearAccessSecrets();
+        };
         Connection.PropertyChanged += (_, _) => OnPropertyChanged(nameof(CanAuthenticate));
         _navigation = context.Ui.Navigation;
         _errors = context.Ui.Services.Errors;
         _text = context.Ui.Services.Text;
+        _verification = new VerificationCountdown(_text, NotifyVerificationState);
         _guard = context.Ui.Services.SessionGuard;
         LoginCommand = new AsyncRelayCommand(LoginAsync);
         GuestCommand = new AsyncRelayCommand(EnterAsGuestAsync);
         ShowRegistrationCommand = new RelayCommand(ShowRegistration);
         CancelRegistrationCommand = new RelayCommand(CancelRegistration);
         RegisterCommand = new AsyncRelayCommand(RegisterAsync);
+        VerifyCodeCommand = new AsyncRelayCommand(VerifyCodeAsync);
+        ResendCodeCommand = new AsyncRelayCommand(ResendCodeAsync);
+        CancelVerificationCommand = new AsyncRelayCommand(CancelVerificationAsync);
     }
 
     public AccessConnectionViewModel Connection { get; }
 
-    public bool CanAuthenticate => Connection.CanAuthenticate && !IsBusy && !IsClosing;
+    private bool CanRunAccess => Connection.CanAuthenticate && !IsBusy && !IsClosing;
+    public bool CanAuthenticate => CanRunAccess && !IsVerificationOpen;
+    public bool ShowSignIn => !IsRegistering && !IsVerificationOpen;
+    public bool ShowRegistrationForm => IsRegistering && !IsVerificationOpen;
 
     public bool IsClosing
     {
@@ -78,6 +94,7 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
             {
                 OnPropertyChanged(nameof(CanAuthenticate));
                 OnPropertyChanged(nameof(ShowProgress));
+                NotifyVerificationState();
                 OnPropertyChanged(nameof(ProgressText));
             }
         }
@@ -114,6 +131,7 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
             {
                 OnPropertyChanged(nameof(CanAuthenticate));
                 OnPropertyChanged(nameof(ShowProgress));
+                NotifyVerificationState();
             }
         }
     }
@@ -124,7 +142,14 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
     public bool IsRegistering
     {
         get => _isRegistering;
-        private set => SetProperty(ref _isRegistering, value);
+        private set
+        {
+            if (SetProperty(ref _isRegistering, value))
+            {
+                OnPropertyChanged(nameof(ShowSignIn));
+                OnPropertyChanged(nameof(ShowRegistrationForm));
+            }
+        }
     }
 
     public string RegisterUsername
@@ -223,6 +248,7 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
         OnPropertyChanged(nameof(UsernameHint));
         OnPropertyChanged(nameof(PasswordHint));
         NotifyRegistrationErrors();
+        NotifyVerificationLocalization();
         if (_localErrorKey is { } key)
         {
             SetLocalError(key);
@@ -267,11 +293,13 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
             {
                 Username = RegisterUsername.Trim(),
                 Email = RegisterEmail.Trim(),
-                Password = RegisterPassword
+                Password = RegisterPassword,
+                PasswordConfirmation = ConfirmPassword,
+                Language = Language
             };
             RegistrationMessage = string.Empty;
-            await RunAccessAsync(() => _accounts.RegisterAccount(request),
-                result => CompleteRegistration(result, request.Username), "Access.RegistrationFailed");
+            await RunAccessAsync(() => _accounts.BeginRegistration(request),
+                result => ShowChallenge(result, (request.Username, true)), "Access.RegistrationFailed");
             ClearRegistrationSecrets();
         }
     }
@@ -368,9 +396,16 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
             {
                 string username = Username.Trim();
                 string password = Password;
+                ServerDestination? destination = Connection.VerifiedDestination;
+                string language = Language;
                 int revision = _accessRevision;
-                await RunAccessAsync(() => _sessions.Login(username, password),
-                    result => CompleteAccess(result, "Access.LoginFailed"), "Access.LoginFailed");
+                await RunAccessAsync(() => _sessions.BeginSignIn(new LoginCredentials
+                {
+                    Username = username,
+                    Password = password,
+                    Language = language,
+                    DeviceCredential = destination is null ? null : _deviceTrust?.Read(destination, username)
+                }), result => CompleteSignIn(result, username, destination), "Access.LoginFailed");
                 if (revision == _accessRevision)
                 {
                     Password = string.Empty;
@@ -381,14 +416,16 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
 
     private Task EnterAsGuestAsync()
     {
-        return RunAccessAsync(_sessions.CreateGuestSession,
-            result => CompleteAccess(result, "Access.GuestFailed"), "Access.GuestFailed");
+        return CanAuthenticate
+            ? RunAccessAsync(_sessions.CreateGuestSession,
+                result => CompleteAccess(result, "Access.GuestFailed"), "Access.GuestFailed")
+            : Task.CompletedTask;
     }
 
     private async Task RunAccessAsync<T>(Func<ClientResult<T>> operation, Action<ClientResult<T>> apply,
         string fallbackKey)
     {
-        if (CanAuthenticate)
+        if (CanRunAccess)
         {
             using TransportOperation? reservation = Connection.TryReserveAccess();
             if (reservation is null)
@@ -436,7 +473,8 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
 
     private bool IsAccessResultCurrent<T>(ClientResult<T> result, long initialVersion)
     {
-        return result.IsSuccess && result.Value is UserSession session
+        UserSession? session = result.Value as UserSession ?? (result.Value as SignInStep)?.Session;
+        return result.IsSuccess && session is not null
             ? _playerSession.FindGeneration(session.Token) == initialVersion + 1
             : _playerSession.Version == initialVersion;
     }
@@ -471,13 +509,18 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
         IsClosing = true;
         _accessRevision++;
         ClearAccessSecrets();
+        _sessions.InvalidatePendingAccess();
+        ClearVerification();
         Connection.Dispose();
         await Task.WhenAll(_connectionInitialization,
             Connection.ConnectCommand.ExecutionTask ?? Task.CompletedTask,
             Connection.SaveCommand.ExecutionTask ?? Task.CompletedTask,
             LoginCommand.ExecutionTask ?? Task.CompletedTask,
             GuestCommand.ExecutionTask ?? Task.CompletedTask,
-            RegisterCommand.ExecutionTask ?? Task.CompletedTask);
+            RegisterCommand.ExecutionTask ?? Task.CompletedTask,
+            VerifyCodeCommand.ExecutionTask ?? Task.CompletedTask,
+            ResendCodeCommand.ExecutionTask ?? Task.CompletedTask,
+            CancelVerificationCommand.ExecutionTask ?? Task.CompletedTask);
         if (_playerSession.Generation is long generation && generation > sessionVersion)
         {
             await Task.Run(() => _sessions.Logout(generation));
@@ -487,6 +530,8 @@ public sealed class AccessViewModel : ObservableObject, INavigationAware
     public void OnNavigatedFrom()
     {
         _accessRevision++;
+        _sessions.InvalidatePendingAccess();
+        ClearVerification();
         IsBusy = false;
         Password = string.Empty;
         ClearRegistrationSecrets();

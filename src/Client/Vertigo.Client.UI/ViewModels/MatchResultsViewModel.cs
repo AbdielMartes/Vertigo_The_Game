@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Vertigo.Client.UI.Resources;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.ViewModels.Presentation;
 using Vertigo.Contracts.Models;
@@ -12,11 +13,14 @@ public sealed class MatchResultsViewModel : ViewModelBase
     private static readonly TimeSpan RoundPreviewDuration = TimeSpan.FromSeconds(7);
     private readonly ITextLocalizer _text;
     private readonly TimeProvider _clock;
+    private readonly MatchRoster _roster;
     private long? _roundPreviewStarted;
     private IReadOnlyList<MatchRoundSummary> _roundSummaries = Array.Empty<MatchRoundSummary>();
     private IReadOnlyList<MatchRoundResultRow> _rounds = Array.Empty<MatchRoundResultRow>();
     private MatchRoundResultRow? _selectedRound;
     private Guid? _localPlayerId;
+    private IReadOnlyList<MatchBoardPlayer> _players = Array.Empty<MatchBoardPlayer>();
+    private IReadOnlyList<Guid> _winnerIds = Array.Empty<Guid>();
     private MatchTowerResult? _selectedTower;
     private MatchTowerResult? _latestTower;
     private MatchTowerResult? _finalTower;
@@ -27,10 +31,11 @@ public sealed class MatchResultsViewModel : ViewModelBase
     private int? _rewardRound;
     private bool _sharedRoundReward;
 
-    internal MatchResultsViewModel(ITextLocalizer text, TimeProvider? clock = null)
+    internal MatchResultsViewModel(ITextLocalizer text, TimeProvider? clock = null, MatchRoster? roster = null)
     {
         _text = text;
         _clock = clock ?? TimeProvider.System;
+        _roster = roster ?? new MatchRoster();
     }
 
     public IReadOnlyList<MatchRoundSummary> RoundSummaries => _roundSummaries;
@@ -50,6 +55,7 @@ public sealed class MatchResultsViewModel : ViewModelBase
             {
                 _selectedTower = BuildRoundTower(SelectedScores);
                 OnPropertyChanged(nameof(SelectedScores));
+                RefreshStandingsDetails();
                 OnPropertyChanged(nameof(SelectedTower));
                 OnPropertyChanged(nameof(HasSelectedTower));
                 OnPropertyChanged(nameof(SelectedTowerCaption));
@@ -60,6 +66,23 @@ public sealed class MatchResultsViewModel : ViewModelBase
 
     public IReadOnlyList<MatchRoundPlayerScore> SelectedScores =>
         SelectedRound?.Scores ?? Array.Empty<MatchRoundPlayerScore>();
+
+    public IReadOnlyList<MatchRoundStandingRow> RoundStandings => BuildRoundStandings();
+    public bool ShowRoundCloser => !ShowGlobalClosure && SelectedRound?.ClosedByPlayerId is not null;
+    public string RoundCloserText
+    {
+        get
+        {
+            MatchRoundPlayerScore? closer = SelectedScores.FirstOrDefault(score =>
+                score.PlayerId == SelectedRound?.ClosedByPlayerId);
+            return closer is null ? string.Empty : string.Format(_text.Get("Match.Results.HandClosed"), closer.PlayerUsername);
+        }
+    }
+    public string RoundFloorsText => _text.Get("Match.Results.RoundFloors");
+    public string FinalFloorsText => _text.Get("Match.Results.FinalFloors");
+    public string FinalBuiltFloorsText => _text.Get("Match.Results.FinalBuiltFloors");
+    public string AccumulatedFloorsText => _text.Get("Match.Results.AccumulatedFloors");
+    public string RoundLeaderText => _text.Get("Match.Results.RoundLeader");
 
     public MatchTowerResult? SelectedTower => _selectedTower;
     public bool HasSelectedTower => SelectedTower is not null;
@@ -165,6 +188,11 @@ public sealed class MatchResultsViewModel : ViewModelBase
 
     internal void ApplyGroups(MatchSyncUpdate update, Guid? localPlayerId)
     {
+        if (update.Players is { } rosterUpdate)
+        {
+            _players = rosterUpdate;
+            _roster.Update(rosterUpdate);
+        }
         IReadOnlyList<MatchRoundSummary> rounds = update.Rounds ?? _roundSummaries;
         bool newRound = rounds.Count > _roundSummaries.Count;
         bool identityChanged = _localPlayerId != localPlayerId;
@@ -175,6 +203,10 @@ public sealed class MatchResultsViewModel : ViewModelBase
         }
 
         ApplyOutcome(update, identityChanged);
+        if (update.Players is not null)
+        {
+            RefreshStandingsDetails();
+        }
         ShowLatestRoundPreview(newRound);
 
         OnPropertyChanged(nameof(ShowRoundSummary));
@@ -185,17 +217,29 @@ public sealed class MatchResultsViewModel : ViewModelBase
 
     private void ApplyOutcome(MatchSyncUpdate update, bool identityChanged)
     {
-        bool replacingFinalResult = HasFinalResult && (identityChanged || update.BaseRevision is null);
-        if (update.Turn is { } turn && (_endReason != turn.EndReason || replacingFinalResult))
+        MatchEndReason previous = _endReason;
+        if (update.Turn is { } turn)
         {
-            bool endedNow = !HasFinalResult && turn.EndReason != MatchEndReason.None;
             _endReason = turn.EndReason;
-            ApplyFinalResult(update.Players ?? new List<MatchBoardPlayer>(), turn.WinnerIds);
-            if (endedNow)
+            _winnerIds = turn.WinnerIds;
+        }
+
+        if (HasFinalResult && (identityChanged || update.Turn is not null
+            || update.Players is not null || update.Rounds is not null))
+        {
+            ApplyFinalResult(_players, _winnerIds);
+            if (previous == MatchEndReason.None)
             {
                 IsExpanded = true;
                 _roundPreviewStarted = null;
             }
+        }
+        else if (previous != _endReason)
+        {
+            _finalStandings = Array.Empty<MatchFinalStandingRow>();
+            _winnerNames = Array.Empty<string>();
+            _finalTower = null;
+            RefreshFinalResult();
         }
     }
 
@@ -249,6 +293,9 @@ public sealed class MatchResultsViewModel : ViewModelBase
     internal void Reset()
     {
         _localPlayerId = null;
+        _players = Array.Empty<MatchBoardPlayer>();
+        _roster.Clear();
+        _winnerIds = Array.Empty<Guid>();
         _rewardRound = null;
         _sharedRoundReward = false;
         _roundSummaries = Array.Empty<MatchRoundSummary>();
@@ -286,6 +333,12 @@ public sealed class MatchResultsViewModel : ViewModelBase
         OnPropertyChanged(nameof(FloorsText));
         OnPropertyChanged(nameof(BonusText));
         OnPropertyChanged(nameof(TotalText));
+        OnPropertyChanged(nameof(RoundLeaderText));
+        OnPropertyChanged(nameof(RoundFloorsText));
+        OnPropertyChanged(nameof(FinalFloorsText));
+        OnPropertyChanged(nameof(FinalBuiltFloorsText));
+        OnPropertyChanged(nameof(AccumulatedFloorsText));
+        RefreshStandingsDetails();
     }
 
     private void UpdateRoundSummaries(IReadOnlyList<MatchRoundSummary> summaries)
@@ -320,28 +373,70 @@ public sealed class MatchResultsViewModel : ViewModelBase
             tower.BuiltFloors, tower.BonusFloors, tower.TotalFloors);
     }
 
-    private void ApplyFinalResult(List<MatchBoardPlayer> players, IReadOnlyList<Guid> winnerIds)
+    private void ApplyFinalResult(IReadOnlyList<MatchBoardPlayer> players, IReadOnlyList<Guid> winnerIds)
     {
         IReadOnlyList<Guid> winners = IsEarlyAbandonment ? Array.Empty<Guid>() : winnerIds;
         Dictionary<Guid, string> names = players.ToDictionary(
             player => player.PlayerId, player => player.Username);
         _winnerNames = winners.Select(id => names.GetValueOrDefault(id))
             .Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name!).ToArray();
-        _finalStandings = players
-            .Select(player => new MatchFinalStandingRow
-            {
-                Position = IsEarlyAbandonment ? null : player.FinalPosition,
-                Username = player.Username,
-                TotalFloors = player.GlobalFloors,
-                IsWinner = winners.Contains(player.PlayerId),
-                IsLocal = player.PlayerId == _localPlayerId
-            })
+        Dictionary<Guid, (int Built, int Bonus)?> towerFloors = players.ToDictionary(
+            player => player.PlayerId, ReadFinalTowerFloors);
+        int tallest = towerFloors.Values.Select(floors => floors?.Built ?? 0).DefaultIfEmpty().Max();
+        _finalStandings = players.Select((player, seat) => BuildFinalStanding(player, seat,
+                (winners.Contains(player.PlayerId), tallest, towerFloors[player.PlayerId]?.Built)))
             .OrderBy(row => row.Position ?? int.MaxValue)
             .ThenByDescending(row => row.IsWinner)
             .ThenByDescending(row => row.TotalFloors)
             .ToArray();
-        _finalTower = IsEarlyAbandonment ? null : BuildFinalTower(players);
+        _finalTower = IsEarlyAbandonment ? null : BuildFinalTower(players, towerFloors);
         RefreshFinalResult();
+    }
+
+    private MatchFinalStandingRow BuildFinalStanding(MatchBoardPlayer player, int seat,
+        (bool Winner, int Tallest, int? BuiltFloors) result)
+    {
+        return new MatchFinalStandingRow
+        {
+            Position = IsEarlyAbandonment ? null : player.FinalPosition,
+            Username = player.Username,
+            Avatar = AvatarCatalog.Resolve(player.AvatarId),
+            TowerBrush = _roster.GetBrush(player.PlayerId, seat),
+            TowerHeight = MatchTowerResult.GetRelativeHeight(result.BuiltFloors ?? 0, result.Tallest),
+            BuiltFloors = result.BuiltFloors,
+            TotalFloors = player.GlobalFloors,
+            IsWinner = result.Winner,
+            IsLocal = player.PlayerId == _localPlayerId
+        };
+    }
+
+    private MatchRoundStandingRow[] BuildRoundStandings()
+    {
+        int tallest = SelectedScores.Count == 0 ? 0 : SelectedScores.Max(score => score.FloorsBuilt);
+        return SelectedScores.Select((score, index) => BuildRoundStanding(score, index, tallest)).ToArray();
+    }
+
+    private MatchRoundStandingRow BuildRoundStanding(MatchRoundPlayerScore score, int index, int tallest)
+    {
+        MatchBoardPlayer? player = _roster.Find(score.PlayerId);
+        return new MatchRoundStandingRow
+        {
+            Username = score.PlayerUsername,
+            Avatar = AvatarCatalog.Resolve(player?.AvatarId),
+            TowerBrush = _roster.GetBrush(score.PlayerId, index),
+            TowerHeight = MatchTowerResult.GetRelativeHeight(score.FloorsBuilt, tallest),
+            FloorsBuilt = score.FloorsBuilt,
+            BonusFloors = score.BonusFloors,
+            TotalFloors = score.TotalFloors,
+            IsLocal = score.PlayerId == _localPlayerId
+        };
+    }
+
+    private void RefreshStandingsDetails()
+    {
+        OnPropertyChanged(nameof(RoundStandings));
+        OnPropertyChanged(nameof(ShowRoundCloser));
+        OnPropertyChanged(nameof(RoundCloserText));
     }
 
     private string GetResultTitleKey()
@@ -368,20 +463,24 @@ public sealed class MatchResultsViewModel : ViewModelBase
         return key;
     }
 
-    private MatchTowerResult? BuildFinalTower(List<MatchBoardPlayer> players)
+    private (int Built, int Bonus)? ReadFinalTowerFloors(MatchBoardPlayer player)
     {
-        MatchBoardPlayer? personal = players.Find(player => player.PlayerId == _localPlayerId);
+        MatchRoundPlayerScore[] scores = _roundSummaries.SelectMany(round => round.Players)
+            .Where(score => score.PlayerId == player.PlayerId).ToArray();
+        int built = scores.Sum(score => score.FloorsBuilt);
+        int bonus = scores.Sum(score => score.BonusFloors);
+        return scores.Length > 0 && built + bonus == player.GlobalFloors ? (built, bonus) : null;
+    }
+
+    private MatchTowerResult? BuildFinalTower(IReadOnlyList<MatchBoardPlayer> players,
+        Dictionary<Guid, (int Built, int Bonus)?> towerFloors)
+    {
+        MatchBoardPlayer? local = players.FirstOrDefault(player => player.PlayerId == _localPlayerId);
         MatchTowerResult? result = null;
-        if (personal is not null)
+        if (local is not null && towerFloors[local.PlayerId] is { } floors)
         {
-            MatchRoundPlayerScore[] scores = _roundSummaries.SelectMany(round => round.Players)
-                .Where(score => score.PlayerId == personal.PlayerId).ToArray();
-            int built = scores.Sum(score => score.FloorsBuilt);
-            int bonus = scores.Sum(score => score.BonusFloors);
-            result = built + bonus == personal.GlobalFloors
-                ? new MatchTowerResult((built, bonus, personal.GlobalFloors),
-                    players.Max(player => player.GlobalFloors), includeBonusInDrawing: true)
-                : null;
+            result = new MatchTowerResult((floors.Built, floors.Bonus, local.GlobalFloors),
+                players.Max(player => player.GlobalFloors), includeBonusInDrawing: true);
         }
 
         return result;
@@ -416,7 +515,7 @@ public sealed class MatchResultsViewModel : ViewModelBase
     {
         Rounds = _roundSummaries.Reverse().Select(round => new MatchRoundResultRow(
             round.RoundNumber, string.Format(_text.Get("Match.Results.RoundOption"), round.RoundNumber),
-            round.Players) { ClosedWithoutMoves = round.ClosedWithoutMoves }).ToArray();
+            round.Players) { ClosedWithoutMoves = round.ClosedWithoutMoves, ClosedByPlayerId = round.ClosedByPlayerId }).ToArray();
         SelectedRound = Rounds.FirstOrDefault(round => round.RoundNumber == selectedRoundNumber)
             ?? (Rounds.Count > 0 ? Rounds[0] : null);
     }

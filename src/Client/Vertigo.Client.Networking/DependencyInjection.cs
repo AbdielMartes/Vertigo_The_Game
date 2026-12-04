@@ -7,6 +7,7 @@ using Vertigo.Client.Networking.Proxies;
 using Vertigo.Client.Networking.Sessions;
 using Vertigo.Client.Networking.Sessions.Interfaces;
 using Vertigo.Client.Networking.Sessions.Services;
+using Vertigo.Client.Networking.Sessions.Trust;
 using Vertigo.Client.Networking.Transport;
 
 namespace Vertigo.Client.Networking;
@@ -30,6 +31,7 @@ public static class DependencyInjection
         services.AddTransient<IChatClient, ChatClient>();
         services.AddTransient<IStatisticsClient, StatisticsClient>();
         services.AddSingleton<ISessionCoordinator, SessionCoordinator>();
+        services.AddSingleton<DeviceTrustStore>();
         services.AddSingleton<ILobbyClient, LobbyClient>();
         services.AddSingleton<IFriendshipNotificationClient, FriendshipNotificationClient>();
         services.AddSingleton<ISessionTransportCleaner, SessionTransportCleaner>();

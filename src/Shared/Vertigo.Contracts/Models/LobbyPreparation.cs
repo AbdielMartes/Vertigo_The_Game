@@ -28,4 +28,7 @@ public sealed class LobbyPreparation
 
     [DataMember]
     public bool IsSuspended { get; set; }
+
+    [DataMember(EmitDefaultValue = false)]
+    public bool IsClosed { get; set; }
 }

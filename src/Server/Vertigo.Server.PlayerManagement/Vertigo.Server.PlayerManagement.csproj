@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="CoreWCF.Primitives" Version="1.9.1" />
+    <InternalsVisibleTo Include="Vertigo.Server.Matchmaking.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

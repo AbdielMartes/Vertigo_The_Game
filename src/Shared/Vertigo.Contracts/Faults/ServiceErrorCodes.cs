@@ -9,6 +9,7 @@ public static class ServiceErrorCodes
     public const string InvalidRegistrationData = "INVALID_REGISTRATION_DATA";
     public const string LobbyNotFound = "ROOM_NOT_FOUND";
     public const string LobbyFull = "ROOM_FULL";
+    public const string LobbyRegisteredHostRequired = "ROOM_REGISTERED_HOST_REQUIRED";
     public const string LobbyAlreadyStarted = "MSG-ROOM-009";
     public const string InvalidLobbyCapacity = "INVALID_ROOM_CAPACITY";
     public const string InvalidData = "INVALID_DATA";
@@ -57,4 +58,6 @@ public static class ServiceErrorCodes
     public const string MatchRecycleModuleNotBlocked = "MATCH_RECYCLE_MODULE_NOT_BLOCKED";
     public const string MatchInversionUnavailable = "MATCH_INVERSION_UNAVAILABLE";
     public const string MatchInvalidInversion = "MATCH_INVALID_INVERSION";
+
+    public const string AccessVerificationRequired = "AccessVerificationRequired";
 }

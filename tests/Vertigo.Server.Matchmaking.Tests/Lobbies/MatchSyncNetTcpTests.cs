@@ -121,7 +121,7 @@ public sealed class MatchSyncNetTcpTests
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ILobbyService channel = server.Channel;
-        AuthenticatedSession requester = server.Guests.Create();
+        AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
         AuthenticatedSession target = server.Guests.Create();
         string lobby = channel.CreateLobby(true, 3, requester.Token);
@@ -247,7 +247,7 @@ public sealed class MatchSyncNetTcpTests
     private static (MatchSyncRequest Request, Guid PlayerId) OpenMatch(LobbyHarness server)
     {
         ILobbyService channel = server.Channel;
-        AuthenticatedSession first = server.Guests.Create();
+        AuthenticatedSession first = server.RegisterPlayer();
         string otherToken = server.Guests.Create().Token;
         string lobby = channel.CreateLobby(true, 2, first.Token);
         channel.JoinLobby(lobby, otherToken);

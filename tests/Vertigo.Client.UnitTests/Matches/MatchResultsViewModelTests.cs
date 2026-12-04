@@ -1,5 +1,6 @@
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.ViewModels;
+using Vertigo.Client.UI.ViewModels.Presentation;
 using Vertigo.Contracts.Models;
 using Vertigo.Testing;
 
@@ -200,6 +201,9 @@ public sealed class MatchResultsViewModelTests
         Assert.Equal("Ganó Beto", results.ResultDetail);
         Assert.Equal("Ana", Assert.Single(results.FinalStandings, row => row.IsLocal).Username);
         Assert.Equal(5, results.FinalTower!.BuiltFloors);
+        Assert.Equal(5, Assert.Single(results.FinalStandings, row => row.IsLocal).BuiltFloors);
+        Assert.Equal(108, Assert.Single(results.FinalStandings, row => row.IsLocal).TowerHeight);
+        Assert.Null(results.FinalStandings[0].BuiltFloors);
         Assert.Equal(10, results.FinalTower.BonusFloors);
         Assert.Equal(15, results.FinalTower.TotalFloors);
         Assert.Contains(results.FinalTower.Segments, segment => segment.IsBonus);
@@ -270,6 +274,80 @@ public sealed class MatchResultsViewModelTests
         Assert.False(results.ShowRoundReward);
     }
 
+    [Fact]
+    public void ApplyGroups_RoundStandingSeparatesBuiltFloorsFromAccumulatedScore()
+    {
+        Guid local = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        MatchResultsViewModel results = new(new ResultsText());
+        MatchBoardPlayer[] players =
+        [
+            new() { PlayerId = local, Username = "Ana", AvatarId = 1 },
+            new() { PlayerId = other, Username = "Beto", AvatarId = 2 }
+        ];
+        results.ApplyGroups(new MatchSyncUpdate { Players = [.. players] }, local);
+        results.ApplyGroups(new MatchSyncUpdate
+        {
+            Rounds = [new MatchRoundSummary
+            {
+                RoundNumber = 2,
+                ClosedByPlayerId = local,
+                Players =
+                [
+                    new() { PlayerId = local, PlayerUsername = "Ana", FloorsBuilt = 5, BonusFloors = 10, TotalFloors = 35 },
+                    new() { PlayerId = other, PlayerUsername = "Beto", FloorsBuilt = 2, TotalFloors = 40 }
+                ]
+            }]
+        }, local);
+
+        MatchRoundStandingRow own = Assert.Single(results.RoundStandings, row => row.IsLocal);
+        MatchRoundStandingRow peer = Assert.Single(results.RoundStandings, row => !row.IsLocal);
+        Assert.True(results.ShowRoundCloser);
+        Assert.Contains("Ana", results.RoundCloserText);
+        Assert.True(own.IsRoundLeader);
+        Assert.False(peer.IsRoundLeader);
+        Assert.Equal((5, 10, 35), (own.FloorsBuilt, own.BonusFloors, own.TotalFloors));
+        Assert.Equal(own.TowerHeight * 2 / 5, peer.TowerHeight, precision: 4);
+        Assert.NotSame(own.TowerBrush, peer.TowerBrush);
+    }
+
+    [Fact]
+    public void ApplyGroups_FinalTurnWithoutPlayerGroup_UsesLastAuthorizedRoster()
+    {
+        Guid local = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        MatchResultsViewModel results = new(new ResultsText());
+        MatchBoardPlayer localPlayer = new() { PlayerId = local, Username = "Ana", FinalPosition = 2, GlobalFloors = 12 };
+        MatchBoardPlayer otherPlayer = new() { PlayerId = other, Username = "Beto", FinalPosition = 1, GlobalFloors = 31 };
+        results.ApplyGroups(new MatchSyncUpdate { Players = [localPlayer, otherPlayer] }, local);
+
+        results.ApplyGroups(new MatchSyncUpdate
+        {
+            BaseRevision = 5,
+            Turn = new MatchTurn { EndReason = MatchEndReason.Completed, WinnerIds = [other] }
+        }, local);
+
+        Assert.Equal("Match.Results.Defeat", results.ResultTitle);
+        MatchFinalStandingRow winner = Assert.Single(results.FinalStandings, row => row.IsWinner);
+        MatchFinalStandingRow own = Assert.Single(results.FinalStandings, row => row.IsLocal);
+        Assert.Equal((1, 31), (winner.Position, winner.TotalFloors));
+        Assert.Equal((2, 12), (own.Position, own.TotalFloors));
+        Assert.Null(winner.BuiltFloors);
+        Assert.Equal(0, own.TowerHeight);
+
+        results.ApplyGroups(new MatchSyncUpdate { Players = [otherPlayer, localPlayer] }, local);
+        Assert.Same(own.TowerBrush, Assert.Single(results.FinalStandings, row => row.IsLocal).TowerBrush);
+    }
+
+    [Theory]
+    [InlineData(0, 600, 0)]
+    [InlineData(1, 600, 8)]
+    [InlineData(600, 600, 108)]
+    public void TowerHeight_UsesBoundedRelativeDrawing(int floors, int tallest, double expected)
+    {
+        Assert.Equal(expected, MatchTowerResult.GetRelativeHeight(floors, tallest));
+    }
+
     private static MatchRoundSummary CreateRound(int number, (int Built, int Bonus) floors, int total)
     {
         return new MatchRoundSummary
@@ -297,6 +375,7 @@ public sealed class MatchResultsViewModelTests
                 "Match.Results.RoundClosed" => "Ronda {0} finalizada",
                 "Match.Results.RoundOption" => "Ronda {0}",
                 "Match.Results.Winner" => "Ganó {0}",
+                "Match.Results.HandClosed" => "{0} cerró la ronda.",
                 "Match.Results.Winners" => "Ganaron {0}",
                 _ => key
             };

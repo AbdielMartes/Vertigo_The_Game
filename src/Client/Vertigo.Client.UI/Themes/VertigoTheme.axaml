@@ -8,6 +8,9 @@
                 <ResourceInclude Source="avares://Vertigo.Client.UI/Themes/Tokens/Shapes.axaml"/>
                 <ResourceInclude Source="avares://Vertigo.Client.UI/Themes/Tokens/Icons.axaml"/>
                 <ResourceInclude Source="avares://Vertigo.Client.UI/Assets/Illustrations/AccessSkyline.axaml"/>
+                <ResourceInclude Source="avares://Vertigo.Client.UI/Assets/Illustrations/AccessVerification.axaml"/>
+                <ResourceInclude Source="avares://Vertigo.Client.UI/Assets/Illustrations/HomeConstruction.axaml"/>
+                <ResourceInclude Source="avares://Vertigo.Client.UI/Assets/Illustrations/MatchSkyscraper.axaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Styles.Resources>
@@ -19,4 +22,9 @@
     <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Layouts/Panels.axaml"/>
     <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Controls/Alerts.axaml"/>
     <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Layouts/Access.axaml"/>
+    <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Layouts/Home.axaml"/>
+    <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Layouts/Community.axaml"/>
+    <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Layouts/Lobbies.axaml"/>
+    <StyleInclude Source="avares://Vertigo.Client.UI/Themes/Layouts/Match.axaml"/>
+
 </Styles>

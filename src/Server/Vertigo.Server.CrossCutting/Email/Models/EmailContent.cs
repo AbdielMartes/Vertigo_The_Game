@@ -2,9 +2,12 @@ namespace Vertigo.Server.CrossCutting.Email.Models;
 
 public sealed class EmailContent
 {
+    public const string BrandIllustrationContentId = "vertigo-verification-blueprint@vertigo.invalid";
+
     public string Subject { get; }
     public string PlainText { get; }
     public string Html { get; }
+    public bool IncludesBrandIllustration { get; init; }
 
     public EmailContent(string subject, string plainText, string html)
     {

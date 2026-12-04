@@ -4,6 +4,7 @@ using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
+using Vertigo.Client.Networking.Sessions.Trust;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Utilities.Localization.Services;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
@@ -19,6 +20,278 @@ namespace Vertigo.Client.UnitTests.Networking;
 [Collection(nameof(ClientNetTcpEnvironment))]
 public sealed class AccessConnectionTests
 {
+    [Fact]
+    public async Task Register_UsesSharedChallengeAndKeepsLeadingZeroes()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccountStub accounts = new() { Challenge = Challenge() };
+        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui), fixture.Session),
+            accounts, fixture.View);
+        access.ShowRegistrationCommand.Execute(null);
+        access.RegisterUsername = "Builder";
+        access.RegisterEmail = "builder@example.test";
+        access.RegisterPassword = "Strong1!";
+        access.ConfirmPassword = access.RegisterPassword;
+
+        await access.RegisterCommand.ExecuteAsync(null);
+        Assert.True(access.IsVerificationOpen);
+        Assert.False(access.ShowRegistrationForm);
+        Assert.False(access.CanAuthenticate);
+        Assert.False(access.CanOfferTrust);
+        Assert.Empty(access.RegisterPassword);
+        Assert.Contains("••••@example.test", access.VerificationAddress);
+
+        access.VerificationCode = "0123457";
+        Assert.False(access.CanVerifyCode);
+        await access.VerifyCodeCommand.ExecuteAsync(null);
+        Assert.Null(accounts.Confirmation);
+        access.VerificationCode = "012345";
+        Assert.True(access.CanVerifyCode);
+        await access.VerifyCodeCommand.ExecuteAsync(null);
+
+        Assert.Equal("012345", accounts.Confirmation?.Code);
+        Assert.Empty(access.VerificationCode);
+        Assert.False(access.IsVerificationOpen);
+        Assert.Equal("Builder", access.Username);
+        Assert.True(access.ShowSignIn);
+        Assert.NotEmpty(access.RegistrationMessage);
+    }
+
+    [Fact]
+    public async Task Login_ResendAndCancel_ClearCodeAndEndProvisionalAccess()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccessStub sessions = new() { Challenge = Challenge(), Replacement = Challenge() };
+        Navigator navigation = new();
+        AccessViewModel access = new(new AccessContext(sessions, new(navigation, fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View);
+        access.Username = "Player";
+        access.Password = "Strong1!";
+
+        await access.LoginCommand.ExecuteAsync(null);
+        Assert.True(access.IsVerificationOpen);
+        Assert.Empty(access.Password);
+        Assert.True(access.CanResendCode);
+        access.VerificationCode = "012345";
+        await access.ResendCodeCommand.ExecuteAsync(null);
+        Assert.Equal(sessions.Challenge.OperationId, sessions.ResentOperation);
+        Assert.Empty(access.VerificationCode);
+        Assert.True(access.IsVerificationOpen);
+
+        await access.CancelVerificationCommand.ExecuteAsync(null);
+        Assert.False(access.IsVerificationOpen);
+        Assert.True(access.ShowSignIn);
+        Assert.Equal(sessions.Replacement.OperationId, sessions.CancelledOperation);
+        Assert.False(fixture.Session.IsAuthenticated);
+        Assert.NotEqual(NavigationPage.Home, navigation.CurrentPage);
+    }
+
+    [Fact]
+    public async Task Login_CancelWhileConfirmationIsPending_IgnoresLateResult()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        AccessStub sessions = new() { Challenge = Challenge() };
+        sessions.Confirm = _ =>
+        {
+            started.SetResult();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            return ClientResult<SignInStep>.Success(new SignInStep { Session = new UserSession() });
+        };
+        Navigator navigation = new();
+        AccessViewModel access = new(new AccessContext(sessions, new(navigation, fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View);
+        access.Username = "Player";
+        access.Password = "Strong1!";
+        await access.LoginCommand.ExecuteAsync(null);
+        access.VerificationCode = "012345";
+        Task confirmation = access.VerifyCodeCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await access.CancelVerificationCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await confirmation;
+
+        Assert.False(access.IsVerificationOpen);
+        Assert.Empty(access.VerificationCode);
+        Assert.NotEqual(NavigationPage.Home, navigation.CurrentPage);
+        Assert.False(fixture.Session.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task Login_CorrectCodeStoresOptedInTrustAndNavigatesToHome()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        TestVault vault = new();
+        DeviceTrustStore store = new(vault);
+        Navigator navigation = new();
+        UserSession session = new()
+        {
+            PlayerId = Guid.NewGuid(), Username = "Builder", Token = "session", ExpiresAt = DateTime.UtcNow.AddMinutes(1)
+        };
+        AccessStub sessions = new() { Challenge = Challenge() };
+        sessions.Confirm = request =>
+        {
+            Assert.True(request.TrustDevice);
+            fixture.Session.SetSession(session);
+            return ClientResult<SignInStep>.Success(new SignInStep { Session = session, DeviceCredential = "test-device" });
+        };
+        AccessContext context = new(sessions, new(navigation, fixture.Ui), fixture.Session) { DeviceTrust = store };
+        AccessViewModel access = new(context, new AccountStub(), fixture.View);
+        access.Username = "Builder";
+        access.Password = "Strong1!";
+
+        await access.LoginCommand.ExecuteAsync(null);
+        Assert.True(access.CanOfferTrust);
+        Assert.False(access.TrustDevice);
+        access.TrustDevice = true;
+        access.VerificationCode = "012345";
+        await access.VerifyCodeCommand.ExecuteAsync(null);
+
+        Assert.Equal(NavigationPage.Home, navigation.CurrentPage);
+        Assert.False(access.IsVerificationOpen);
+        Assert.Equal("test-device", store.Read(fixture.Active.Destination!, "Builder"));
+    }
+
+    [Fact]
+    public async Task Login_ExpiredChallengeAndBusinessFailureLeaveRetryAndCancelAvailable()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccessChallenge expired = Challenge();
+        expired.ExpiresAtUtc = expired.ServerTimeUtc.AddSeconds(-1);
+        expired.ResendAtUtc = expired.ServerTimeUtc.AddMinutes(1);
+        AccessStub sessions = new() { Challenge = expired };
+        sessions.Confirm = _ => ClientResult<SignInStep>.BusinessFailure(
+            "AccessVerification.Expired", "Access.Verification.Expired");
+        AccessViewModel access = new(new AccessContext(sessions, new(new Navigator(), fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View);
+        access.Username = "Builder";
+        access.Password = "Strong1!";
+
+        await access.LoginCommand.ExecuteAsync(null);
+        Assert.False(access.CanResendCode);
+        Assert.NotEmpty(access.ResendStatusText);
+        Assert.NotEmpty(access.ExpiryText);
+        access.VerificationCode = "012345";
+        await access.VerifyCodeCommand.ExecuteAsync(null);
+        Assert.True(access.IsVerificationOpen);
+        Assert.NotEmpty(access.ErrorMessage);
+        Assert.False(fixture.Session.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task Register_MailDeliveryRejectionLeavesRegistrationAvailable()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccountStub accounts = new();
+        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui), fixture.Session),
+            accounts, fixture.View);
+        access.ShowRegistrationCommand.Execute(null);
+        access.RegisterUsername = "Builder";
+        access.RegisterEmail = "builder@example.test";
+        access.RegisterPassword = "Strong1!";
+        access.ConfirmPassword = access.RegisterPassword;
+
+        await access.RegisterCommand.ExecuteAsync(null);
+        Assert.False(access.IsVerificationOpen);
+        Assert.True(access.ShowRegistrationForm);
+        Assert.NotEmpty(access.ErrorMessage);
+        Assert.Empty(access.RegisterPassword);
+    }
+
+    [Fact]
+    public async Task CancelVerification_DiscardsACompletedSessionBeforeUiNavigates()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccessStub sessions = new() { Challenge = Challenge() };
+        AccessViewModel access = new(new AccessContext(sessions, new(new Navigator(), fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View);
+        access.Username = "Builder";
+        access.Password = "Strong1!";
+        await access.LoginCommand.ExecuteAsync(null);
+        fixture.Session.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "Builder", Token = "controlled-session",
+            ExpiresAt = DateTime.UtcNow.AddMinutes(1)
+        });
+        long? generation = fixture.Session.Generation;
+
+        await access.CancelVerificationCommand.ExecuteAsync(null);
+
+        Assert.Equal(generation, sessions.LoggedOutGeneration);
+        Assert.False(fixture.Session.IsAuthenticated);
+        Assert.False(access.IsVerificationOpen);
+        Assert.Equal(sessions.Challenge.OperationId, sessions.CancelledOperation);
+    }
+
+    [Fact]
+    public async Task VerifiedAccess_ChangingDestinationDiscardsPreviousChallengeAndCode()
+    {
+        using Fixture fixture = new(saved: new UserSettings { ServerHost = "127.0.0.1", ServerPort = 20205 });
+        await fixture.View.InitializeAsync();
+        AccessStub sessions = new() { Challenge = Challenge() };
+        AccessViewModel access = new(new AccessContext(sessions, new(new Navigator(), fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View);
+        access.Username = "Builder";
+        access.Password = "Strong1!";
+        await access.LoginCommand.ExecuteAsync(null);
+        access.VerificationCode = "０１２３４５";
+        Assert.False(access.CanVerifyCode);
+        access.VerificationCode = "012345";
+        await access.GuestCommand.ExecuteAsync(null);
+        Assert.Equal(0, sessions.GuestCalls);
+
+        fixture.View.Host = "other.example";
+        await fixture.View.ConnectCommand.ExecuteAsync(null);
+        await fixture.View.SaveCommand.ExecuteAsync(null);
+        Assert.Equal("other.example", fixture.Active.Destination?.Host);
+        Assert.False(access.IsVerificationOpen);
+        Assert.Empty(access.VerificationCode);
+        Assert.Equal(Guid.Empty, sessions.CancelledOperation);
+    }
+
+    private sealed class TestVault : IDeviceVault
+    {
+        private string? _value;
+
+        public bool IsAvailable() => true;
+        public string? Read(string serverKey) => _value;
+        public bool Save(string serverKey, string value)
+        {
+            _value = value;
+            return true;
+        }
+
+        public bool Remove(string serverKey)
+        {
+            _value = null;
+            return true;
+        }
+    }
+
+    private static AccessChallenge Challenge()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        return new AccessChallenge
+        {
+            OperationId = Guid.NewGuid(), ChallengeId = Guid.NewGuid(), MaskedEmail = "••••@example.test",
+            ServerTimeUtc = now, ExpiresAtUtc = now.AddMinutes(5), ResendAtUtc = now
+        };
+    }
+
     [Fact]
     public async Task Access_WithoutDestination_BlocksCommandsUntilVerified()
     {
@@ -614,9 +887,28 @@ public sealed class AccessConnectionTests
 
     private sealed class AccessStub : ISessionCoordinator
     {
+        public AccessChallenge? Challenge { get; init; }
+        public AccessChallenge? Replacement { get; init; }
+        public Guid ResentOperation { get; private set; }
+        public Guid CancelledOperation { get; private set; }
+        public Func<AccessConfirmation, ClientResult<SignInStep>>? Confirm { get; set; }
         public int GuestCalls { get; private set; }
+        public ClientResult<SignInStep> BeginSignIn(LoginCredentials request) =>
+            ClientResult<SignInStep>.Success(new SignInStep { Challenge = Challenge });
+        public ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation confirmation) => Confirm!(confirmation);
+        public ClientResult<AccessChallenge> ResendAccess(Guid operationId)
+        {
+            ResentOperation = operationId;
+            return ClientResult<AccessChallenge>.Success(Replacement!);
+        }
+        public ClientResult<bool> CancelAccess(Guid operationId)
+        {
+            CancelledOperation = operationId;
+            return ClientResult<bool>.Success(true);
+        }
         public Func<ClientResult<UserSession>>? Guest { get; set; }
         public long? LoggedOutGeneration { get; private set; }
+        public void InvalidatePendingAccess() { }
         public ClientResult<UserSession> Login(string username, string password) => throw new NotSupportedException();
         public ClientResult<UserSession> ResumeSession(string token) => throw new NotSupportedException();
         public ClientResult<bool> Logout(long? generation = null)
@@ -633,7 +925,31 @@ public sealed class AccessConnectionTests
 
     private sealed class AccountStub : IAccountClient
     {
+        public AccessChallenge? Challenge { get; init; }
+        public AccessConfirmation? Confirmation { get; private set; }
+        public ClientResult<AccountSecurityStatus> GetAccountSecurity(string token) => throw new NotSupportedException();
+
+        public ClientResult<AccountSecurityStep> BeginPasswordChange(PasswordChange change, string token) => throw new NotSupportedException();
+
+        public ClientResult<AccountSecurityStep> BeginEmailChange(EmailChange change, string token) => throw new NotSupportedException();
+
+        public ClientResult<AccountSecurityStep> ConfirmSecurityChange(AccessConfirmation confirmation, string token) => throw new NotSupportedException();
+
+        public ClientResult<AccountSecurityStep> ResendSecurityChange(Guid operationId, string token) => throw new NotSupportedException();
+
+        public ClientResult<bool> CancelSecurityChange(Guid operationId, string token) => throw new NotSupportedException();
+
+        public ClientResult<bool> RevokeDeviceTrust(string token) => throw new NotSupportedException();
         public ClientResult<bool> RegisterAccount(AccountRegistration request) => throw new NotSupportedException();
+        public ClientResult<AccessChallenge> BeginRegistration(AccountRegistration request) =>
+            Challenge is null ? ClientResult<AccessChallenge>.BusinessFailure(
+                "AccessVerification.DeliveryFailed", "Access.Verification.DeliveryFailed")
+                : ClientResult<AccessChallenge>.Success(Challenge);
+        public ClientResult<bool> ConfirmRegistration(AccessConfirmation confirmation)
+        {
+            Confirmation = confirmation;
+            return ClientResult<bool>.Success(true);
+        }
         public ClientResult<bool> ChangePassword(PasswordChange change, string token) =>
             throw new NotSupportedException();
         public ClientResult<bool> UpdateProfile(ProfileUpdate profile, string token) =>

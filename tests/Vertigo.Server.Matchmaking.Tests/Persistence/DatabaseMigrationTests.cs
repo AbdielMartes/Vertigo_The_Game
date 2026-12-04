@@ -1,5 +1,7 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Repositories.Implementations;
 using Vertigo.Server.DataAccess.Sql;
@@ -8,22 +10,27 @@ namespace Vertigo.Server.Matchmaking.Tests.Persistence;
 
 public sealed class DatabaseMigrationTests
 {
+    private const string InitialMigration = "20261201081210_InitialVertigoSchema";
+    private const string VerificationMigration = "20261203060623_EmailVerificationChallenges";
+    private const string VerifiedAccessMigration = "20261203070720_VerifiedAccountAccess";
+    private const string AccountSecurityMigration = "20261203075028_AccountSecurityChanges";
     private const string DataDigest = """
         SELECT CONCAT(
-            (SELECT PlayerId, Username, Email, PasswordHash, PasswordSalt, AvatarId, IsEmailVerified, CreatedAt,
+            (SELECT PlayerId, Username, Email, PasswordHash, PasswordSalt, AvatarId, CreatedAt,
                 LastLoginAt FROM dbo.Players ORDER BY PlayerId FOR JSON PATH, INCLUDE_NULL_VALUES),
             (SELECT * FROM dbo.PlayerStats ORDER BY PlayerId FOR JSON PATH, INCLUDE_NULL_VALUES),
-            (SELECT * FROM dbo.SessionTokens ORDER BY TokenId FOR JSON PATH, INCLUDE_NULL_VALUES),
+            (SELECT TokenId, TokenValue, PlayerId, ExpiresAt, CreatedAt FROM dbo.SessionTokens
+                ORDER BY TokenId FOR JSON PATH, INCLUDE_NULL_VALUES),
             (SELECT * FROM dbo.Friendships ORDER BY FriendshipId FOR JSON PATH, INCLUDE_NULL_VALUES),
             (SELECT * FROM dbo.BlockedPlayers ORDER BY BlockId FOR JSON PATH, INCLUDE_NULL_VALUES),
             (SELECT * FROM dbo.MatchHistory ORDER BY MatchId FOR JSON PATH, INCLUDE_NULL_VALUES));
         """;
 
     [Fact]
-    public void Model_InitialVersion_HasNoPendingChanges()
+    public void Model_CurrentVersion_HasNoPendingChanges()
     {
         using VertigoDatabaseContext database = new VertigoDatabaseContextFactory().CreateDbContext([]);
-        Assert.Single(database.Database.GetMigrations());
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration, AccountSecurityMigration }, database.Database.GetMigrations());
         Assert.False(database.Database.HasPendingModelChanges());
     }
 
@@ -35,7 +42,7 @@ public sealed class DatabaseMigrationTests
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
 
         DatabaseSchemaManager.VerifyReady(runtime);
-        Assert.Single(runtime.Database.GetAppliedMigrations());
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration, AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
         Assert.Equal(7, lab.Execute("""
             SELECT COUNT(*) FROM sys.indexes
             WHERE object_id IN (OBJECT_ID('dbo.Players'), OBJECT_ID('dbo.SessionTokens'),
@@ -47,7 +54,90 @@ public sealed class DatabaseMigrationTests
         Assert.False(new PlayerRepository(runtime).UsernameExists("MissingPlayer"));
         RejectRuntimeDdl(lab);
         lab.Prepare();
-        Assert.Single(runtime.Database.GetAppliedMigrations());
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration, AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+    }
+
+    [SqlServerFact]
+    public void Prepare_OnlyInitialMigration_PreservesDataAndAddsRestrictedVerificationStorage()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext initial = lab.Open())
+        {
+            initial.GetService<IMigrator>().Migrate(InitialMigration);
+        }
+        SeedHistoricalData(lab, hasCountry: true);
+        object? before = lab.Execute(DataDigest);
+
+        lab.Prepare();
+
+        Assert.Equal(before, lab.Execute(DataDigest));
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration, AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+        Assert.Equal(4, lab.Execute("""
+            SELECT COUNT(*) FROM (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS Allowed(Permission)
+            WHERE HAS_PERMS_BY_NAME('dbo.EmailVerificationChallenges', 'OBJECT', Permission) = 1;
+            """, runtime: true));
+        Assert.Throws<SqlException>(() => lab.Execute(
+            "ALTER TABLE dbo.EmailVerificationChallenges ADD Forbidden int NULL;", runtime: true));
+    }
+
+    [SqlServerFact]
+    public void Prepare_EmailVerificationMigration_RevokesOldSessionsAndMarksHistoricalEmailUnverified()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext previous = lab.Open())
+        {
+            previous.GetService<IMigrator>().Migrate(VerificationMigration);
+        }
+
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("UPDATE dbo.Players SET IsEmailVerified = 1;");
+        object? before = lab.Execute(DataDigest);
+        lab.Prepare();
+
+        Assert.Equal(before, lab.Execute(DataDigest));
+        Assert.Equal(0, lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE IsEmailVerified = 1;"));
+        Assert.Equal(0, lab.Execute("SELECT COUNT(*) FROM dbo.SessionTokens WHERE IsRevoked = 0;"));
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+        Assert.Throws<SqlException>(() => lab.Execute("UPDATE dbo.TrustedDevices SET ExpiresAtUtc = SYSUTCDATETIME();",
+            runtime: true));
+    }
+
+    [SqlServerFact]
+    public void Prepare_VerifiedAccessMigration_PreservesSessionsAndRestrictsUpdatesToSecurityPhase()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext previous = lab.Open())
+        {
+            previous.GetService<IMigrator>().Migrate(VerifiedAccessMigration);
+        }
+
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("UPDATE dbo.Players SET IsEmailVerified = 1; UPDATE dbo.SessionTokens SET IsRevoked = 0;");
+        object? before = lab.Execute(DataDigest);
+        lab.Prepare();
+
+        Assert.Equal(before, lab.Execute(DataDigest));
+        Assert.Equal(2, lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE IsEmailVerified = 1;"));
+        Assert.Equal(2, lab.Execute("SELECT COUNT(*) FROM dbo.SessionTokens WHERE IsRevoked = 0;"));
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+        Assert.Throws<SqlException>(() => lab.Execute("UPDATE dbo.PendingSecurityChanges SET NewEmail = NULL;",
+            runtime: true));
+        Assert.Throws<SqlException>(() => lab.Execute("DROP TABLE dbo.PendingSecurityChanges;", runtime: true));
+    }
+
+    [SqlServerFact]
+    public void Prepare_ChangedVerificationCatalog_RejectsUnknownSchema()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        lab.Execute("DROP INDEX UX_EmailVerification_OpenOperation ON dbo.EmailVerificationChallenges;");
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(lab.Prepare);
+        Assert.Contains("not a recognized Vértigo version", ex.Message);
     }
 
     [SqlServerFact]
@@ -114,7 +204,7 @@ public sealed class DatabaseMigrationTests
         lab.Prepare();
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
         DatabaseSchemaManager.VerifyReady(runtime);
-        Assert.Single(runtime.Database.GetAppliedMigrations());
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration, AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
@@ -143,7 +233,7 @@ public sealed class DatabaseMigrationTests
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => DatabaseSchemaManager.VerifyReady(runtime));
 
-        Assert.Contains("does not match the initial migration", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("schema or runtime grants are incomplete", failure.Message, StringComparison.Ordinal);
     }
 
     [SqlServerFact]
@@ -177,7 +267,7 @@ public sealed class DatabaseMigrationTests
 
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
         DatabaseSchemaManager.VerifyReady(runtime);
-        Assert.Single(runtime.Database.GetAppliedMigrations());
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration, AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
         Assert.Equal(before, lab.Execute(DataDigest));
         Assert.Equal("MX", lab.Execute("SELECT CountryCode FROM dbo.Players WHERE Username = N'FixtureOne';"));
         Assert.IsType<int>(lab.Execute("SELECT OBJECT_ID(N'dbo.PK_Players', N'PK');"));
@@ -217,7 +307,7 @@ public sealed class DatabaseMigrationTests
 
         lab.Execute("DROP TRIGGER MigrationFixtureFailure ON DATABASE;");
         lab.Prepare();
-        Assert.Single(database.Database.GetAppliedMigrations());
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration, AccountSecurityMigration }, database.Database.GetAppliedMigrations());
     }
 
     private static void VerifyAdoption(bool narrowEmail, bool hasCountry)
@@ -236,7 +326,7 @@ public sealed class DatabaseMigrationTests
             lab.Execute("SELECT CountryCode FROM dbo.Players WHERE Username = N'FixtureOne';"));
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
         DatabaseSchemaManager.VerifyReady(runtime);
-        Assert.Single(runtime.Database.GetAppliedMigrations());
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration, AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
         VerifyDataConstraints(lab);
     }
 

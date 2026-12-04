@@ -108,9 +108,11 @@ public sealed class LobbyState
             _revision++;
         }
 
-        if (removedCount > 0 && playerId == HostPlayerId && _connections.Count > 0)
+        if (removedCount > 0 && playerId == HostPlayerId)
         {
-            HostPlayerId = _connections[0].Member.PlayerId;
+            HostPlayerId = Status == LobbyStatus.Waiting
+                ? _connections.Find(connection => !connection.Member.IsGuest)?.Member.PlayerId ?? Guid.Empty
+                : _connections.FirstOrDefault()?.Member.PlayerId ?? HostPlayerId;
         }
 
         return removedCount > 0;
@@ -132,10 +134,25 @@ public sealed class LobbyState
         return changed;
     }
 
-    public List<Guid> RemoveSession(string sessionId)
+    internal bool RetainDisconnectedHost(string sessionId)
+    {
+        if (!_connections.Exists(connection => connection.SessionId == sessionId
+            && connection.Member.PlayerId == HostPlayerId) || !_disconnectedPlayerIds.Add(HostPlayerId))
+        {
+            return false;
+        }
+
+        _revision++;
+        return true;
+    }
+
+    internal bool IsHostDisconnectedFrom(string sessionId) => _disconnectedPlayerIds.Contains(HostPlayerId)
+        && _connections.Exists(connection => connection.SessionId == sessionId && connection.Member.PlayerId == HostPlayerId);
+
+    public List<Guid> RemoveSession(string sessionId, Guid? retainedPlayerId = null)
     {
         List<Guid> removedIds = _connections
-            .Where(connection => connection.SessionId == sessionId)
+            .Where(connection => connection.SessionId == sessionId && connection.Member.PlayerId != retainedPlayerId)
             .Select(connection => connection.Member.PlayerId)
             .ToList();
 

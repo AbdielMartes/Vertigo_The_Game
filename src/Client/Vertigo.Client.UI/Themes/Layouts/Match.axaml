@@ -1,0 +1,64 @@
+<Styles xmlns="https://github.com/avaloniaui">
+    <Style Selector="TextBlock.match-header-ink">
+        <Setter Property="Foreground" Value="{DynamicResource ColorTextOnAccent}"/>
+    </Style>
+    <Style Selector="Border.match-player.self-player">
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusSmall}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorAccessBorder}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="Border.match-player.unavailable">
+        <Setter Property="Opacity" Value="0.72"/>
+    </Style>
+    <Style Selector="ListBox.match-participants ListBoxItem:selected /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorAccessBorder}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="ListBox.match-participants ListBoxItem:focus-visible /template/ ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorFocus}"/>
+        <Setter Property="BorderThickness" Value="2"/>
+    </Style>
+    <Style Selector="Path.match-card-check">
+        <Setter Property="IsVisible" Value="False"/>
+    </Style>
+    <Style Selector="ListBox.hand-picker ListBoxItem:selected Path.match-card-check">
+        <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="Border.match-plan">
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorPlanTowerBorder}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="Border.match-plan.selected">
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorSnesBlue}"/>
+        <Setter Property="BorderThickness" Value="2"/>
+    </Style>
+    <Style Selector="Border.match-plan.pending">
+        <Setter Property="Opacity" Value="0.75"/>
+    </Style>
+    <Style Selector="Button.match-special.selected /template/ ContentPresenter">
+        <Setter Property="BorderThickness" Value="2"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorSnesBlue}"/>
+    </Style>
+    <Style Selector="Border.tower-card.plan-target">
+        <Setter Property="Background" Value="{DynamicResource ColorPlanStepSurface}"/>
+    </Style>
+    <Style Selector="Border.tower-card.dismantle-target">
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorError}"/>
+        <Setter Property="BorderThickness" Value="2"/>
+    </Style>
+    <Style Selector="Border.result-card">
+        <Setter Property="Background" Value="{DynamicResource ColorSurfaceMuted}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusSmall}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorAccessBorder}"/>
+        <Setter Property="Padding" Value="10"/>
+    </Style>
+    <Style Selector="Border.result-card.leader">
+        <Setter Property="Background" Value="{DynamicResource ColorInfoBackground}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorSnesBlue}"/>
+    </Style>
+    <Style Selector="Border.result-card.local">
+        <Setter Property="BorderThickness" Value="2"/>
+    </Style>
+</Styles>

@@ -40,7 +40,8 @@ public sealed class ServerSelectionNetTcpTests
         }
 
         UserSession firstUser = GetGuest(access);
-        string firstRoom = lobby.CreateLobby(true, 2, firstUser.Token);
+        string firstRoom = first.Channel.CreateLobby(true, 3, first.RegisterPlayer().Token);
+        lobby.JoinLobby(firstRoom, firstUser.Token);
         await VerifyPlayerJoinedAsync(lobby, first, firstRoom);
         Assert.Null(selected.TryBeginChange());
         AssertGuestIssuedBy(first, firstUser, expected: true);
@@ -49,9 +50,10 @@ public sealed class ServerSelectionNetTcpTests
         Activate(selected, second.Transport, cleaner);
 
         UserSession secondUser = GetGuest(access);
-        string secondRoom = lobby.CreateLobby(true, 3, secondUser.Token);
+        string secondRoom = second.Channel.CreateLobby(true, 3, second.RegisterPlayer().Token);
+        lobby.JoinLobby(secondRoom, secondUser.Token);
         DirectoryPage<LobbySummary, PublicLobbiesCursor> visible = lobby.GetPublicLobbiesPage(new(), secondUser.Token);
-        first.Channel.JoinLobby(firstRoom, first.Guests.Create().Token);
+        Assert.Single(first.Channel.GetPublicLobbies(), room => room.LobbyCode == firstRoom);
         await VerifyPlayerJoinedAsync(lobby, second, secondRoom);
         ClientResult<List<RankingEntry>> delayed = new StatisticsClient(caller).GetRanking(firstUser.Token);
 

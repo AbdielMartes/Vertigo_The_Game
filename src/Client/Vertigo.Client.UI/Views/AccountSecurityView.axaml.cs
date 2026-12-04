@@ -1,0 +1,75 @@
+using System;
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Vertigo.Client.UI.ViewModels.Security;
+
+namespace Vertigo.Client.UI.Views;
+
+public partial class AccountSecurityView : UserControl
+{
+    private AccountSecurityViewModel? _security;
+    private bool _attached;
+
+    public AccountSecurityView()
+    {
+        InitializeComponent();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _attached = true;
+        Observe(DataContext as AccountSecurityViewModel);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _attached = false;
+        Observe(null);
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_attached)
+        {
+            Observe(DataContext as AccountSecurityViewModel);
+        }
+    }
+
+    private void Observe(AccountSecurityViewModel? security)
+    {
+        if (_security is not null)
+        {
+            _security.PropertyChanged -= OnSecurityPropertyChanged;
+        }
+
+        _security = security;
+        if (_security is not null)
+        {
+            _security.PropertyChanged += OnSecurityPropertyChanged;
+        }
+    }
+
+    private void OnSecurityPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AccountSecurityViewModel.ShowChange))
+        {
+            txtSecurityCurrentPassword.RevealPassword = false;
+            txtSecurityNewPassword.RevealPassword = false;
+            txtSecurityPasswordConfirmation.RevealPassword = false;
+            if (_security?.ShowChange == true)
+            {
+                Dispatcher.UIThread.Post(() => txtSecurityCurrentPassword.Focus());
+            }
+        }
+        else if (e.PropertyName == nameof(AccountSecurityViewModel.ShowVerification) && _security?.ShowVerification == true)
+        {
+            Dispatcher.UIThread.Post(securityVerification.FocusCode);
+        }
+    }
+}

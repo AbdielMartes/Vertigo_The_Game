@@ -51,7 +51,7 @@ public sealed class NetTcpIntegrationTests
         IFriendshipClient ownerFriends = owner.GetRequiredService<IFriendshipClient>();
         ClientResult<List<FriendEntry>> friends = ownerFriends.GetFriends(ownerSession.Token);
         Assert.True(friends.IsSuccess, friends.ErrorCode);
-        Assert.Contains(friends.Value!, friend => friend.PlayerId == inviteeSession.PlayerId);
+        Assert.False(Assert.Single(friends.Value!, friend => friend.PlayerId == inviteeSession.PlayerId).IsOnline);
 
         ILobbyClient ownerLobby = owner.GetRequiredService<ILobbyClient>();
         ILobbyClient inviteeLobby = invitee.GetRequiredService<ILobbyClient>();
@@ -60,10 +60,13 @@ public sealed class NetTcpIntegrationTests
         TaskCompletionSource<LobbyChatMessage> chat = new(TaskCreationOptions.RunContinuationsAsynchronously);
         notifications.LobbyInvitationReceived += (_, value) => invitation.TrySetResult(value);
         inviteeLobby.MessageReceived += (_, value) => chat.TrySetResult(value);
-        Assert.True(notifications.Subscribe(inviteeSession.Token));
 
         string lobbyCode = ownerLobby.CreateLobby(false, 2, ownerSession.Token);
         ILobbyInvitationClient invitations = owner.GetRequiredService<ILobbyInvitationClient>();
+        Assert.Empty(invitations.GetInvitableFriendsPage(new() { Size = 10 }, lobbyCode, ownerSession.Token).Value!.Items);
+        Assert.Empty(invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId], ownerSession.Token).Value!);
+        Assert.True(notifications.Subscribe(inviteeSession.Token));
+        Assert.True(Assert.Single(ownerFriends.GetFriendsPage(new(), ownerSession.Token).Value!.Items).IsOnline);
         ClientResult<List<Guid>> invalid = invitations.SendLobbyInvitations(
             lobbyCode, [inviteeSession.PlayerId, Guid.Empty], ownerSession.Token);
         Assert.Equal(ServiceErrorCodes.InvalidData, invalid.ErrorCode);
@@ -76,6 +79,11 @@ public sealed class NetTcpIntegrationTests
         ILobbyInvitationClient inviteeInvitations = invitee.GetRequiredService<ILobbyInvitationClient>();
         Assert.Empty(Assert.IsType<List<LobbyInvitationEntry>>(
             inviteeInvitations.GetPendingLobbyInvitations(inviteeSession.Token).Value));
+
+        Assert.Equal(inviteeSession.PlayerId, Assert.Single(
+            invitations.GetInvitableFriendsPage(new() { Size = 10 }, lobbyCode, ownerSession.Token).Value!.Items).PlayerId);
+        Assert.Equal(ServiceErrorCodes.LobbyInviteNotAllowed, Assert.Throws<System.ServiceModel.FaultException<ServiceFault>>(
+            () => inviteeLobby.JoinLobby(lobbyCode, inviteeSession.Token)).Detail.ErrorCode);
 
         ClientResult<List<Guid>> sent = invitations.SendLobbyInvitations(
             lobbyCode, [inviteeSession.PlayerId], ownerSession.Token);
@@ -91,7 +99,14 @@ public sealed class NetTcpIntegrationTests
             LobbyInvitation = received
         });
 
-        inviteeLobby.JoinLobby(lobbyCode, inviteeSession.Token);
+        Assert.Empty(invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId], ownerSession.Token).Value!);
+        Assert.Empty(invitations.GetInvitableFriendsPage(new() { Size = 10 }, lobbyCode, ownerSession.Token).Value!.Items);
+
+        LobbyAdmission admission = inviteeLobby.JoinLobby(lobbyCode, inviteeSession.Token);
+        Assert.False(admission.IsPublic);
+        Assert.Equal(2, admission.MaxPlayers);
+        Assert.Equal(ServiceErrorCodes.LobbyFull,
+            invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId], ownerSession.Token).ErrorCode);
         IChatClient chatClient = owner.GetRequiredService<IChatClient>();
         Assert.True(chatClient.SendMessage(lobbyCode, ChatText, ownerSession.Token).Value);
         LobbyChatMessage receivedChat = await chat.Task.WaitAsync(CallbackTimeout);
@@ -105,6 +120,55 @@ public sealed class NetTcpIntegrationTests
         LobbyPreparation? preparation = inviteeLobby.GetCurrentLobby(inviteeSession.Token);
         Assert.NotNull(preparation);
         Assert.Equal(lobbyCode, preparation.LobbyCode);
+    }
+
+    [Fact]
+    public async Task PublicLobby_InvitationsRespectCurrentMembershipPresenceAndSession()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ServiceProvider owner = CreateClient(server.Transport);
+        using ServiceProvider participant = CreateClient(server.Transport);
+        using ServiceProvider target = CreateClient(server.Transport);
+        UserSession host = ResumeSession(server, owner);
+        UserSession member = ResumeSession(server, participant);
+        UserSession friend = ResumeSession(server, target);
+        server.SeedFriendship(host.PlayerId, member.PlayerId);
+        server.SeedFriendship(member.PlayerId, friend.PlayerId);
+        ILobbyClient ownerLobby = owner.GetRequiredService<ILobbyClient>();
+        ILobbyClient participantLobby = participant.GetRequiredService<ILobbyClient>();
+        ILobbyInvitationClient ownerInvitations = owner.GetRequiredService<ILobbyInvitationClient>();
+        string room = ownerLobby.CreateLobby(true, 3, host.Token);
+        ILobbyInvitationClient invitations = participant.GetRequiredService<ILobbyInvitationClient>();
+        IFriendshipNotificationClient notifications = target.GetRequiredService<IFriendshipNotificationClient>();
+
+        Assert.True(participant.GetRequiredService<IFriendshipNotificationClient>().Subscribe(member.Token));
+        Assert.Equal(member.PlayerId, Assert.Single(
+            ownerInvitations.SendLobbyInvitations(room, [member.PlayerId], host.Token).Value!));
+        Assert.Equal(ServiceErrorCodes.LobbyInviteNotAllowed,
+            invitations.SendLobbyInvitations(room, [friend.PlayerId], member.Token).ErrorCode);
+        participantLobby.JoinLobby(room, member.Token);
+        Assert.True(notifications.Subscribe(friend.Token));
+        Assert.Single(invitations.GetInvitableFriendsPage(new(), room, member.Token).Value!.Items);
+        notifications.Unsubscribe();
+
+        Assert.Empty(invitations.SendLobbyInvitations(room, [friend.PlayerId], member.Token).Value!);
+        Assert.True(notifications.Subscribe(friend.Token));
+        Assert.Equal(friend.PlayerId, Assert.Single(invitations.SendLobbyInvitations(room, [friend.PlayerId], member.Token).Value!));
+        Assert.Equal(ServiceErrorCodes.Unauthorized,
+            invitations.SendLobbyInvitations(room, [friend.PlayerId], server.Guests.Create().Token).ErrorCode);
+
+        Assert.True(participantLobby.LeaveLobby(room, member.Token));
+        Assert.Equal(ServiceErrorCodes.LobbyInviteNotAllowed,
+            invitations.SendLobbyInvitations(room, [friend.PlayerId], member.Token).ErrorCode);
+        Assert.True(participant.GetRequiredService<IAuthClient>().Logout(member.Token).Value);
+        Assert.Equal(ServiceErrorCodes.Unauthorized,
+            invitations.SendLobbyInvitations(room, [friend.PlayerId], member.Token).ErrorCode);
+        Assert.True(ownerLobby.LeaveLobby(room, host.Token));
+        Assert.Equal(ServiceErrorCodes.LobbyNotFound,
+            ownerInvitations.SendLobbyInvitations(room, [member.PlayerId], host.Token).ErrorCode);
+
+        await server.StopAsync();
+        Assert.True(ownerInvitations.GetInvitableFriendsPage(new(), room, host.Token).IsConnectionFailure);
     }
 
     private void WriteSize<T>(string sample, T value)

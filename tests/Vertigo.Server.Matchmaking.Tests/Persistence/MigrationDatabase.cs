@@ -36,6 +36,7 @@ internal sealed class MigrationDatabase : IDisposable
     {
         using VertigoDatabaseContext database = Open();
         database.Database.EnsureCreated();
+        Execute("DROP TABLE dbo.PendingSecurityChanges, dbo.TrustedDevices, dbo.PendingAccess, dbo.EmailVerificationChallenges;");
         Execute("""
             EXEC sys.sp_rename N'dbo.UQ_Players_Username', N'AK_Players_Username', N'OBJECT';
             EXEC sys.sp_rename N'dbo.UQ_Players_Email', N'AK_Players_Email', N'OBJECT';
@@ -95,7 +96,11 @@ internal sealed class MigrationDatabase : IDisposable
         foreach (string batch in script.Split("\nGO\n", StringSplitOptions.RemoveEmptyEntries))
         {
             string statement = batch.TrimStart();
-            if (statement.Length > 0 && !missingIndexes.Any(index =>
+            if (statement.Length > 0 && !statement.Contains("[EmailVerificationChallenges]", StringComparison.Ordinal)
+                && !statement.Contains("[PendingAccess]", StringComparison.Ordinal)
+                && !statement.Contains("[TrustedDevices]", StringComparison.Ordinal)
+                && !statement.Contains("[PendingSecurityChanges]", StringComparison.Ordinal)
+                && !missingIndexes.Any(index =>
                 statement.StartsWith($"CREATE INDEX [{index}]", StringComparison.Ordinal)))
             {
                 Execute(batch);

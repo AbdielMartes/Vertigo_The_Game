@@ -17,6 +17,11 @@ public sealed class LobbyCodeRulesTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    [InlineData("ＡBC234")]
+    [InlineData("ÁBC234")]
+    [InlineData("ABC23😀")]
     [InlineData("")]
     [InlineData("ABC23")]
     [InlineData("ABC2345")]
@@ -24,7 +29,7 @@ public sealed class LobbyCodeRulesTests
     [InlineData("ABO234")]
     [InlineData("ABI234")]
     [InlineData("AB1234;")]
-    public void TryNormalize_InvalidCode_ReturnsFalse(string input)
+    public void TryNormalize_InvalidCode_ReturnsFalse(string? input)
     {
         bool result = LobbyCodeRules.TryNormalize(input, out string code);
 

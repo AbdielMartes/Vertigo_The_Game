@@ -24,12 +24,12 @@ public sealed class ChatService : IChatService
     public bool SendMessage(string lobbyCode, string text, string sessionToken)
     {
         SessionIdentity sender = _dependencies.Sessions.Require(sessionToken, nameof(SendMessage));
-        if (!LobbyCodeRules.TryNormalize(lobbyCode, out _) || !MatchChatRules.CanSend(text))
+        if (!LobbyCodeRules.TryNormalize(lobbyCode, out string code))
         {
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }
 
-        return Publish(sender, (lobbyCode, text, null));
+        return Publish(sender, (code, RequireValidText(text), null));
     }
 
     public bool SendMatchMessage(MatchChatRequest request)
@@ -40,13 +40,12 @@ public sealed class ChatService : IChatService
         }
 
         SessionIdentity sender = _dependencies.Sessions.Require(request.SessionToken, nameof(SendMatchMessage));
-        if (request.MatchId == Guid.Empty || !LobbyCodeRules.TryNormalize(request.LobbyCode, out _)
-            || !MatchChatRules.CanSend(request.Text))
+        if (request.MatchId == Guid.Empty || !LobbyCodeRules.TryNormalize(request.LobbyCode, out string code))
         {
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
         }
 
-        return Publish(sender, (request.LobbyCode, request.Text, request.MatchId));
+        return Publish(sender, (code, RequireValidText(request.Text), request.MatchId));
     }
 
     private bool Publish(SessionIdentity sender, (string LobbyCode, string Text, Guid? MatchId) content)
@@ -58,11 +57,11 @@ public sealed class ChatService : IChatService
 
         LobbyChatMessage message = new()
         {
-            LobbyCode = content.LobbyCode.Trim(),
+            LobbyCode = content.LobbyCode,
             MatchId = content.MatchId,
             SenderId = sender.PlayerId,
             SenderUsername = sender.Username,
-            Text = content.Text.Trim(),
+            Text = content.Text,
             SentAt = _dependencies.TimeProvider.GetUtcNow().UtcDateTime
         };
 
@@ -72,6 +71,17 @@ public sealed class ChatService : IChatService
         }
 
         return true;
+    }
+
+    private static string RequireValidText(string? text)
+    {
+        ChatValidation validation = MatchChatRules.Validate(text);
+        if (!validation.IsValid)
+        {
+            throw CreateFault(ServiceErrorCodes.InvalidData, validation.MessageKey);
+        }
+
+        return validation.Text;
     }
 
     private static FaultException<ServiceFault> CreateFault(string code, string key)

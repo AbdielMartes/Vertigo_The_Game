@@ -1,3 +1,4 @@
+using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UnitTests.Validation;
@@ -37,5 +38,84 @@ public sealed class MatchChatRulesTests
     public void CanSend_ValidShortMessage_ReturnsTrue()
     {
         Assert.True(MatchChatRules.CanSend("¡Vamos!"));
+    }
+
+    [Theory]
+    [InlineData("Hola.", "Hola.")]
+    [InlineData("Hello.", "Hello.")]
+    [InlineData("¿Cómo estás?", "¿Cómo estás?")]
+    [InlineData("¡Buena partida!", "¡Buena partida!")]
+    [InlineData("Mañana jugamos.", "Mañana jugamos.")]
+    [InlineData("Torre 25.", "Torre 25.")]
+    [InlineData("Buena suerte :)", "Buena suerte :)")]
+    [InlineData("I'm ready.", "I'm ready.")]
+    [InlineData("Sí, vamos.", "Sí, vamos.")]
+    [InlineData("  A  B  ", "A  B")]
+    [InlineData("ÁÉÍÓÚ áéíóú Ññ Üü", "ÁÉÍÓÚ áéíóú Ññ Üü")]
+    [InlineData("¿Co\u0301mo? Me llamo Mu\u0308n\u0303oz.", "¿Cómo? Me llamo Müñoz.")]
+    [InlineData("(A-B); 1, 2: :(", "(A-B); 1, 2: :(")]
+    [InlineData("select a tower", "select a tower")]
+    public void Validate_AllowedConversation_ReturnsNormalizedTextAndCount(string draft, string expected)
+    {
+        ChatValidation result = MatchChatRules.Validate(draft);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(expected, result.Text);
+        Assert.Equal(expected.Length, result.Length);
+    }
+
+    [Theory]
+    [InlineData(null, ServiceMessageKeys.ChatEmpty)]
+    [InlineData("", ServiceMessageKeys.ChatEmpty)]
+    [InlineData("   ", ServiceMessageKeys.ChatEmpty)]
+    [InlineData("hello\tthere", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("hello\u0000", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("hello\u007f", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("hola\n", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("hola\u00a0", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("hola\u200b", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("hola\u202e", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("hola\u2066", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("K", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("Α", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("ß", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("hola\u0301\u0301", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("😀", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("<b>Hola</b>", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("{a} [b] \\ | / @ +", ServiceMessageKeys.ChatInvalidCharacters)]
+    [InlineData("abcdefghijklmnopqrstuvwxyz12345", ServiceMessageKeys.ChatTooLong)]
+    public void Validate_InvalidPaste_RejectsTheWholeInput(string? draft, string key)
+    {
+        ChatValidation result = MatchChatRules.Validate(draft);
+
+        Assert.False(result.IsValid);
+        Assert.Equal(key, result.MessageKey);
+        Assert.Empty(result.Text);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(29, true)]
+    [InlineData(30, true)]
+    [InlineData(31, false)]
+    public void Validate_DecomposedAccentedLetters_CountsAfterNfc(int count, bool accepted)
+    {
+        string draft = " " + string.Concat(Enumerable.Repeat("a\u0301", count)) + " ";
+
+        ChatValidation result = MatchChatRules.Validate(draft);
+
+        Assert.Equal(accepted, result.IsValid);
+        Assert.Equal(count, result.Length);
+    }
+
+    [Fact]
+    public void Validate_MalformedSurrogateAndExtremelyLargeInput_DoNotNormalize()
+    {
+        Assert.Equal(ServiceMessageKeys.ChatInvalidCharacters,
+            MatchChatRules.Validate(new string((char)0xd800, 1)).MessageKey);
+        ChatValidation result = MatchChatRules.Validate(new string('x', 200_000));
+
+        Assert.Equal(ServiceMessageKeys.ChatTooLong, result.MessageKey);
+        Assert.Null(result.Length);
     }
 }

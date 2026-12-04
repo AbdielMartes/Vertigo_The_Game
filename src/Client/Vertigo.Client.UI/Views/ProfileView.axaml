@@ -3,38 +3,35 @@
              xmlns:vm="using:Vertigo.Client.UI.ViewModels"
              xmlns:rows="using:Vertigo.Client.UI.ViewModels.Presentation"
              xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:controls="using:Vertigo.Client.UI.Controls"
+             xmlns:validation="clr-namespace:Vertigo.Registration;assembly=Vertigo.Registration"
              x:Class="Vertigo.Client.UI.Views.ProfileView"
              x:DataType="vm:ProfileViewModel"
              x:CompileBindings="True">
-    <UserControl.Styles>
-        <Style Selector="TextBlock.profile-stat">
-            <Setter Property="FontFamily" Value="{DynamicResource FontMono}"/>
-            <Setter Property="Foreground" Value="{DynamicResource ColorAccent}"/>
-            <Setter Property="FontSize" Value="{DynamicResource FontSizeSection}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-        </Style>
-    </UserControl.Styles>
-    <ScrollViewer Background="{DynamicResource ColorCanvas}"
+    <ScrollViewer Background="{DynamicResource ColorAccessCanvas}"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{DynamicResource MarginScreen}"
-                    MaxWidth="620"
+                    MaxWidth="768"
                     Spacing="{DynamicResource Space12}">
-            <DockPanel LastChildFill="True">
-                <Button DockPanel.Dock="Left"
-                        Classes="vertigo-button neutral"
-                        IsEnabled="{Binding !SaveProfileCommand.IsRunning}"
-                        Command="{Binding BackCommand}"
-                        TabIndex="0"
-                        AutomationProperties.Name="{Binding BackText}">
-                    <Path Classes="vertigo-icon" Data="{StaticResource IconBack}"/>
-                </Button>
-                <TextBlock Classes="vertigo-title"
-                           Margin="16,0,0,0"
-                           VerticalAlignment="Center"
-                           TextWrapping="Wrap"
-                           Text="{Binding HeadingText}"/>
-            </DockPanel>
+            <Border Classes="home-header" CornerRadius="{DynamicResource RadiusCard}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Left"
+                            Classes="vertigo-button neutral"
+                            IsEnabled="{Binding !IsSaving}"
+                            Command="{Binding BackCommand}"
+                            TabIndex="0"
+                            AutomationProperties.Name="{Binding BackText}">
+                        <Path Classes="vertigo-icon" Data="{StaticResource IconBack}"/>
+                    </Button>
+                    <TextBlock Classes="vertigo-title"
+                               Margin="16,0,0,0"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource ColorTextOnDark}"
+                               Text="{Binding HeadingText}"/>
+                </DockPanel>
+            </Border>
             <Border Classes="vertigo-card" IsVisible="{Binding !IsEditing}">
                 <StackPanel Spacing="{DynamicResource Space12}">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Space12}">
@@ -61,21 +58,26 @@
                         </ContentControl>
                         <Grid IsVisible="{Binding IsRecordAvailable}"
                               ColumnDefinitions="*,*,*"
-                              RowDefinitions="Auto,Auto"
-                              ColumnSpacing="{DynamicResource Space8}"
-                              RowSpacing="{DynamicResource Space4}">
-                            <TextBlock Classes="profile-stat" Text="{Binding MatchesPlayed}"/>
-                            <TextBlock Grid.Column="1" Classes="profile-stat" Text="{Binding MatchesWon}"/>
-                            <TextBlock
-                                Grid.Column="2"
-                                Classes="profile-stat"
-                                TextWrapping="Wrap"
-                                Text="{Binding WinRate}"/>
-                            <TextBlock Grid.Row="1" Classes="vertigo-secondary" Text="{Binding MatchesPlayedText}"/>
-                            <TextBlock Grid.Row="1" Grid.Column="1"
-                                       Classes="vertigo-secondary" Text="{Binding MatchesWonText}"/>
-                            <TextBlock Grid.Row="1" Grid.Column="2"
-                                       Classes="vertigo-secondary" Text="{Binding WinRateText}"/>
+                              ColumnSpacing="{DynamicResource Space8}">
+                            <Border Grid.Column="0" Classes="community-stat">
+                                <StackPanel Spacing="{DynamicResource Space4}">
+                                    <TextBlock
+                                        Classes="profile-stat" TextWrapping="Wrap" Text="{Binding MatchesPlayed}"/>
+                                    <TextBlock Classes="vertigo-secondary" Text="{Binding MatchesPlayedText}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="1" Classes="community-stat">
+                                <StackPanel Spacing="{DynamicResource Space4}">
+                                    <TextBlock Classes="profile-stat" TextWrapping="Wrap" Text="{Binding MatchesWon}"/>
+                                    <TextBlock Classes="vertigo-secondary" Text="{Binding MatchesWonText}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Grid.Column="2" Classes="community-stat">
+                                <StackPanel Spacing="{DynamicResource Space4}">
+                                    <TextBlock Classes="profile-stat" TextWrapping="Wrap" Text="{Binding WinRate}"/>
+                                    <TextBlock Classes="vertigo-secondary" Text="{Binding WinRateText}"/>
+                                </StackPanel>
+                            </Border>
                         </Grid>
                         <Grid IsVisible="{Binding IsRecordAvailable}"
                               ColumnDefinitions="*,*"
@@ -89,66 +91,105 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
-            <Button Classes="vertigo-button neutral" HorizontalAlignment="Right"
+            <Button Classes="vertigo-button access-primary" HorizontalAlignment="Right"
                     IsVisible="{Binding CanShowEdit}"
                     IsEnabled="{Binding IsRecordAvailable}"
                     Command="{Binding EditCommand}"
                     Content="{Binding EditProfileText}"/>
             <Border Classes="vertigo-card" IsVisible="{Binding IsEditing}">
-                <StackPanel IsEnabled="{Binding !SaveProfileCommand.IsRunning}" Spacing="{DynamicResource Space8}">
-                    <Grid ColumnDefinitions="Auto,*"
-                          RowDefinitions="Auto,Auto,Auto"
-                          ColumnSpacing="{DynamicResource Space8}"
-                          RowSpacing="{DynamicResource Space8}">
-                        <TextBlock Classes="vertigo-secondary"
-                                   VerticalAlignment="Center"
-                                   Text="{Binding UsernameText}"/>
-                        <TextBox Grid.Column="1" Classes="vertigo-input"
-                                 Text="{Binding DraftUsername, Mode=TwoWay}"
-                                 MaxLength="{Binding UsernameMaximumLength}"
-                                 AutomationProperties.Name="{Binding UsernameText}"/>
-                        <TextBlock Grid.Row="1"
-                                   Classes="vertigo-secondary"
-                                   VerticalAlignment="Center"
-                                   Text="{Binding CountryText}"/>
-                        <AutoCompleteBox Grid.Row="1"
-                                         Grid.Column="1"
-                                         Classes="vertigo-input"
-                                         ItemsSource="{Binding CountryChoices}"
-                                         ItemFilter="{Binding CountryFilter}"
-                                         Text="{Binding DraftCountryText, Mode=TwoWay}"
-                                         MinimumPrefixLength="0"
-                                         IsTextCompletionEnabled="False"
-                                         PlaceholderText="{Binding CountrySearchText}"
-                                         AutomationProperties.Name="{Binding CountryText}"/>
-                        <TextBlock Grid.Row="2"
-                                   Classes="vertigo-secondary"
-                                   VerticalAlignment="Center"
-                                   Text="{Binding AvatarText}"/>
-                        <ComboBox Grid.Row="2"
-                                  Grid.Column="1"
-                                  Classes="vertigo-input"
-                                  ItemsSource="{Binding AvatarChoices}"
-                                  SelectedItem="{Binding DraftAvatar, Mode=TwoWay}"
+                <StackPanel IsEnabled="{Binding !IsSaving}" Spacing="{DynamicResource Space16}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Space12}">
+                        <Image Width="56" Height="56" Source="{Binding Avatar}"/>
+                        <StackPanel Grid.Column="1" Spacing="{DynamicResource Space4}">
+                            <TextBlock Classes="vertigo-secondary" Text="{Binding UsernameText}"/>
+                            <TextBlock Classes="vertigo-section" TextWrapping="Wrap" Text="{Binding Username}"/>
+                        </StackPanel>
+                    </Grid>
+                    <Button Classes="vertigo-button neutral access-secondary"
+                            IsVisible="{Binding !IsRenaming}"
+                            Command="{Binding BeginRenameCommand}"
+                            Content="{Binding ChangeUsernameText}"/>
+                    <Border Classes="vertigo-card" IsVisible="{Binding IsRenaming}"
+                            Background="{DynamicResource ColorInfoBackground}">
+                        <StackPanel Spacing="{DynamicResource Space8}">
+                            <TextBlock Classes="vertigo-label" Text="{Binding NewUsernameText}"/>
+                            <controls:LimitedTextBox Classes="vertigo-input"
+                                     AutomationProperties.Name="{Binding NewUsernameText}"
+                                     IsReadOnly="{Binding IsConfirmingUsername}"
+                                     Text="{Binding DraftUsername, Mode=TwoWay}"
+                                     MaxLength="{x:Static validation:RegistrationRules.UsernameMaximumLength}"/>
+                            <TextBlock Classes="vertigo-field-error" Text="{Binding RenameError}"/>
+                            <TextBlock TextWrapping="Wrap"
+                                       IsVisible="{Binding IsConfirmingUsername}"
+                                       Text="{Binding UsernameWarningText}"/>
+                            <WrapPanel ItemSpacing="{DynamicResource Space8}" LineSpacing="{DynamicResource Space8}">
+                                <Button Classes="vertigo-button neutral access-secondary"
+                                        IsVisible="{Binding !IsConfirmingUsername}"
+                                        Command="{Binding ReviewUsernameCommand}"
+                                        Content="{Binding ReviewUsernameText}"/>
+                                <Button Classes="vertigo-button access-primary"
+                                        IsVisible="{Binding IsConfirmingUsername}"
+                                        Command="{Binding ConfirmUsernameCommand}"
+                                        Content="{Binding ConfirmUsernameText}"/>
+                                <Button Classes="vertigo-button neutral"
+                                        Command="{Binding CancelRenameCommand}"
+                                        Content="{Binding CancelText}"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Separator/>
+                    <StackPanel IsEnabled="{Binding !IsRenaming}" Spacing="{DynamicResource Space12}">
+                        <TextBlock Classes="vertigo-label" Text="{Binding CountryText}"/>
+                        <ComboBox Classes="vertigo-input"
                                   HorizontalAlignment="Stretch"
-                                  AutomationProperties.Name="{Binding AvatarText}">
+                                  AutomationProperties.Name="{Binding CountryText}"
+                                  ItemsSource="{Binding CountryChoices}"
+                                  SelectedItem="{Binding DraftCountry, Mode=TwoWay}">
                             <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="rows:ProfileAvatarOption">
-                                    <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space8}">
-                                        <Image Width="28" Height="28" Source="{Binding Image}"/>
-                                        <TextBlock VerticalAlignment="Center" Text="{Binding Name}"/>
-                                    </StackPanel>
+                                <DataTemplate x:DataType="rows:ProfileCountryOption">
+                                    <TextBlock Text="{Binding Name}"/>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                    </Grid>
-                    <ContentControl Classes="vertigo-message"
-                                    IsVisible="{Binding HasEditError}"
-                                    AutomationProperties.LiveSetting="Assertive">
-                        <TextBlock Classes="vertigo-message-text" Text="{Binding EditError}"/>
-                    </ContentControl>
+                        <TextBlock Classes="vertigo-label" Text="{Binding AvatarText}"/>
+                        <ListBox Classes="profile-avatars"
+                                 AutomationProperties.Name="{Binding AvatarText}"
+                                 ItemsSource="{Binding AvatarChoices}"
+                                 SelectedItem="{Binding DraftAvatar, Mode=TwoWay}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem" x:DataType="rows:ProfileAvatarOption">
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                                </Style>
+                            </ListBox.Styles>
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel ItemSpacing="{DynamicResource Space8}"
+                                               LineSpacing="{DynamicResource Space8}"/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="rows:ProfileAvatarOption">
+                                    <Grid AutomationProperties.Name="{Binding Name}">
+                                        <Image Width="48" Height="48" Source="{Binding Image}"/>
+                                        <Path Classes="vertigo-icon avatar-confirmation"
+                                              HorizontalAlignment="Right"
+                                              VerticalAlignment="Bottom"
+                                              IsVisible="{Binding $parent[ListBoxItem].IsSelected}"
+                                              Data="{StaticResource IconReady}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <ContentControl Classes="vertigo-message"
+                                        IsVisible="{Binding HasEditError}"
+                                        AutomationProperties.LiveSetting="Assertive">
+                            <TextBlock Classes="vertigo-message-text" Text="{Binding EditError}"/>
+                        </ContentControl>
+                    </StackPanel>
                     <WrapPanel ItemSpacing="{DynamicResource Space8}" LineSpacing="{DynamicResource Space8}">
-                        <Button Classes="vertigo-button secondary"
+                        <Button Classes="vertigo-button access-primary"
+                                IsEnabled="{Binding !IsRenaming}"
                                 Command="{Binding SaveProfileCommand}"
                                 Content="{Binding SaveText}"/>
                         <Button Classes="vertigo-button neutral"

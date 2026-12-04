@@ -12,6 +12,8 @@ public interface IFriendshipNotificationClient : IDisposable
 
     event EventHandler<string>? LobbyInvitationWithdrawn;
 
+    event EventHandler? ConnectionLost;
+
     bool Subscribe(string sessionToken);
 
     void Disconnect();

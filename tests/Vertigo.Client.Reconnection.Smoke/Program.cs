@@ -31,7 +31,7 @@ string? code = null;
 int exitCode = 0;
 try
 {
-    string hostToken = CreateGuest(host);
+    string hostToken = SmokeVerifiedAccess.CreateRegistered(host.GetRequiredService<ISessionCoordinator>(), host.GetRequiredService<IAccountClient>()).Token;
     string guestToken = CreateGuest(guest);
     string outsiderToken = CreateGuest(outsider);
     Guid hostId = host.GetRequiredService<PlayerSession>().PlayerId

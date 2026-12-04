@@ -13,6 +13,8 @@ public sealed class ChatLanguageFilterTests
     [InlineData("¡Chíngate!")]
     [InlineData("hijo, de  perra")]
     [InlineData("SH1T.")]
+    [InlineData("(FUCK!)")]
+    [InlineData("hija de perra")]
     [InlineData("co\u006E\u0303o")]
     public void ContainsBlockedLanguage_CommonVariations_NormalizesBeforeMatching(string text)
     {
@@ -24,6 +26,9 @@ public sealed class ChatLanguageFilterTests
     [InlineData("Pasa por el cono.")]
     [InlineData("We are building a classic tower.")]
     [InlineData("Mi jugada usa 15, 21 y 43.")]
+    [InlineData("The compass is ready.")]
+    [InlineData("Select a tower.")]
+    [InlineData("Un diseño impecable.")]
     public void ContainsBlockedLanguage_SubstringsAndOrdinaryMessages_AllowsText(string text)
     {
         Assert.False(_filter.ContainsBlockedLanguage(text));

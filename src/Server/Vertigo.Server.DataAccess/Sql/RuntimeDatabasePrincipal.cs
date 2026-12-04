@@ -20,7 +20,9 @@ internal static class RuntimeDatabasePrincipal
             OR HAS_PERMS_BY_NAME(DB_NAME(), N'DATABASE', N'ALTER ANY SCHEMA') = 1
             OR HAS_PERMS_BY_NAME(N'dbo', N'SCHEMA', N'ALTER') = 1
             OR EXISTS (SELECT 1 FROM (VALUES (N'dbo.Players'), (N'dbo.PlayerStats'), (N'dbo.SessionTokens'),
-                (N'dbo.Friendships'), (N'dbo.BlockedPlayers'), (N'dbo.MatchHistory'), (N'dbo.__EFMigrationsHistory'))
+                (N'dbo.Friendships'), (N'dbo.BlockedPlayers'), (N'dbo.MatchHistory'),
+                (N'dbo.EmailVerificationChallenges'), (N'dbo.PendingAccess'), (N'dbo.TrustedDevices'),
+                (N'dbo.PendingSecurityChanges'), (N'dbo.__EFMigrationsHistory'))
                 AS AppTables(Name) WHERE HAS_PERMS_BY_NAME(Name, N'OBJECT', N'ALTER') = 1
                     OR HAS_PERMS_BY_NAME(Name, N'OBJECT', N'CONTROL') = 1)
             OR HAS_PERMS_BY_NAME(N'dbo.__EFMigrationsHistory', N'OBJECT', N'UPDATE') = 1
@@ -58,7 +60,12 @@ internal static class RuntimeDatabasePrincipal
             + N'GRANT SELECT, INSERT, UPDATE ON dbo.SessionTokens TO ' + @Principal + N';'
             + N'GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.Friendships TO ' + @Principal + N';'
             + N'GRANT SELECT, INSERT, DELETE ON dbo.BlockedPlayers TO ' + @Principal + N';'
-            + N'GRANT SELECT, INSERT ON dbo.MatchHistory TO ' + @Principal + N';';
+            + N'GRANT SELECT, INSERT ON dbo.MatchHistory TO ' + @Principal + N';'
+            + N'GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.EmailVerificationChallenges TO ' + @Principal + N';'
+            + N'GRANT SELECT, INSERT, DELETE ON dbo.PendingAccess TO ' + @Principal + N';'
+            + N'GRANT SELECT, INSERT, DELETE ON dbo.TrustedDevices TO ' + @Principal + N';'
+            + N'GRANT SELECT, INSERT, DELETE ON dbo.PendingSecurityChanges TO ' + @Principal + N';'
+            + N'GRANT UPDATE ON OBJECT::dbo.PendingSecurityChanges (CurrentEmailVerifiedAtUtc) TO ' + @Principal + N';';
         EXEC sys.sp_executesql @Privileges;
         """;
 

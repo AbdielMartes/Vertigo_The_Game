@@ -9,13 +9,16 @@ public sealed class MatchChatRow
     public required string Sender { get; init; }
     public required string Text { get; init; }
     public DateTime SentAt { get; init; }
+    internal Guid SenderId { get; init; }
+    internal long Sequence { get; init; }
     public bool IsNotice { get; init; }
 
     public string LocalTimeText => FormatTime(SentAt, TimeZoneInfo.Local);
 
     internal static MatchChatRow FromMessage(LobbyChatMessage message)
     {
-        return new MatchChatRow { Sender = message.SenderUsername, Text = message.Text, SentAt = message.SentAt };
+        return new MatchChatRow { Sender = message.SenderUsername, Text = message.Text, SentAt = message.SentAt,
+            SenderId = message.SenderId, Sequence = message.Sequence };
     }
 
     internal static MatchChatRow Blocked(string sender, string notice)

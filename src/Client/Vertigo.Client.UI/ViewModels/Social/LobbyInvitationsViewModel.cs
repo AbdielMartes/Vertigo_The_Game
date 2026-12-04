@@ -30,7 +30,7 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
                     || DirectoryPageItems.Player(entry.SenderUsername, entry.SenderId) is not null)
                 ? DirectoryPageItems.Lobby(entry.LobbyCode, entry.CurrentPlayers, entry.MaxPlayers) : null,
             (cursor, entry, _) => cursor.LobbyCode == entry.LobbyCode), operation, "Social.InvitationFailed");
-        RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+        RefreshCommand = new AsyncRelayCommand(RetryAsync);
         DeclineCommand = new AsyncRelayCommand(DeclineAsync);
         AcceptCommand = new AsyncRelayCommand(AcceptAsync);
     }
@@ -43,6 +43,12 @@ public sealed class LobbyInvitationsViewModel : SocialViewModelBase
     public IAsyncRelayCommand RefreshCommand { get; }
     public IAsyncRelayCommand DeclineCommand { get; }
     public IAsyncRelayCommand AcceptCommand { get; }
+
+    private Task RetryAsync()
+    {
+        ClearError();
+        return RefreshAsync();
+    }
 
     public Task RefreshAsync()
     {

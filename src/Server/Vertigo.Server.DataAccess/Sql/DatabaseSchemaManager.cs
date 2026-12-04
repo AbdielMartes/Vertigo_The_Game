@@ -11,6 +11,9 @@ namespace Vertigo.Server.DataAccess.Sql;
 public static class DatabaseSchemaManager
 {
     private const string PreparationConnectionKey = "DatabaseSchema:PreparationConnectionString";
+    private const string EmailVerificationMigration = "20261203060623_EmailVerificationChallenges";
+    private const string AccountSecurityMigration = "20261203075028_AccountSecurityChanges";
+    private const string VerifiedAccessMigration = "20261203070720_VerifiedAccountAccess";
     private const string InitialMigration = "20261201081210_InitialVertigoSchema";
 
     public static void Prepare(IConfiguration configuration)
@@ -22,6 +25,7 @@ public static class DatabaseSchemaManager
         try
         {
             database.Database.Migrate();
+            InspectExistingSchema(database, InitialSchema.InspectWithSecurityChanges());
             RuntimeDatabasePrincipal.Provision(preparation, identity);
         }
         catch (SqlException ex) when (ex.Number is 51033 or 51034 or 51035)
@@ -56,10 +60,7 @@ public static class DatabaseSchemaManager
                     + "Run prepare-database using a maintenance account.");
             }
 
-            if (applied.Length == 1 && applied[0] == InitialMigration)
-            {
-                VerifyInitialTables(command);
-            }
+            VerifyRuntimeTables(command);
         }
         finally
         {
@@ -67,7 +68,7 @@ public static class DatabaseSchemaManager
         }
     }
 
-    private static void VerifyInitialTables(SqlCommand command)
+    private static void VerifyRuntimeTables(SqlCommand command)
     {
         command.CommandText = """
             SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.Players', N'U') IS NOT NULL
@@ -79,12 +80,32 @@ public static class DatabaseSchemaManager
                 AND COL_LENGTH(N'dbo.Players', N'Username') = 40
                 AND COL_LENGTH(N'dbo.Players', N'Email') = 140
                 AND COL_LENGTH(N'dbo.Players', N'CountryCode') = 2
+                AND OBJECT_ID(N'dbo.EmailVerificationChallenges', N'U') IS NOT NULL
+                AND COL_LENGTH(N'dbo.EmailVerificationChallenges', N'Verifier') = 32
+                AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'SELECT') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'INSERT') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'UPDATE') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'DELETE') = 1
+                AND COL_LENGTH(N'dbo.PendingAccess', N'SecurityBinding') = 32
+                AND COL_LENGTH(N'dbo.TrustedDevices', N'CredentialKey') = 64
+                AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'SELECT') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'INSERT') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'DELETE') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'SELECT') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'INSERT') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'DELETE') = 1
+                AND COL_LENGTH(N'dbo.PendingSecurityChanges', N'SecurityBinding') = 32
+                AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'SELECT') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'INSERT') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'DELETE') = 1
+                AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'UPDATE',
+                    N'CurrentEmailVerifiedAtUtc', N'COLUMN') = 1
                 THEN 1 ELSE 0 END AS bit);
             """;
         if (command.ExecuteScalar() is not true)
         {
             throw StartupConfigurationError.Create(
-                "The database schema does not match the initial migration. Verify the database before starting.");
+                "The database schema or runtime grants are incomplete. Run prepare-database before starting.");
         }
     }
 
@@ -134,16 +155,28 @@ public static class DatabaseSchemaManager
 
             if (applied.Length == 0 || applied[^1] == InitialMigration)
             {
-                InspectExistingSchema(database, allowHistorical: applied.Length == 0);
+                InspectExistingSchema(database, InitialSchema.Inspect(allowHistorical: applied.Length == 0));
+            }
+            else if (applied[^1] == EmailVerificationMigration)
+            {
+                InspectExistingSchema(database, InitialSchema.InspectWithEmailVerification());
+            }
+            else if (applied[^1] == VerifiedAccessMigration)
+            {
+                InspectExistingSchema(database, InitialSchema.InspectWithVerifiedAccess());
+            }
+            else if (applied[^1] == AccountSecurityMigration)
+            {
+                InspectExistingSchema(database, InitialSchema.InspectWithSecurityChanges());
             }
         }
     }
 
-    private static void InspectExistingSchema(VertigoDatabaseContext database, bool allowHistorical)
+    private static void InspectExistingSchema(VertigoDatabaseContext database, string inspection)
     {
         try
         {
-            database.Database.ExecuteSqlRaw(InitialSchema.Inspect(allowHistorical));
+            database.Database.ExecuteSqlRaw(inspection);
         }
         catch (SqlException ex) when (ex.Number == 51033)
         {

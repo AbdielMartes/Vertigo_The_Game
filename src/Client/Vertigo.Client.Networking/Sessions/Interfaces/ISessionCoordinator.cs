@@ -9,4 +9,9 @@ public interface ISessionCoordinator
     ClientResult<UserSession> ResumeSession(string token);
     ClientResult<UserSession> CreateGuestSession();
     ClientResult<bool> Logout(long? generation = null);
+    ClientResult<SignInStep> BeginSignIn(LoginCredentials request);
+    ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation request);
+    ClientResult<AccessChallenge> ResendAccess(Guid operationId);
+    ClientResult<bool> CancelAccess(Guid operationId);
+    void InvalidatePendingAccess();
 }

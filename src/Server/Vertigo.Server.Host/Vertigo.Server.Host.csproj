@@ -10,6 +10,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="CoreWCF.NetTcp" Version="1.9.1" />
     <PackageReference Include="CoreWCF.Primitives" Version="1.9.1" />
     <PackageReference Include="MailKit" Version="5.0.0" />
@@ -20,6 +21,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <EmbeddedResource Include="Email/Transport/VerificationBlueprint.png" />
     <InternalsVisibleTo Include="Vertigo.Server.Matchmaking.Tests" />
   </ItemGroup>
 

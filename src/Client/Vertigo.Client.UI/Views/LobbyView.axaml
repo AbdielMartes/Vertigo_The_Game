@@ -1,177 +1,238 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Vertigo.Client.UI.Controls"
              xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:vm="using:Vertigo.Client.UI.ViewModels"
+             xmlns:social="using:Vertigo.Client.UI.ViewModels.Social"
              xmlns:presentation="using:Vertigo.Client.UI.ViewModels.Presentation"
+             xmlns:resources="using:Vertigo.Client.UI.Resources"
              xmlns:models="using:Vertigo.Contracts.Models"
              x:Class="Vertigo.Client.UI.Views.LobbyView"
-             x:DataType="vm:LobbyViewModel"
-             x:CompileBindings="True">
-    <UserControl.Styles>
-        <Style Selector="TextBlock.chat-notice">
-            <Setter Property="Foreground" Value="{DynamicResource ColorError}"/>
-            <Setter Property="FontStyle" Value="Italic"/>
-        </Style>
-    </UserControl.Styles>
-    <ScrollViewer Background="{DynamicResource ColorCanvas}"
-                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel MaxWidth="{DynamicResource ContentMaxWidth}"
-                    Margin="{DynamicResource MarginScreen}" Spacing="{DynamicResource Space16}">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <StackPanel Spacing="6">
-                    <TextBlock Classes="vertigo-title" TextWrapping="Wrap" Text="{Binding RoomTitleText}"/>
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBlock Text="{Binding CodeTitleText}" VerticalAlignment="Center"/>
-                        <Border Background="{DynamicResource ColorInfoBackground}"
-                                BorderBrush="{DynamicResource ColorSnesBlue}" BorderThickness="1"
-                                CornerRadius="{DynamicResource RadiusSmall}" Padding="12,6">
-                            <TextBlock Text="{Binding LobbyCode}" FontSize="20" FontWeight="Bold"
-                                       FontFamily="{DynamicResource FontMono}"/>
-                        </Border>
-                    </StackPanel>
-                </StackPanel>
-                <Button Grid.Column="1" Classes="vertigo-button danger" TabIndex="0"
-                        Command="{Binding LeaveCommand}" Content="{Binding LeaveText}"
-                        IsEnabled="{Binding !IsBusy}"
-                        AutomationProperties.Name="{Binding LeaveText}"/>
-            </Grid>
-            <ContentControl Classes="vertigo-message"
-                            IsVisible="{Binding HasError}"
-                            AutomationProperties.Name="{Binding ErrorHeadingText}"
-                            AutomationProperties.LiveSetting="Assertive">
-                <StackPanel Spacing="{DynamicResource Space4}">
-                    <TextBlock Classes="vertigo-field-error" Text="{Binding ErrorHeadingText}"/>
-                    <TextBlock Classes="vertigo-message-text" Text="{Binding ErrorMessage}"/>
-                </StackPanel>
-            </ContentControl>
-            <Grid ColumnDefinitions="1.05*,0.9*,1.2*" ColumnSpacing="16" MinHeight="480">
-                <Border Grid.Column="0" Classes="vertigo-lobby-panel">
-                    <StackPanel Spacing="12">
-                        <TextBlock Classes="vertigo-section" Text="{Binding MembersTitleText}"/>
-                        <TextBlock Text="{Binding MembersDescriptionText}"
-                                   Foreground="{DynamicResource ColorTextSecondary}" TextWrapping="Wrap"/>
-                        <ItemsControl ItemsSource="{Binding MemberRows}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="presentation:LobbyMemberRow">
-                                    <Border BorderBrush="{DynamicResource ColorDivider}" BorderThickness="0,0,0,1"
-                                            Padding="6,12">
-                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                                            <Image Width="28" Height="28" Source="{Binding Avatar}"/>
-                                            <StackPanel Grid.Column="1" Spacing="4">
-                                                <TextBlock Text="{Binding Username}" FontWeight="SemiBold"
-                                                           TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding RoleText}" FontSize="12"
-                                                           Foreground="{DynamicResource ColorTextSecondary}"/>
-                                            </StackPanel>
-                                            <Border Grid.Column="2" Classes="vertigo-status"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Classes="vertigo-status-text"
-                                                           Text="{Binding ReadyText}"/>
-                                            </Border>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <Button Classes="vertigo-button neutral" Content="{Binding InvitePicker.OpenText}"
-                                Command="{Binding InvitePicker.ToggleCommand}"
-                                IsVisible="{Binding InvitePicker.CanInvite}"/>
-                        <StackPanel IsVisible="{Binding InvitePicker.IsOpen}" Spacing="8">
-                            <ListBox Classes="vertigo-list" MaxHeight="220"
-                                     ItemsSource="{Binding InvitePicker.Page.Items}"
-                                     SelectedItem="{Binding InvitePicker.Selected, Mode=TwoWay}"
-                                     AutomationProperties.Name="{Binding InvitePicker.OpenText}">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate x:DataType="models:FriendEntry">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Image Width="28" Height="28"
-                                                   Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
-                                            <TextBlock Text="{Binding Username}" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                            <Button Classes="vertigo-button secondary" Content="{Binding InvitePicker.InviteText}"
-                                    Command="{Binding InvitePicker.InviteCommand}"/>
-                            <Button Classes="vertigo-button neutral" Content="{Binding InvitePicker.LoadMoreText}"
-                                    Command="{Binding InvitePicker.Page.LoadMoreCommand}"
-                                    IsVisible="{Binding InvitePicker.Page.HasMore}"/>
-                            <ContentControl Classes="vertigo-message error"
-                                            IsVisible="{Binding InvitePicker.Page.Error,
-                                                Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                            AutomationProperties.LiveSetting="Polite">
-                                <TextBlock Classes="vertigo-message-text" Text="{Binding InvitePicker.Page.Error}"/>
-                            </ContentControl>
-                            <ContentControl Classes="vertigo-message error"
-                                            IsVisible="{Binding InvitePicker.ErrorMessage,
-                                                Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                                            AutomationProperties.LiveSetting="Polite">
-                                <TextBlock Classes="vertigo-message-text" Text="{Binding InvitePicker.ErrorMessage}"/>
-                            </ContentControl>
+             x:DataType="vm:LobbyViewModel" x:CompileBindings="True"
+             SizeChanged="OnLobbySizeChanged">
+    <UserControl.Resources>
+        <resources:AvatarImageConverter x:Key="AvatarImage"/>
+    </UserControl.Resources>
+    <Grid RowDefinitions="Auto,*">
+        <Border Classes="home-header">
+            <Grid x:Name="gridLobbyHeader" MaxWidth="1560" ColumnDefinitions="*,Auto" ColumnSpacing="12"
+                  RowSpacing="8">
+                <StackPanel Spacing="3">
+                    <TextBlock Classes="vertigo-title lobby-header-text" Text="{Binding RoomTitleText}"/>
+                    <WrapPanel ItemSpacing="12" LineSpacing="4">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock Classes="lobby-header-text" Text="{Binding CodeTitleText}" VerticalAlignment="Center"/>
+                            <SelectableTextBlock Foreground="{DynamicResource ColorTextOnAccent}" FontWeight="Bold"
+                                                 Text="{Binding LobbyCode}" VerticalAlignment="Center"/>
                         </StackPanel>
-                    </StackPanel>
-                </Border>
-                <Border Grid.Column="1" Classes="vertigo-lobby-panel">
-                    <StackPanel Spacing="16">
-                        <TextBlock Classes="vertigo-section" Text="{Binding PreparationTitleText}"/>
-                        <Path Height="116" Width="110" HorizontalAlignment="Center" Stretch="Uniform"
-                              Stroke="{DynamicResource ColorCoal}" StrokeThickness="1.5"
-                              Fill="{DynamicResource ColorInfoBackground}"
-                              Data="M 16,108 L 16,55 L 35,55 L 35,28 L 53,28 L 53,10 L 87,10 L 87,108 Z
-                                    M 8,108 L 102,108 M 25,66 L 29,66 M 25,77 L 29,77
-                                    M 44,39 L 48,39 M 44,51 L 48,51 M 62,24 L 76,24 M 62,40 L 76,40"/>
-                        <TextBlock Text="{Binding PreparationHintText}" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource ColorTextSecondary}"
-                                   TextAlignment="Center"/>
-                        <Border Background="{DynamicResource ColorSurfaceMuted}" Padding="10"
-                                CornerRadius="{DynamicResource RadiusSmall}">
-                            <StackPanel Spacing="7">
-                                <TextBlock Text="{Binding HostLabelText}" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding HostUsername}" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding MatchStatusText}" FontWeight="SemiBold"/>
+                        <Button x:Name="btnCopyLobbyCode" Classes="vertigo-button access-secondary" Click="OnCopyCode">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <Path Classes="vertigo-icon" Data="{StaticResource IconCopy}"/>
+                                <TextBlock Text="{Binding CopyText}"/>
+                            </StackPanel>
+                        </Button>
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                                    IsVisible="{Binding HasRoomDetails}">
+                            <Panel>
+                                <Path Classes="vertigo-icon" Stroke="{DynamicResource ColorTextOnAccent}"
+                                      Data="{StaticResource IconGlobe}" IsVisible="{Binding IsPublicRoom}"/>
+                                <Path Classes="vertigo-icon" Stroke="{DynamicResource ColorTextOnAccent}"
+                                      Data="{StaticResource IconLock}" IsVisible="{Binding IsPrivateRoom}"/>
+                            </Panel>
+                            <TextBlock Classes="lobby-header-text" Text="{Binding VisibilityText}"/>
+                        </StackPanel>
+                    </WrapPanel>
+                </StackPanel>
+                <WrapPanel x:Name="wrpLobbyTools" Grid.Column="1" ItemSpacing="8" LineSpacing="6" VerticalAlignment="Center">
+                    <Button Classes="vertigo-button access-secondary" Command="{Binding LeaveCommand}"
+                            IsEnabled="{Binding !IsBusy}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Path Classes="vertigo-icon" Data="{StaticResource IconExit}"/>
+                            <TextBlock Text="{Binding LeaveText}"/>
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+            </Grid>
+        </Border>
+        <Border Grid.Row="1" Classes="home-screen">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="24" MaxWidth="1560" Spacing="12">
+                    <TextBlock Classes="vertigo-label" Foreground="{DynamicResource ColorError}"
+                               TextWrapping="Wrap" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}"/>
+                    <TextBlock x:Name="txtClipboardStatus" Classes="vertigo-label" IsVisible="False"
+                               AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+                    <Grid x:Name="gridLobbyPanels" ColumnDefinitions="1.1*,*,1.4*" ColumnSpacing="16" RowSpacing="16">
+                        <Border Classes="access-form">
+                            <StackPanel Spacing="12">
+                                <TextBlock Classes="vertigo-section" Text="{Binding MembersTitleText}"/>
+                                <ItemsControl ItemsSource="{Binding MemberRows}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="presentation:LobbyMemberRow">
+                                            <Border Classes="lobby-list-row" Margin="0,0,0,6">
+                                                <Grid ColumnDefinitions="36,*" ColumnSpacing="10">
+                                                    <Image Width="36" Height="36" Source="{Binding Avatar}" VerticalAlignment="Top"/>
+                                                    <StackPanel Grid.Column="1" Spacing="3">
+                                                        <TextBlock Classes="vertigo-label" Text="{Binding Username}"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                        <WrapPanel ItemSpacing="7" LineSpacing="3">
+                                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                                <Path Classes="vertigo-icon" Data="{StaticResource IconBuilding}"
+                                                                      IsVisible="{Binding IsHost}"/>
+                                                                <TextBlock Classes="vertigo-secondary" Text="{Binding RoleText}"/>
+                                                            </StackPanel>
+                                                            <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding IsSelf}">
+                                                                <Path Classes="vertigo-icon" Data="{StaticResource IconUser}"/>
+                                                                <TextBlock Classes="vertigo-label" Text="{Binding SelfText}"/>
+                                                            </StackPanel>
+                                                        </WrapPanel>
+                                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                                            <Panel>
+                                                                <Path Classes="vertigo-icon" Data="{StaticResource IconReady}"
+                                                                      IsVisible="{Binding IsReady}"/>
+                                                                <Path Classes="vertigo-icon" Data="{StaticResource IconChecking}"
+                                                                      IsVisible="{Binding !IsReady}"/>
+                                                            </Panel>
+                                                            <TextBlock Classes="vertigo-secondary" Text="{Binding ReadyText}"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasFreePlaces}">
+                                    <Path Classes="vertigo-icon" Data="{StaticResource IconPeople}"/>
+                                    <TextBlock Classes="vertigo-secondary" Text="{Binding FreePlacesText}"/>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
-                        <Button Classes="vertigo-button secondary" TabIndex="1"
-                                Command="{Binding ToggleReadyCommand}"
-                                Content="{Binding ReadyActionText}" IsEnabled="{Binding CanPrepare}"/>
-                        <Button Classes="vertigo-button primary" TabIndex="2"
-                                IsVisible="{Binding IsHost}" IsEnabled="{Binding CanPrepare}"
-                                Command="{Binding StartMatchCommand}" Content="{Binding StartText}"/>
-                    </StackPanel>
-                </Border>
-                <Border Grid.Column="2" Classes="vertigo-lobby-panel">
-                    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12">
-                        <TextBlock Classes="vertigo-section" Text="{Binding ChatTitleText}"/>
-                        <ListBox x:Name="lstLobbyChat" Grid.Row="1" Classes="vertigo-list" TabIndex="3"
-                                 ItemsSource="{Binding Messages}"
-                                 MinHeight="260" MaxHeight="520"
-                                 AutomationProperties.Name="{Binding ChatTitleText}">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="presentation:MatchChatRow">
-                                    <StackPanel Margin="4,8" Spacing="3">
-                                        <TextBlock Text="{Binding Sender}" FontWeight="Bold"
-                                                   Foreground="{DynamicResource ColorSnesBlue}"/>
-                                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
-                                                   Classes.chat-notice="{Binding IsNotice}"/>
+                        <Border x:Name="brdPreparation" Grid.Column="1" Classes="access-form">
+                            <StackPanel Spacing="12">
+                                <TextBlock Classes="vertigo-section" Text="{Binding PreparationTitleText}"/>
+                                <TextBlock Classes="vertigo-secondary" TextWrapping="Wrap" Text="{Binding PreparationHintText}"/>
+                                <TextBlock Classes="vertigo-label" Text="{Binding MatchStatusText}" TextWrapping="Wrap"/>
+                                <Border Classes="lobby-list-row">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Panel>
+                                            <Path Classes="vertigo-icon" Data="{StaticResource IconReady}" IsVisible="{Binding IsReady}"/>
+                                            <Path Classes="vertigo-icon" Data="{StaticResource IconChecking}" IsVisible="{Binding !IsReady}"/>
+                                        </Panel>
+                                        <TextBlock Classes="vertigo-label" Text="{Binding MyReadyText}" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                        <TextBox Grid.Row="2" Classes="vertigo-input" TabIndex="4"
-                                 MaxLength="{x:Static models:MatchChatRules.MaximumLength}" AcceptsReturn="False"
-                                 Text="{Binding MessageText, Mode=TwoWay}"
-                                 PlaceholderText="{Binding MessagePlaceholderText}"
-                                 AutomationProperties.Name="{Binding MessagePlaceholderText}">
-                            <TextBox.KeyBindings>
-                                <KeyBinding Gesture="Enter" Command="{Binding SendMessageCommand}"/>
-                            </TextBox.KeyBindings>
-                        </TextBox>
-                        <Button Grid.Row="3" Classes="vertigo-button primary" TabIndex="5"
-                                Command="{Binding SendMessageCommand}"
-                                Content="{Binding SendText}"/>
+                                </Border>
+                                <Button Classes="vertigo-button lobby-action lobby-ready"
+                                        Classes.access-primary="{Binding !IsReady}"
+                                        Classes.access-secondary="{Binding IsReady}"
+                                        IsEnabled="{Binding CanPrepare}" Command="{Binding ToggleReadyCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Path Classes="vertigo-icon" Data="{StaticResource IconReady}"/>
+                                        <TextBlock Text="{Binding ReadyActionText}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="vertigo-button access-secondary lobby-action"
+                                        IsVisible="{Binding IsHost}" IsEnabled="{Binding CanStart}"
+                                        Command="{Binding StartMatchCommand}" Content="{Binding StartText}"/>
+                                <StackPanel DataContext="{Binding InvitePicker}" x:DataType="social:LobbyInvitePicker"
+                                            IsVisible="{Binding CanInvite, FallbackValue=False}" Spacing="8">
+                                    <Button Classes="vertigo-button access-secondary lobby-action" IsEnabled="{Binding !IsBusy}"
+                                            Command="{Binding ToggleCommand}" Content="{Binding OpenText}"/>
+                                    <StackPanel IsVisible="{Binding IsOpen}" Spacing="8">
+                                        <TextBlock Classes="vertigo-label" Text="{Binding Confirmation}" TextWrapping="Wrap"
+                                                   IsVisible="{Binding Confirmation, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                                   AutomationProperties.LiveSetting="Polite"/>
+                                        <TextBlock Foreground="{DynamicResource ColorError}" Text="{Binding ErrorMessage}" TextWrapping="Wrap"
+                                                   IsVisible="{Binding ErrorMessage, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+                                        <TextBlock Foreground="{DynamicResource ColorError}" Text="{Binding Page.Error}" TextWrapping="Wrap"
+                                                   IsVisible="{Binding Page.Error, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+                                        <TextBlock Classes="vertigo-secondary" Text="{Binding EmptyText}" TextWrapping="Wrap"
+                                                   IsVisible="{Binding IsEmpty}"/>
+                                        <TextBlock Classes="vertigo-secondary" Text="{Binding LoadingText}"
+                                                   IsVisible="{Binding Page.IsLoading}" AutomationProperties.LiveSetting="Polite"/>
+                                        <ProgressBar IsIndeterminate="True" IsVisible="{Binding Page.IsLoading}"/>
+                                        <ScrollViewer MaxHeight="220" HorizontalScrollBarVisibility="Disabled"
+                                                      IsVisible="{Binding HasAvailableFriends}">
+                                            <ItemsControl ItemsSource="{Binding Page.Items}" IsEnabled="{Binding !IsBusy}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="models:FriendEntry">
+                                                        <Border Classes="lobby-list-row" Margin="0,0,0,6">
+                                                            <Grid ColumnDefinitions="28,*" RowDefinitions="Auto,Auto"
+                                                                  ColumnSpacing="8" RowSpacing="6">
+                                                                <Image Width="28" Height="28" VerticalAlignment="Top"
+                                                                       Source="{Binding AvatarId, Converter={StaticResource AvatarImage}}"/>
+                                                                <StackPanel Grid.Column="1">
+                                                                    <TextBlock Classes="vertigo-label" Text="{Binding Username}"
+                                                                               TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Classes="vertigo-secondary" TextWrapping="Wrap"
+                                                                               Text="{Binding $parent[ItemsControl].((social:LobbyInvitePicker)DataContext).AvailableText}"/>
+                                                                </StackPanel>
+                                                                <Button Grid.Row="1" Grid.Column="1" Classes="vertigo-button access-secondary"
+                                                                        Content="{Binding $parent[ItemsControl].((social:LobbyInvitePicker)DataContext).InviteText}"
+                                                                        Command="{Binding $parent[ItemsControl].((social:LobbyInvitePicker)DataContext).InviteCommand}"
+                                                                        CommandParameter="{Binding}"/>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                        <WrapPanel ItemSpacing="6" LineSpacing="6">
+                                            <Button Classes="vertigo-button access-secondary" IsEnabled="{Binding !IsBusy}"
+                                                    Command="{Binding RefreshCommand}" Content="{Binding RefreshText}"/>
+                                            <Button Classes="vertigo-button access-secondary" IsEnabled="{Binding !IsBusy}"
+                                                    IsVisible="{Binding Page.HasMore}" Command="{Binding Page.LoadMoreCommand}"
+                                                    Content="{Binding LoadMoreText}"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="brdLobbyChat" Grid.Column="2" Classes="access-form">
+                            <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                                <TextBlock Classes="vertigo-section" Text="{Binding ChatTitleText}"/>
+                                <ScrollViewer x:Name="scrLobbyChat" Grid.Row="1" Focusable="True" MinHeight="140"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              AutomationProperties.Name="{Binding ChatTitleText}">
+                                    <Grid MinHeight="{Binding #scrLobbyChat.Viewport.Height}">
+                                        <ItemsControl x:Name="lstLobbyChat" VerticalAlignment="Bottom" ItemsSource="{Binding Messages}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="presentation:MatchChatRow">
+                                                    <Border Classes="lobby-list-row" Margin="0,0,0,6">
+                                                        <StackPanel Spacing="3">
+                                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                                                <TextBlock Classes="vertigo-label" Text="{Binding Sender}"
+                                                                           TextTrimming="CharacterEllipsis"/>
+                                                                <TextBlock Grid.Column="1" Classes="vertigo-secondary" Text="{Binding LocalTimeText}"/>
+                                                            </Grid>
+                                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
+                                                                       Classes.chat-notice="{Binding IsNotice}"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Grid>
+                                </ScrollViewer>
+                                <StackPanel Grid.Row="2" Spacing="4">
+                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                        <controls:ChatTextBox x:Name="txtLobbyMessage" Classes="vertigo-input"
+                                                              SendCommand="{Binding SendMessageCommand}"
+                                                              Text="{Binding MessageText, Mode=TwoWay}"
+                                                              PlaceholderText="{Binding MessagePlaceholderText}"
+                                                              AutomationProperties.Name="{Binding MessagePlaceholderText}"/>
+                                        <Button Grid.Column="1" Classes="vertigo-button access-primary"
+                                                Command="{Binding SendMessageCommand}" Content="{Binding SendText}"/>
+                                        <TextBlock Grid.Column="2" Classes="vertigo-secondary" VerticalAlignment="Center"
+                                                   Text="{Binding ChatLengthLabel}"/>
+                                    </Grid>
+                                    <TextBlock Classes="vertigo-secondary" TextWrapping="Wrap"
+                                               Text="{Binding ChatStatus}" IsVisible="{Binding HasChatStatus}"
+                                               AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                     </Grid>
-                </Border>
-            </Grid>
-        </StackPanel>
-    </ScrollViewer>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </Grid>
 </UserControl>

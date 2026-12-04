@@ -76,6 +76,10 @@ public partial class AccessView : UserControl
             scrollAccessContent.Offset = default;
             Dispatcher.UIThread.Post(FocusUsername);
         }
+        else if (args.PropertyName == nameof(AccessViewModel.IsVerificationOpen))
+        {
+            Dispatcher.UIThread.Post(FocusUsername);
+        }
         else if (args.PropertyName == nameof(AccessViewModel.IsClosing) && _access?.IsClosing == true)
         {
             btnConnectionSettings.Flyout?.Hide();
@@ -93,8 +97,15 @@ public partial class AccessView : UserControl
     {
         if (_access is { IsClosing: false } access)
         {
-            TextBox username = access.IsRegistering ? txtRegisterUsername : txtAccessUsername;
-            username.Focus();
+            if (access.IsVerificationOpen)
+            {
+                verificationForm.FocusCode();
+            }
+            else
+            {
+                TextBox username = access.IsRegistering ? txtRegisterUsername : txtAccessUsername;
+                username.Focus();
+            }
         }
     }
 

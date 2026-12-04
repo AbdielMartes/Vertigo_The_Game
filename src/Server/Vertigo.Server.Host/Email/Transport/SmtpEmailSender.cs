@@ -58,6 +58,7 @@ internal sealed class SmtpEmailSender : IEmailSender
             socket.Connect(_settings.Host, _settings.Port);
             deadline.Token.ThrowIfCancellationRequested();
             using SmtpClient client = new() { Timeout = (int)timeout.TotalMilliseconds };
+            ConfigureServerCertificateValidation(client, _settings, deadline.Token);
             client.Connect(socket, _settings.Host, _settings.Port, GetSecurity(), deadline.Token);
             if (_settings.Security != SmtpTransportSecurity.DevelopmentLoopback)
             {
@@ -86,6 +87,16 @@ internal sealed class SmtpEmailSender : IEmailSender
         }
     }
 
+    internal static void ConfigureServerCertificateValidation(SmtpClient client, SmtpSettings settings,
+        CancellationToken deadline)
+    {
+        if (GmailCertificateRevocation.AppliesTo(settings, OperatingSystem.IsMacOS()))
+        {
+            client.ServerCertificateValidationCallback = (_, certificate, chain, errors) =>
+                GmailCertificateRevocation.Validate((certificate, chain, errors), deadline);
+        }
+    }
+
     private MimeMessage BuildMessage(EmailMessage message)
     {
         MimeMessage mimeMessage = new();
@@ -98,8 +109,23 @@ internal sealed class SmtpEmailSender : IEmailSender
             TextBody = message.Content.PlainText,
             HtmlBody = message.Content.Html
         };
+        if (message.Content.IncludesBrandIllustration)
+        {
+            AddBrandIllustration(body);
+        }
+
         mimeMessage.Body = body.ToMessageBody();
         return mimeMessage;
+    }
+
+    private static void AddBrandIllustration(BodyBuilder body)
+    {
+        const string FileName = "VerificationBlueprint.png";
+        const string ResourceName = "Vertigo.Server.Host.Email.Transport." + FileName;
+        using Stream illustration = typeof(SmtpEmailSender).Assembly.GetManifestResourceStream(ResourceName)
+            ?? throw new InvalidOperationException("The email illustration resource is unavailable.");
+        MimeEntity image = body.LinkedResources.Add(FileName, illustration, new ContentType("image", "png"));
+        image.ContentId = EmailContent.BrandIllustrationContentId;
     }
 
     private SecureSocketOptions GetSecurity()

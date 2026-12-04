@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Vertigo.Client.UI.ViewModels"
+             xmlns:views="using:Vertigo.Client.UI.Views"
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="Vertigo.Client.UI.Views.SettingsView"
              x:DataType="vm:SettingsViewModel"
@@ -36,6 +37,7 @@
                     </ContentControl>
                 </StackPanel>
             </Border>
+            <views:AccountSecurityView DataContext="{Binding Security}"/>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

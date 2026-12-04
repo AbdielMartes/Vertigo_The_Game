@@ -26,23 +26,17 @@ public sealed class RegisteredPlayerSessions
         _timeProvider = timeProvider;
     }
 
-    internal AuthenticatedSession Create(Player player)
+    internal AuthenticatedSession Create(Player player, Action<SessionToken> persist)
     {
         string sessionToken = _tokenGenerator.GenerateSessionToken();
         DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
         DateTime expiresAt = now.AddDays(SessionDurationDays);
-        SessionToken token = new()
+        persist(new SessionToken
         {
             PlayerId = player.PlayerId,
             TokenValue = HashToken(sessionToken),
             ExpiresAt = expiresAt
-        };
-
-        bool isCreated = _sessionTokens.CreateSessionToken(token);
-        if (!isCreated)
-        {
-            throw new InvalidOperationException("The session could not be persisted.");
-        }
+        });
 
         return new AuthenticatedSession
         {

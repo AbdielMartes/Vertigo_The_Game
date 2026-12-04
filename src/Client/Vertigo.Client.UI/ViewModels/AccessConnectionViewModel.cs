@@ -105,7 +105,8 @@ public sealed class AccessConnectionViewModel : ObservableObject, IDisposable
     public string VerifiedText => _ui.Text.Get("Connection.Verified");
     public string SaveText => _ui.Text.Get("Connection.SaveSettings");
     public string CancelText => _ui.Text.Get("Connection.Cancel");
-    public bool IsVerified => _connection.Destination is not null;
+    internal ServerDestination? VerifiedDestination => _connection.Destination;
+    public bool IsVerified => VerifiedDestination is not null;
     public bool CanAuthenticate => IsVerified && !_isChangingConnection;
     public bool ShowSetup => !IsVerified;
     public bool HostExternallyManaged => _externalHost is not null;

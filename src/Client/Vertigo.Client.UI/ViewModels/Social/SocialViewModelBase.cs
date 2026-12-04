@@ -41,8 +41,10 @@ public abstract class SocialViewModelBase : ObservableObject
     }
 
     protected async Task RunMutationAndRefreshAsync(long generation, Func<string, ClientResult<bool>> mutation,
-        (string ErrorKey, Func<Task> Refresh) presentation)
+        (string ErrorKey, Func<Task> Refresh) presentation, Action<string>? report = null)
     {
+        report ??= message => ErrorMessage = message;
+        report(string.Empty);
         IsBusy = true;
         bool refresh;
         try
@@ -52,7 +54,7 @@ public abstract class SocialViewModelBase : ObservableObject
             refresh = isCurrent && result.IsSuccess && result.Value;
             if (isCurrent && !refresh)
             {
-                ErrorMessage = Operation.Error(result, presentation.ErrorKey);
+                report(Operation.Error(result, presentation.ErrorKey));
             }
         }
         catch (Exception)
@@ -60,7 +62,7 @@ public abstract class SocialViewModelBase : ObservableObject
             refresh = Operation.IsCurrent(generation);
             if (refresh)
             {
-                ErrorMessage = Text.Get(presentation.ErrorKey);
+                report(Text.Get(presentation.ErrorKey));
             }
         }
         finally

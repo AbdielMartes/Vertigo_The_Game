@@ -698,6 +698,123 @@ public sealed class MatchViewModelTests
         Assert.Equal("Expulsaron a Rafa por votación.", Assert.Single(model.RecentMoves).Text);
     }
 
+    [Theory]
+    [InlineData("  Si\u0301, vamos.  ", "10/30", "")]
+    [InlineData("hello\nworld", "11/30", "Chat.InvalidCharacters")]
+    [InlineData("    ", "0/30", "")]
+    public void DraftMessage_UsesSharedValidationAndCounter(string input, string count, string status)
+    {
+        MatchViewModel model = CreateModel();
+        model.DraftMessage = input;
+
+        Assert.Equal(input, model.DraftMessage);
+        Assert.Equal(count, model.ChatLengthLabel);
+        Assert.Equal(status, model.ChatStatus);
+        Assert.Equal(status.Length > 0, model.HasChatStatus);
+    }
+
+    [Fact]
+    public void OversizedDraft_ResetsWithTheMatch()
+    {
+        MatchViewModel model = CreateModel();
+        model.Activate(Guid.NewGuid(), "ABC234");
+        model.DraftMessage = new string('a', MatchChatRules.MaximumInputLength + 1);
+        Assert.Equal("Chat.TooLong", model.ChatStatus);
+        Assert.Equal(">30/30", model.ChatLengthLabel);
+
+        model.Reset();
+
+        Assert.Empty(model.ChatStatus);
+        Assert.Equal("0/30", model.ChatLengthLabel);
+    }
+
+    [Fact]
+    public void ApplyBoard_OwnIdentityRemainsDuringAnotherTurnAndAfterRename()
+    {
+        Guid matchId = Guid.NewGuid();
+        Guid local = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        PlayerSession session = new(TimeProvider.System);
+        session.SetSession(new UserSession
+        {
+            PlayerId = local, Username = "Ana", Token = "test-token", ExpiresAt = DateTime.UtcNow.AddHours(1)
+        });
+        MatchViewModel model = new(new FakeTextLocalizer(), session, TimeProvider.System);
+        model.Activate(matchId, "ABC234");
+        MatchBoardPlayer localPlayer = new() { PlayerId = local, Username = "Ana" };
+        MatchBoardPlayer otherPlayer = new() { PlayerId = other, Username = "Beto" };
+        model.ApplyBoard(new MatchObservation
+        {
+            MatchId = matchId, Revision = 3, CurrentTurnPlayerId = local, Players = [localPlayer, otherPlayer]
+        });
+        Assert.True(model.OwnPlayer!.IsCurrentTurn);
+
+        model.ApplyBoard(new MatchObservation
+        {
+            MatchId = matchId, Revision = 4, CurrentTurnPlayerId = other,
+            Players = [new() { PlayerId = local, Username = "AnaNueva" }, otherPlayer]
+        });
+
+        MatchPlayerRow own = Assert.Single(model.Players, row => row.IsMe);
+        Assert.Equal("AnaNueva", own.Username);
+        Assert.False(own.IsCurrentTurn);
+        Assert.Equal(other, Assert.Single(model.Players, row => row.IsCurrentTurn).PlayerId);
+    }
+
+    [Fact]
+    public void ApplyBoard_AuthoritativeExpulsionKeepsKnownParticipantWithoutAnAction()
+    {
+        MatchViewModel model = CreateModel();
+        Guid matchId = Guid.NewGuid();
+        Guid host = Guid.NewGuid();
+        Guid peer = Guid.NewGuid();
+        MatchBoardPlayer active = new() { PlayerId = host, Username = "Ana" };
+        model.Activate(matchId, "ABC234");
+        model.ApplyBoard(new MatchObservation
+        {
+            MatchId = matchId, Revision = 3, CurrentTurnPlayerId = host,
+            Players = [active, new() { PlayerId = peer, Username = "Beto" }]
+        });
+
+        model.ApplyBoard(new MatchObservation
+        {
+            MatchId = matchId, Revision = 4, CurrentTurnPlayerId = host, Players = [active],
+            ExpelledPlayerIds = [peer], ExpelledByVotePlayerIds = [peer]
+        });
+
+        MatchPlayerRow expelled = Assert.Single(model.Players, row => row.IsUnavailable);
+        Assert.Equal(peer, expelled.PlayerId);
+        Assert.Equal("Match.Player.Expelled", expelled.StatusText);
+        Assert.False(expelled.HasVoteButton);
+        Assert.False(expelled.IsCurrentTurn);
+    }
+
+    [Fact]
+    public void ApplyBoard_MasterPlanWithZeroUses_ShowsSpentOnlyAfterAnAuthorizedMove()
+    {
+        MatchViewModel model = CreateModel();
+        Guid local = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        model.Activate(matchId, "ABC234");
+        MatchObservation board = new()
+        {
+            MatchId = matchId, Revision = 1, CurrentTurnPlayerId = local,
+            Players = [new MatchBoardPlayer { PlayerId = local, Username = "Ana" }]
+        };
+        MatchPrivateHand hand = new() { MatchId = matchId, PlayerId = local };
+        Assert.True(model.ApplyBoardAndHand(board, hand));
+        Assert.Equal("Match.Action.Unavailable", model.MasterPlanStatusText);
+
+        board.Revision = 2;
+        board.RecentMoves = [new MatchBoardMove
+        {
+            Revision = 2, PlayerId = local, ActionKind = MatchBoardActionKind.MasterPlan,
+            CardNumbers = [30, 32], PilePosition = 1
+        }];
+        Assert.True(model.ApplyBoardAndHand(board, hand));
+        Assert.Equal("Match.Action.Spent", model.MasterPlanStatusText);
+    }
+
     private static MatchViewModel CreateModel()
     {
         return new MatchViewModel(new FakeTextLocalizer());

@@ -438,7 +438,7 @@ public sealed class MatchSyncLongGameNetTcpTests
             _factory = server.CreateDuplexFactory<ILobbyService>(new Callbacks());
             for (int index = 0; index < playerCount; index++)
             {
-                AuthenticatedSession session = index == 0 && host is not null ? host : server.Guests.Create();
+                AuthenticatedSession session = index == 0 ? host ?? server.RegisterPlayer() : server.Guests.Create();
                 _players.Add(new PlayerChannel(session, _factory.CreateChannel()));
             }
         }

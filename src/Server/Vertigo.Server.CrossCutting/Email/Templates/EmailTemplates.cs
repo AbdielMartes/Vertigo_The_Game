@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Resources;
 using Vertigo.Server.CrossCutting.Email.Models;
 
@@ -7,34 +6,60 @@ namespace Vertigo.Server.CrossCutting.Email.Templates;
 
 public sealed class EmailTemplates
 {
-    private const string Brand = "Vértigo";
-    private static readonly ResourceManager Resources = new(
+    private readonly ResourceManager _resources = new(
         "Vertigo.Server.CrossCutting.Email.Templates.Strings", typeof(EmailTemplates).Assembly);
 
     public EmailContent Render(EmailTemplate template, CultureInfo culture, string? verificationCode = null)
     {
+        return RenderContent(template, culture, (verificationCode, null));
+    }
+
+    public EmailContent RenderVerification(EmailTemplate template, CultureInfo culture,
+        (string Code, int ValidityMinutes) verification)
+    {
+        return RenderContent(template, culture, (verification.Code, verification.ValidityMinutes));
+    }
+
+    private EmailContent RenderContent(EmailTemplate template, CultureInfo culture,
+        (string? Code, int? ValidityMinutes) verification)
+    {
         ArgumentNullException.ThrowIfNull(culture);
+        string? verificationCode = verification.Code;
         ValidateCode(template, verificationCode);
 
         string subject = GetText($"{template}.Subject", culture);
         string description = GetText($"{template}.Description", culture);
+        string label = GetText(verificationCode is null ? "Email.SecurityNotice" : "Email.Verification", culture);
+        string signOff = GetText("Email.SignOff", culture);
         string footer = GetText("Email.Footer", culture);
-        string plainText = $"{Brand}\n\n{subject}\n\n{description}";
-        string htmlBody = $"<p>{WebUtility.HtmlEncode(description)}</p>";
+        string language = culture.TwoLetterISOLanguageName == "en" ? "en" : "es";
+        string plainText = $"{EmailLayout.Brand}\n\n{subject}\n\n{description}";
+        string htmlBody = EmailLayout.Description(description);
 
         if (verificationCode is not null)
         {
-            string codeLabel = GetText("Verification.CodeLabel", culture);
-            string warning = GetText("Verification.Warning", culture);
-            plainText += $"\n\n{codeLabel}\n{verificationCode}\n\n{warning}";
-            htmlBody += BuildVerificationBlock(codeLabel, verificationCode, warning);
+            (string PlainText, string Html) proof = BuildVerificationContent(
+                (verificationCode, verification.ValidityMinutes), culture);
+            plainText += proof.PlainText;
+            htmlBody += proof.Html;
         }
 
-        plainText += $"\n\n{footer}\n";
-        htmlBody += $"""<p style="margin:24px 0 0;color:#1E1F22">{WebUtility.HtmlEncode(footer)}</p>""";
-        string language = culture.TwoLetterISOLanguageName == "en" ? "en" : "es";
-        string html = BuildLayout(language, subject, htmlBody);
-        return new EmailContent(subject, plainText, html);
+        plainText += $"\n\n{signOff}\n{footer}\n\n{EmailLayout.Brand}\n";
+        htmlBody += EmailLayout.SignOff(signOff, footer);
+        string html = EmailLayout.Render((language, label, subject), htmlBody);
+        return new EmailContent(subject, plainText, html) { IncludesBrandIllustration = true };
+    }
+
+    private (string PlainText, string Html) BuildVerificationContent(
+        (string Code, int? ValidityMinutes) verification, CultureInfo culture)
+    {
+        string label = GetText("Verification.CodeLabel", culture);
+        string warning = GetText("Verification.Warning", culture);
+        string? duration = verification.ValidityMinutes is int minutes
+            ? string.Format(culture, GetText("Verification.Expiry", culture), minutes) : null;
+        string plainDuration = duration is null ? string.Empty : $"\n\n{duration}";
+        return ($"\n\n{label}\n{verification.Code}{plainDuration}\n\n{warning}",
+            EmailLayout.Verification((label, verification.Code, duration), warning));
     }
 
     private static void ValidateCode(EmailTemplate template, string? verificationCode)
@@ -60,37 +85,19 @@ public sealed class EmailTemplates
         }
     }
 
-    private static string GetText(string key, CultureInfo culture)
+    public string ResolveVerificationText(string messageKey, CultureInfo culture)
     {
-        return Resources.GetString(key, culture)
+        if (!messageKey.StartsWith("Verification.Outcome.", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("A verification outcome key is required.", nameof(messageKey));
+        }
+
+        return GetText(messageKey, culture);
+    }
+
+    private string GetText(string key, CultureInfo culture)
+    {
+        return _resources.GetString(key, culture)
             ?? throw new InvalidOperationException($"Missing email resource {key}.");
-    }
-
-    private static string BuildVerificationBlock(string codeLabel, string verificationCode, string warning)
-    {
-        return $"""
-            <p>{WebUtility.HtmlEncode(codeLabel)}<br>
-            <strong style="color:#2B6CB0;font-size:24px">{WebUtility.HtmlEncode(verificationCode)}</strong></p>
-            <p>{WebUtility.HtmlEncode(warning)}</p>
-            """;
-    }
-
-    private static string BuildLayout(string language, string subject, string htmlBody)
-    {
-        return $"""
-            <!doctype html>
-            <html lang="{language}"><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>{WebUtility.HtmlEncode(subject)}</title></head>
-            <body style="background:#D3D3D8;color:#1E1F22;font-family:Arial,sans-serif;padding:16px">
-            <table role="presentation" align="center" width="100%"
-                style="max-width:560px;background:#FFFFFF;border-collapse:collapse">
-            <tr><td style="background:#1E1F22;color:#FFFFFF;padding:20px;font-size:22px">
-            <strong>{WebUtility.HtmlEncode(Brand)}</strong></td></tr>
-            <tr><td style="padding:24px;line-height:1.5">
-            <h1 style="margin:0;font-size:24px">{WebUtility.HtmlEncode(subject)}</h1>
-            {htmlBody}
-            </td></tr></table></body></html>
-            """;
     }
 }

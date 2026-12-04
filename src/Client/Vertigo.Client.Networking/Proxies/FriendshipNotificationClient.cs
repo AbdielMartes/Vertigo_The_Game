@@ -42,10 +42,12 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
         remove => _lobbyInvitationWithdrawn -= value;
     }
 
+    public event EventHandler? ConnectionLost;
+
     public FriendshipNotificationClient(IClientTransportSource transport)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
-        _channels = new(_transport, (ServiceEndpoints.FriendshipNotificationServicePath, CreateCallback, null));
+        _channels = new(_transport, (ServiceEndpoints.FriendshipNotificationServicePath, CreateCallback, OnConnectionLost));
     }
 
     public bool Subscribe(string sessionToken)
@@ -133,6 +135,11 @@ public sealed class FriendshipNotificationClient : IFriendshipNotificationClient
         {
             _lobbyInvitationWithdrawn?.Invoke(origin, notification);
         }
+    }
+
+    private void OnConnectionLost(FriendshipCallbackHandler origin)
+    {
+        ConnectionLost?.Invoke(origin, EventArgs.Empty);
     }
 
     private bool IsCurrentOrigin(FriendshipCallbackHandler origin)

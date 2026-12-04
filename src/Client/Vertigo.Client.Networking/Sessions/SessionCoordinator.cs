@@ -29,6 +29,47 @@ public sealed class SessionCoordinator : ISessionCoordinator
         return Authenticate(() => _authClient.Login(request));
     }
 
+    public ClientResult<SignInStep> BeginSignIn(LoginCredentials request) =>
+        RunVerifiedAccess(() => _authClient.BeginSignIn(request));
+
+    public ClientResult<SignInStep> ConfirmSignIn(AccessConfirmation request) =>
+        RunVerifiedAccess(() => _authClient.ConfirmSignIn(request));
+
+    public ClientResult<AccessChallenge> ResendAccess(Guid operationId) => _authClient.ResendAccess(operationId);
+
+    public ClientResult<bool> CancelAccess(Guid operationId) => _authClient.CancelAccess(operationId);
+
+    public void InvalidatePendingAccess()
+    {
+        lock (_syncRoot)
+        {
+            _authenticationRevision++;
+        }
+    }
+
+    private ClientResult<SignInStep> RunVerifiedAccess(Func<ClientResult<SignInStep>> call)
+    {
+        using TransportOperation? reservation = _connection?.TryReserveAccess();
+        if (_connection is not null && reservation is null)
+        {
+            return ClientResult<SignInStep>.TechnicalFailure(FailureKind.ConfigurationFailure);
+        }
+
+        var attempt = BeginSessionOperation();
+        ClientResult<SignInStep> result = call();
+        if (result.IsSuccess && result.Value?.Session is UserSession session)
+        {
+            ClientResult<UserSession> applied = ApplySession(ClientResult<UserSession>.Success(session), attempt);
+            if (!applied.IsSuccess)
+            {
+                _authClient.DiscardSession(session.Token);
+                return ClientResult<SignInStep>.TechnicalFailure(applied.Failure);
+            }
+        }
+
+        return result;
+    }
+
     public ClientResult<UserSession> ResumeSession(string token)
     {
         return Authenticate(() => _authClient.ResumeSession(token), token);

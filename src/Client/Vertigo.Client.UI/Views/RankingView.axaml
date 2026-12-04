@@ -1,79 +1,131 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Vertigo.Client.UI.ViewModels"
              xmlns:rows="using:Vertigo.Client.UI.ViewModels.Presentation"
              xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="Vertigo.Client.UI.Views.RankingView"
              x:DataType="vm:RankingViewModel"
              x:CompileBindings="True">
-    <Border Classes="vertigo-screen" Padding="{DynamicResource MarginScreen}">
-        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="{DynamicResource Space12}" MaxWidth="900">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-                <Button Classes="vertigo-button neutral" Content="{Binding BackText}" Command="{Binding BackCommand}"/>
-                <TextBlock Grid.Column="1" Classes="vertigo-title"
-                           VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding Title}"/>
-                <Button Grid.Column="2" Classes="vertigo-button neutral" Content="{Binding RefreshText}"
-                        Command="{Binding RefreshCommand}"/>
+    <UserControl.Resources>
+        <DataTemplate x:Key="PodiumRow" x:DataType="rows:RankingRow">
+            <Button Classes="vertigo-button neutral"
+                    Margin="{DynamicResource PaddingStatus}"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Bottom"
+                    AutomationProperties.Name="{Binding Username}"
+                    Command="{Binding $parent[ItemsControl].((vm:RankingViewModel)DataContext).OpenProfileCommand}"
+                    CommandParameter="{Binding PlayerId}">
+                <StackPanel Spacing="{DynamicResource Space4}" HorizontalAlignment="Stretch">
+                    <Image Width="40" Height="40" Source="{Binding Avatar}"/>
+                    <TextBlock Classes="vertigo-label" TextAlignment="Center" Text="{Binding Username}"/>
+                    <TextBlock TextAlignment="Center" TextWrapping="Wrap">
+                        <Run Text="{Binding FloorsBuilt}"/><Run Text=" "/>
+                        <Run Text="{Binding $parent[ItemsControl].((vm:RankingViewModel)DataContext).FloorsText}"/>
+                    </TextBlock>
+                    <TextBlock TextAlignment="Center" TextWrapping="Wrap">
+                        <Run Text="{Binding MatchesWon}"/><Run Text=" "/>
+                        <Run Text="{Binding $parent[ItemsControl].((vm:RankingViewModel)DataContext).WinsText}"/>
+                    </TextBlock>
+                    <Border Classes="podium"
+                            Classes.gold="{Binding IsFirst}"
+                            Classes.silver="{Binding IsSecond}"
+                            Classes.bronze="{Binding IsThird}">
+                        <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{DynamicResource Space8}"
+                              HorizontalAlignment="Center">
+                            <Path Classes="podium-building" Data="{StaticResource IconBuilding}"/>
+                            <TextBlock Grid.Column="1" Classes="vertigo-section"
+                                       VerticalAlignment="Center" Text="{Binding Position}"/>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+        <DataTemplate x:Key="RankingEntryRow" x:DataType="rows:RankingRow">
+            <Grid ColumnDefinitions="34,32,*,68,68" ColumnSpacing="{DynamicResource Space8}"
+                  Margin="{DynamicResource PaddingStatus}">
+                <TextBlock Classes="vertigo-table-number" Text="{Binding Position}"/>
+                <Image Grid.Column="1" Width="30" Height="30" Source="{Binding Avatar}"/>
+                <TextBlock Grid.Column="2" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" Text="{Binding Username}"/>
+                <TextBlock Grid.Column="3" Classes="vertigo-table-number" Text="{Binding MatchesWon}"/>
+                <TextBlock Grid.Column="4" Classes="vertigo-table-number" Text="{Binding FloorsBuilt}"/>
             </Grid>
-            <ComboBox Grid.Row="1" Classes="vertigo-input" IsVisible="{Binding HasScopes}"
-                      ItemsSource="{Binding ScopeLabels}"
-                      SelectedIndex="{Binding ScopeIndex, Mode=TwoWay}"
-                      AutomationProperties.Name="{Binding ScopeText}"/>
-            <ContentControl Grid.Row="2" Classes="vertigo-message status"
-                            IsVisible="{Binding Status, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                            AutomationProperties.LiveSetting="Polite">
-                <TextBlock Classes="vertigo-message-text" Text="{Binding Status}"/>
-            </ContentControl>
-            <Border Grid.Row="3" Classes="vertigo-card" Padding="{DynamicResource PaddingControl}">
-                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="{DynamicResource Space8}">
-                    <Grid ColumnDefinitions="28,32,*,75,75" ColumnSpacing="8" Margin="23,0,23,0">
-                        <TextBlock Grid.Column="2"
-                                   Classes="vertigo-secondary"
-                                   FontWeight="SemiBold"
-                                   Text="{Binding PlayerText}"/>
-                        <TextBlock Grid.Column="3"
-                                   Classes="vertigo-secondary"
-                                   FontWeight="SemiBold"
-                                   Text="{Binding WinsText}"
-                                   TextAlignment="Right"
-                                   TextWrapping="Wrap"/>
-                        <TextBlock Grid.Column="4"
-                                   Classes="vertigo-secondary"
-                                   FontWeight="SemiBold"
-                                   Text="{Binding FloorsText}"
-                                   TextAlignment="Right"
-                                   TextWrapping="Wrap"/>
-                    </Grid>
-                    <ListBox Grid.Row="1" Classes="vertigo-list"
-                             ItemsSource="{Binding Rows}"
-                             SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="rows:RankingRow">
-                                <Border Padding="10">
-                                    <Grid ColumnDefinitions="28,32,*,75,75" ColumnSpacing="8">
-                                        <TextBlock Classes="vertigo-table-number" Text="{Binding Position}"/>
-                                        <Image Grid.Column="1" Width="32" Height="32" Source="{Binding Avatar}"/>
-                                        <TextBlock Grid.Column="2" Text="{Binding Username}" VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Grid.Column="3"
-                                                   Classes="vertigo-table-number"
-                                                   Text="{Binding MatchesWon}"/>
-                                        <TextBlock Grid.Column="4"
-                                                   Classes="vertigo-table-number"
-                                                   Text="{Binding FloorsBuilt}"/>
-                                    </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <Button Grid.Row="2" Classes="vertigo-button neutral" Content="{Binding LoadMoreText}"
-                            Command="{Binding FriendsPage.LoadMoreCommand}" IsVisible="{Binding FriendsPage.HasMore}"/>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Border Classes="home-screen">
+        <Grid RowDefinitions="Auto,*">
+            <Border Classes="home-header">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Space12}">
+                    <Button Classes="vertigo-button neutral icon-button"
+                            AutomationProperties.Name="{Binding BackText}"
+                            ToolTip.Tip="{Binding BackText}"
+                            Command="{Binding BackCommand}">
+                        <Path Classes="vertigo-icon" Data="{StaticResource IconBack}"/>
+                    </Button>
+                    <TextBlock Grid.Column="1" Classes="vertigo-section"
+                               Foreground="{DynamicResource ColorTextOnDark}"
+                               VerticalAlignment="Center" Text="{Binding Title}"/>
                 </Grid>
             </Border>
-            <Button Grid.Row="4" HorizontalAlignment="Right" Classes="vertigo-button neutral"
-                    IsVisible="{Binding CanViewProfile}"
-                    Command="{Binding ViewProfileCommand}"
-                    Content="{Binding ViewProfileText}"/>
+            <ScrollViewer Grid.Row="1"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="900" Spacing="{DynamicResource Space12}" Margin="{DynamicResource MarginScreen}">
+                    <ListBox Classes="community-selectors"
+                             IsVisible="{Binding HasScopes}"
+                             AutomationProperties.Name="{Binding ScopeText}"
+                             ItemsSource="{Binding ScopeLabels}"
+                             SelectedIndex="{Binding ScopeIndex, Mode=TwoWay}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel ItemSpacing="{DynamicResource Space8}"/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                    </ListBox>
+                    <ContentControl Classes="vertigo-message status"
+                                    IsVisible="{Binding Status,
+                                        Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                                    AutomationProperties.LiveSetting="Polite">
+                        <TextBlock Classes="vertigo-message-text" Text="{Binding Status}"/>
+                    </ContentControl>
+                    <Button Classes="vertigo-button neutral"
+                            IsVisible="{Binding CanRetry}"
+                            Command="{Binding RefreshCommand}"
+                            Content="{Binding RefreshText}"/>
+                    <ItemsControl IsVisible="{Binding HasPodium}" ItemsSource="{Binding PodiumRows}"
+                                  ItemTemplate="{StaticResource PodiumRow}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
+                    <Border Classes="vertigo-card" IsVisible="{Binding HasRemainingRows}">
+                        <StackPanel Spacing="{DynamicResource Space8}">
+                            <Grid ColumnDefinitions="34,32,*,68,68"
+                                  ColumnSpacing="{DynamicResource Space8}" Margin="{DynamicResource PaddingStatus}">
+                                <TextBlock Grid.Column="2" Classes="vertigo-label" Text="{Binding PlayerText}"/>
+                                <TextBlock Grid.Column="3" Classes="vertigo-label" Text="{Binding WinsText}"/>
+                                <TextBlock Grid.Column="4" Classes="vertigo-label" Text="{Binding FloorsText}"/>
+                            </Grid>
+                            <ListBox Classes="vertigo-list"
+                                     ItemsSource="{Binding RemainingRows}"
+                                     SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                                     ItemTemplate="{StaticResource RankingEntryRow}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                            <Button Classes="vertigo-button neutral"
+                                    IsVisible="{Binding CanViewProfile}"
+                                    Command="{Binding ViewProfileCommand}"
+                                    Content="{Binding ViewProfileText}"/>
+                        </StackPanel>
+                    </Border>
+                    <Button Classes="vertigo-button neutral"
+                            IsVisible="{Binding FriendsPage.HasMore}"
+                            Command="{Binding FriendsPage.LoadMoreCommand}"
+                            Content="{Binding LoadMoreText}"/>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Border>
 </UserControl>

@@ -1,0 +1,148 @@
+using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Results;
+using Vertigo.Client.UI.Utilities.Localization.Services;
+using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
+using Vertigo.Client.UI.ViewModels.Social;
+using Vertigo.Client.UI.ViewModels.Utilities;
+using Vertigo.Contracts.Models;
+
+namespace Vertigo.Client.UnitTests.Social;
+
+public sealed class FriendsSearchTests
+{
+    [Fact]
+    public async Task Search_NewTermSupersedesPendingResult_AndDuplicateSearchIsSuppressed()
+    {
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FriendshipClient client = new();
+        client.Search = term =>
+        {
+            if (term == "First")
+            {
+                entered.SetResult();
+                Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            }
+
+            return ClientResult<List<PlayerSearchEntry>>.Success([Player(term)]);
+        };
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = " First ";
+        Task older = model.SearchCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await model.SearchCommand.ExecuteAsync(null);
+            model.SearchTerm = "Second";
+            await model.SearchCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await older.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("Second", Assert.Single(model.SearchResults).Username);
+        Assert.Equal(2, client.Searches);
+    }
+
+    [Fact]
+    public async Task SendRequest_KnownRelationsAndSuccessfulFirstRequest_PreventDuplicateCalls()
+    {
+        FriendshipClient client = new();
+        PlayerSearchEntry found = Player("Friend");
+        client.Search = _ => ClientResult<List<PlayerSearchEntry>>.Success([found]);
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = "Friend";
+        await model.SearchCommand.ExecuteAsync(null);
+        model.SelectedSearchPlayerId = found.PlayerId;
+
+        await model.SendRequestCommand.ExecuteAsync(null);
+        await model.SendRequestCommand.ExecuteAsync(null);
+
+        Assert.Equal(PlayerRelation.RequestSent, found.Relation);
+        Assert.Equal(1, client.Sends);
+        Assert.False(model.CanSendRequest);
+    }
+
+    [Fact]
+    public async Task Respond_FailedRequest_DoesNotSetTheFriendsOrSearchError()
+    {
+        FriendshipClient client = new();
+        FriendsViewModel model = CreateModel(client);
+        Guid senderId = Guid.NewGuid();
+        model.PendingRequests.Add(new FriendshipInvitationEntry { SenderId = senderId, SenderUsername = "Requester" });
+        model.PendingSenderId = senderId;
+
+        await model.AcceptCommand.ExecuteAsync(null);
+
+        Assert.NotEmpty(model.RequestError);
+        Assert.Empty(model.ErrorMessage);
+        Assert.Empty(model.SearchError);
+    }
+
+    private static FriendsViewModel CreateModel(FriendshipClient client)
+    {
+        PlayerSession session = new(TimeProvider.System);
+        session.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "Viewer", Token = Guid.NewGuid().ToString(),
+            ExpiresAt = DateTime.UtcNow.AddMinutes(5)
+        });
+        TextLocalizer localizer = new();
+        return new(client, new SocialOperation(session, new SessionGuard(session), new ClientErrorText(localizer)),
+            localizer);
+    }
+
+    private static PlayerSearchEntry Player(string name)
+    {
+        return new() { PlayerId = Guid.NewGuid(), Username = name };
+    }
+
+    private sealed class SessionGuard(PlayerSession session) : ISessionGuard
+    {
+        public bool HasActiveSession() => session.IsAuthenticated;
+        public bool IsCurrent(long generation) => session.IsCurrent(generation);
+        public string? TakeInvalidationMessage() => null;
+        public void Invalidate(long? generation = null, string? messageKey = null) =>
+            throw new InvalidOperationException("Unexpected session invalidation.");
+    }
+
+    private sealed class FriendshipClient : IFriendshipClient
+    {
+        private int _searches;
+        internal int Searches => _searches;
+        internal int Sends { get; private set; }
+        internal Func<string, ClientResult<List<PlayerSearchEntry>>> Search { get; set; } =
+            _ => ClientResult<List<PlayerSearchEntry>>.Success([]);
+
+        public ClientResult<List<PlayerSearchEntry>> SearchPlayers(string searchTerm, string sessionToken)
+        {
+            Interlocked.Increment(ref _searches);
+            return Search(searchTerm);
+        }
+
+        public ClientResult<PlayerRelation> SendFriendRequest(Guid targetPlayerId, string sessionToken)
+        {
+            Sends++;
+            return ClientResult<PlayerRelation>.Success(PlayerRelation.RequestSent);
+        }
+
+        public ClientResult<bool> RespondToFriendship(Guid senderPlayerId, bool accept, string sessionToken) =>
+            ClientResult<bool>.TechnicalFailure(FailureKind.ServerUnreachable);
+        public ClientResult<bool> RemoveFriendship(Guid otherPlayerId, string sessionToken) =>
+            throw new NotSupportedException();
+        public ClientResult<List<FriendEntry>> GetFriends(string sessionToken) =>
+            throw new NotSupportedException();
+        public ClientResult<List<FriendshipInvitationEntry>> GetPendingFriendRequests(string sessionToken) =>
+            throw new NotSupportedException();
+        public ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>> GetFriendsPage(
+            DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken) =>
+            throw new NotSupportedException();
+        public ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>>
+            GetPendingFriendRequestsPage(DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken) =>
+            throw new NotSupportedException();
+    }
+}

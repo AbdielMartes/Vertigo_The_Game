@@ -9,6 +9,7 @@ public static class ServiceMessageKeys
     public const string InvalidRegistrationData = "RegisterAccount.ValidationSummary";
     public const string LobbyNotFound = "ROOM_NOT_FOUND";
     public const string LobbyFull = "ROOM_FULL";
+    public const string LobbyRegisteredHostRequired = "Lobby.RegisteredHostRequired";
     public const string LobbyAlreadyStarted = "MSG-ROOM-009";
     public const string InvalidLobbyCapacity = "MSG-ROOM-011";
     public const string RankingCountryRequired = "Ranking.CountryRequired";
@@ -33,6 +34,9 @@ public static class ServiceMessageKeys
     public const string MatchNotActive = "Match.Error.NotActive";
 
     public const string Unauthorized = "Authentication.Unauthorized";
+    public const string ChatEmpty = "Chat.Empty";
+    public const string ChatTooLong = "Chat.TooLong";
+    public const string ChatInvalidCharacters = "Chat.InvalidCharacters";
     public const string ChatLanguageBlocked = "Chat.LanguageBlocked";
     public const string LobbyChatNotAllowed = "Lobby.ChatNotAllowed";
 
@@ -58,4 +62,6 @@ public static class ServiceMessageKeys
     public const string MatchRecycleModuleNotBlocked = "Match.Error.RecycleModuleNotBlocked";
     public const string MatchInversionUnavailable = "Match.Error.InversionUnavailable";
     public const string MatchInvalidInversion = "Match.Error.InvalidInversion";
+
+    public const string AccessVerificationRequired = "Access.Verification.Required";
 }

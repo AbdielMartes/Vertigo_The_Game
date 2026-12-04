@@ -68,6 +68,7 @@ public sealed class SessionIdentityResolver : ISessionIdentityResolver
                 {
                     identity = new SessionIdentity(session.PlayerId, session.Player.Username, false)
                     {
+                        SessionId = session.TokenId,
                         AvatarId = session.Player.AvatarId
                     };
                 }

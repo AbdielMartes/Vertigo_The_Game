@@ -1,115 +1,69 @@
 using CoreWCF;
-using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
-using Vertigo.Registration;
-using Vertigo.Server.CrossCutting.Security.Interfaces;
-using Vertigo.Server.DataAccess.Entities.Identity;
-using Vertigo.Server.DataAccess.Repositories;
-using Vertigo.Server.DataAccess.Repositories.Interfaces;
-using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
+using Vertigo.Server.PlayerManagement.Authentication.Verification;
+using Vertigo.Server.PlayerManagement.Registration.Security;
 
 namespace Vertigo.Server.PlayerManagement.Registration.Services;
 
 [ServiceBehavior(InstanceContextMode = InstanceContextMode.PerCall, ConcurrencyMode = ConcurrencyMode.Single)]
 public class AccountService : IAccountService
 {
-    private readonly IPlayerRepository _playerRepository;
-    private readonly IPasswordHasher _passwordHasher;
-    private readonly AccountPasswordService _passwordService;
-    private readonly ISessionIdentityResolver _sessions;
+    private readonly PlayerProfileService _profiles;
+    private readonly VerifiedAccessService? _access;
+    private readonly AccountSecurityService? _security;
 
-    public AccountService(
-        IPlayerRepository playerRepository,
-        IPasswordHasher passwordHasher,
-        AccountPasswordService passwordService,
-        ISessionIdentityResolver sessions)
+    public AccountService(PlayerProfileService profiles, VerifiedAccessService? access = null,
+        AccountSecurityService? security = null)
     {
-        _playerRepository = playerRepository;
-        _passwordHasher = passwordHasher;
-        _passwordService = passwordService;
-        _sessions = sessions;
+        _profiles = profiles;
+        _access = access;
+        _security = security;
     }
 
     public bool RegisterAccount(AccountRegistration registration)
     {
-        if (registration is null
-            || RegistrationRules.ValidateUsername(registration.Username) != FieldValidationError.None
-            || RegistrationRules.ValidateEmail(registration.Email) != FieldValidationError.None
-            || RegistrationRules.ValidatePassword(registration.Password) != FieldValidationError.None)
-        {
-            throw CreateFault(ServiceErrorCodes.InvalidRegistrationData, ServiceMessageKeys.InvalidRegistrationData);
-        }
-
-        string username = registration.Username.Trim();
-        string email = registration.Email.Trim();
-
-        if (_playerRepository.UsernameExists(username))
-        {
-            throw CreateFault(ServiceErrorCodes.UsernameAlreadyRegistered,
-                ServiceMessageKeys.UsernameAlreadyRegistered);
-        }
-
-        if (_playerRepository.EmailExists(email))
-        {
-            throw CreateFault(ServiceErrorCodes.EmailAlreadyRegistered,
-                ServiceMessageKeys.EmailAlreadyRegistered);
-        }
-
-        string salt = _passwordHasher.GenerateSalt();
-        Player player = new Player
-        {
-            Username = username,
-            Email = email,
-            PasswordSalt = salt,
-            PasswordHash = _passwordHasher.HashPassword(registration.Password, salt),
-            Stats = new PlayerStats()
-        };
-
-        return _playerRepository.CreatePlayer(player);
+        AccessCredentials.ValidateRegistration(registration, requireConfirmation: false);
+        throw AccessFaults.Required();
     }
+
+    public AccessChallenge BeginRegistration(AccountRegistration registration) =>
+        RequireAccess().BeginRegistration(registration, AccessRequestSource.Read());
+
+    public bool ConfirmRegistration(AccessConfirmation confirmation) =>
+        RequireAccess().ConfirmRegistration(confirmation);
+
+    public bool RevokeDeviceTrust(string sessionToken) =>
+        RequireSecurity().RevokeTrust(_profiles.RequireIdentity(sessionToken));
+
+    private VerifiedAccessService RequireAccess() => _access ?? throw AccessFaults.Required();
 
     public bool ChangePassword(PasswordChange change, string sessionToken)
     {
-        return _passwordService.ChangePassword(change, sessionToken);
+        _profiles.RequireIdentity(sessionToken);
+        throw AccessFaults.Required();
     }
 
-    public bool UpdateProfile(ProfileUpdate profile, string sessionToken)
-    {
-        Guid playerId = _sessions.RequireRegistered(sessionToken).PlayerId;
-        if (profile is null || RegistrationRules.ValidateUsername(profile.Username) != FieldValidationError.None)
-        {
-            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
-        }
+    public AccountSecurityStatus GetAccountSecurity(string sessionToken) =>
+        RequireSecurity().Status(_profiles.RequireIdentity(sessionToken));
 
-        string? country = CountryCatalog.Normalize(profile.CountryCode);
-        bool hasInvalidCountry = !string.IsNullOrWhiteSpace(profile.CountryCode) && country is null;
-        bool hasInvalidAvatar = profile.AvatarId is int avatar && !Enum.IsDefined((ProfileAvatar)avatar);
-        if (hasInvalidCountry || hasInvalidAvatar)
-        {
-            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
-        }
+    public AccountSecurityStep BeginPasswordChange(PasswordChange change, string sessionToken) =>
+        RequireSecurity().BeginPassword(_profiles.RequireIdentity(sessionToken), change, AccessRequestSource.Read());
 
-        PlayerProfileUpdateResult result = _playerRepository.UpdateProfile(
-            playerId, new PlayerProfileChanges(profile.Username.Trim(), country, profile.AvatarId));
-        if (result == PlayerProfileUpdateResult.UsernameTaken)
-        {
-            throw CreateFault(
-                ServiceErrorCodes.UsernameAlreadyRegistered,
-                ServiceMessageKeys.UsernameAlreadyRegistered);
-        }
+    public AccountSecurityStep BeginEmailChange(EmailChange change, string sessionToken) =>
+        RequireSecurity().BeginEmail(_profiles.RequireIdentity(sessionToken), change, AccessRequestSource.Read());
 
-        if (result == PlayerProfileUpdateResult.PlayerNotFound)
-        {
-            throw CreateFault(ServiceErrorCodes.Unauthorized, ServiceMessageKeys.Unauthorized);
-        }
+    public AccountSecurityStep ConfirmSecurityChange(AccessConfirmation confirmation, string sessionToken) =>
+        RequireSecurity().Confirm(_profiles.RequireIdentity(sessionToken), confirmation, AccessRequestSource.Read());
 
-        return result == PlayerProfileUpdateResult.Updated;
-    }
+    public AccountSecurityStep ResendSecurityChange(Guid operationId, string sessionToken) =>
+        RequireSecurity().Resend(_profiles.RequireIdentity(sessionToken), operationId, AccessRequestSource.Read());
 
-    private static FaultException<ServiceFault> CreateFault(string errorCode, string messageKey)
-    {
-        ServiceFault fault = new ServiceFault { ErrorCode = errorCode, MessageKey = messageKey };
-        return new FaultException<ServiceFault>(fault, new FaultReason(errorCode));
-    }
+    public bool CancelSecurityChange(Guid operationId, string sessionToken) =>
+        RequireSecurity().Cancel(_profiles.RequireIdentity(sessionToken), operationId);
+
+    private AccountSecurityService RequireSecurity() => _security ?? throw AccessFaults.Required();
+
+    public bool UpdateProfile(ProfileUpdate profile, string sessionToken) =>
+        _profiles.UpdateProfile(profile, sessionToken);
 }

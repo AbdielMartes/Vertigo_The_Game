@@ -8,6 +8,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Sessions.Interfaces;
+using Vertigo.Client.Networking.Sessions.Trust;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Localization.Services;
@@ -19,6 +21,7 @@ using Vertigo.Client.UI.ViewModels;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Social;
 using Vertigo.Client.UI.ViewModels.Utilities;
+using Vertigo.Client.UI.ViewModels.Security;
 using Vertigo.Client.UI.Views;
 
 namespace Vertigo.Client.UI;
@@ -72,7 +75,11 @@ public partial class App : Application
         registrations.AddSingleton<ISessionGuard, SessionGuard>();
         registrations.AddTransient<UiServices>();
         registrations.AddTransient<UiNavigationContext>();
-        registrations.AddTransient<AccessContext>();
+        registrations.AddTransient(provider => new AccessContext(provider.GetRequiredService<ISessionCoordinator>(),
+            provider.GetRequiredService<UiNavigationContext>(), provider.GetRequiredService<PlayerSession>())
+        {
+            DeviceTrust = provider.GetRequiredService<DeviceTrustStore>()
+        });
         registrations.AddTransient<LobbyContext>(provider =>
             new LobbyContext(provider.GetRequiredService<PlayerSession>(),
                 provider.GetRequiredService<UiNavigationContext>(), provider.GetRequiredService<MatchViewModel>())
@@ -82,7 +89,13 @@ public partial class App : Application
         registrations.AddSingleton<LobbyInvitePicker>();
         registrations.AddTransient<HomeContext>();
         registrations.AddSingleton<IUserSettingsStore, JsonUserSettingsStore>();
-        registrations.AddSingleton<SettingsViewModel>();
+        registrations.AddSingleton<SecurityClientSession>();
+        registrations.AddSingleton<AccountSecurityViewModel>();
+        registrations.AddSingleton(provider => new SettingsViewModel(provider.GetRequiredService<Vertigo.Client.Core.Navigation.INavigator>(),
+            provider.GetRequiredService<IUserSettingsStore>(), provider.GetRequiredService<ITextLocalizer>())
+        {
+            Security = provider.GetRequiredService<AccountSecurityViewModel>()
+        });
         registrations.AddSingleton<ProfileNavigation>();
         registrations.AddSingleton<ProfileViewModel>();
         registrations.AddSingleton<RankingViewModel>();
@@ -91,6 +104,9 @@ public partial class App : Application
         registrations.AddSingleton<AccessViewModel>();
         registrations.AddSingleton<PlayViewModel>();
         registrations.AddSingleton<HomeViewModel>();
+        registrations.AddSingleton<HomeNotificationsViewModel>();
+        registrations.AddSingleton<PendingSocialNotifications>();
+        registrations.AddSingleton<SocialNotificationSubscription>();
         registrations.AddTransient<MatchBoardContext>(provider =>
             new MatchBoardContext(provider.GetRequiredService<ILobbyClient>(),
                 provider.GetRequiredService<PlayerSession>(), provider.GetRequiredService<UiNavigationContext>())

@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
-using Vertigo.Registration;
+using Vertigo.Server.PlayerManagement.Authentication.Verification;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
 
 namespace Vertigo.Server.PlayerManagement.Authentication.Services;
@@ -21,11 +21,14 @@ public class AuthenticationService : IAuthService
 
     private readonly SessionService _authentication;
     private readonly ILogger<AuthenticationService> _logger;
+    private readonly VerifiedAccessService? _access;
 
-    public AuthenticationService(SessionService authentication, ILogger<AuthenticationService> logger)
+    public AuthenticationService(SessionService authentication, ILogger<AuthenticationService> logger,
+        VerifiedAccessService? access = null)
     {
         _authentication = authentication;
         _logger = logger;
+        _access = access;
     }
 
     public bool CheckAvailability()
@@ -35,28 +38,47 @@ public class AuthenticationService : IAuthService
 
     public UserSession Login(LoginCredentials credentials)
     {
-        if (credentials is null || string.IsNullOrWhiteSpace(credentials.Username)
-            || string.IsNullOrWhiteSpace(credentials.Password))
-        {
-            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
-        }
-
-        if (credentials.Username.Length > RegistrationRules.UsernameMaximumLength
-            || credentials.Password.Length > RegistrationRules.PasswordMaximumLength)
-        {
-            throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
-        }
-
-        AuthenticatedSession? session = _authentication.Login(credentials.Username, credentials.Password);
-        if (session is null)
+        AccessCredentials.ValidateCredentials(credentials);
+        if (!_authentication.HasValidCredentials(credentials.Username, credentials.Password))
         {
             LogAuthenticationResult(false, null);
             throw CreateFault(ServiceErrorCodes.InvalidCredentials, ServiceMessageKeys.InvalidCredentials);
         }
 
-        LogAuthenticationResult(true, session.PlayerId);
-        return ConvertSession(session);
+        throw AccessFaults.Required();
     }
+
+    public SignInStep BeginSignIn(LoginCredentials credentials)
+    {
+        try
+        {
+            SignInStep step = RequireAccess().BeginSignIn(credentials, AccessRequestSource.Read());
+            if (step.Session is UserSession session)
+            {
+                LogAuthenticationResult(true, session.PlayerId);
+            }
+            return step;
+        }
+        catch (FaultException<ServiceFault> fault) when (fault.Detail.ErrorCode == ServiceErrorCodes.InvalidCredentials)
+        {
+            LogAuthenticationResult(false, null);
+            throw;
+        }
+    }
+
+    public SignInStep ConfirmSignIn(AccessConfirmation confirmation)
+    {
+        SignInStep step = RequireAccess().ConfirmSignIn(confirmation);
+        LogAuthenticationResult(true, step.Session?.PlayerId);
+        return step;
+    }
+
+    public AccessChallenge ResendAccess(Guid operationId) =>
+        RequireAccess().Resend(operationId, AccessRequestSource.Read());
+
+    public bool CancelAccess(Guid operationId) => RequireAccess().Cancel(operationId);
+
+    private VerifiedAccessService RequireAccess() => _access ?? throw AccessFaults.Required();
 
     public UserSession ResumeSession(string token)
     {
@@ -94,7 +116,7 @@ public class AuthenticationService : IAuthService
         }
     }
 
-    private static UserSession ConvertSession(AuthenticatedSession session)
+    internal static UserSession ConvertSession(AuthenticatedSession session)
     {
         return new UserSession
         {

@@ -2,211 +2,133 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Vertigo.Client.UI.ViewModels"
              xmlns:rows="using:Vertigo.Client.UI.ViewModels.Presentation"
-             xmlns:contracts="clr-namespace:Vertigo.Contracts.Models;assembly=Vertigo.Contracts"
              x:Class="Vertigo.Client.UI.Views.MatchResultsView"
              x:Name="resultView"
              x:DataType="vm:MatchResultsViewModel"
              x:CompileBindings="True"
              IsVisible="{Binding HasResults}">
-    <UserControl.Resources>
-        <DataTemplate x:Key="TowerDrawing" x:DataType="rows:MatchTowerResult">
-            <Border Width="60" Height="112" BorderThickness="0,0,0,4"
-                    BorderBrush="{DynamicResource ColorSnesBlue}">
-                <ItemsControl ItemsSource="{Binding Segments}" VerticalAlignment="Bottom" Width="44">
+    <Border Classes="access-form" Padding="16">
+        <StackPanel Spacing="16">
+            <StackPanel IsVisible="{Binding HasFinalResult}" Spacing="14">
+                <Border Classes="home-header" CornerRadius="{DynamicResource RadiusSmall}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <Path Classes="vertigo-icon" Data="{StaticResource IconTrophy}"
+                              Stroke="{DynamicResource ColorTextOnAccent}" IsVisible="{Binding IsLocalWinner}"/>
+                        <StackPanel Grid.Column="1" Spacing="3">
+                            <TextBlock Classes="vertigo-title match-header-ink" Text="{Binding ResultTitle}" TextWrapping="Wrap"/>
+                            <TextBlock Classes="match-header-ink" Text="{Binding ResultDetail}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <TextBlock Classes="vertigo-section" Text="{Binding StandingsText}"/>
+                <ItemsControl ItemsSource="{Binding FinalStandings}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="rows:MatchTowerSegment">
-                            <Border Height="{Binding Height}" Classes="tower-segment"
-                                    Classes.bonus="{Binding IsBonus}"/>
+                        <DataTemplate x:DataType="rows:MatchFinalStandingRow">
+                            <Border Classes="result-card" Classes.leader="{Binding IsWinner}"
+                                    Classes.local="{Binding IsLocal}" Margin="0,0,6,6">
+                                <StackPanel Spacing="6">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                                        <TextBlock Classes="vertigo-label" Text="{Binding Position, StringFormat='#{0}', TargetNullValue=''}"/>
+                                        <Path Grid.Column="1" Classes="vertigo-icon" Data="{StaticResource IconCrown}"
+                                              IsVisible="{Binding IsWinner}" Stroke="{DynamicResource ColorAccentPressed}"
+                                              AutomationProperties.Name="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).WinnerIconText}"/>
+                                    </Grid>
+                                    <Grid Height="112" IsVisible="{Binding !#resultView.((vm:MatchResultsViewModel)DataContext).IsEarlyAbandonment}">
+                                        <Path Data="{StaticResource MatchTowerFacade}" Fill="{Binding TowerBrush}"
+                                              Stroke="{DynamicResource ColorTextOnAccent}" StrokeThickness="0.7"
+                                              Width="44" Height="{Binding TowerHeight}" Stretch="Fill"
+                                              HorizontalAlignment="Center" VerticalAlignment="Bottom"/>
+                                    </Grid>
+                                    <Border Height="3" CornerRadius="1" Background="{Binding TowerBrush}"/>
+                                    <Image Width="32" Height="32" Source="{Binding Avatar}" HorizontalAlignment="Center"/>
+                                    <TextBlock Classes="vertigo-label" Text="{Binding Username}"
+                                               TextWrapping="Wrap" TextAlignment="Center"/>
+                                    <TextBlock Classes="vertigo-secondary" TextAlignment="Center" IsVisible="{Binding IsLocal}"
+                                               Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).LocalPlayerText}"/>
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding HasBuiltFloors}">
+                                        <TextBlock Classes="vertigo-secondary" TextWrapping="Wrap"
+                                                   Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).FinalBuiltFloorsText}"/>
+                                        <TextBlock Grid.Column="1" Classes="vertigo-label" Text="{Binding BuiltFloors}"/>
+                                    </Grid>
+                                    <StackPanel HorizontalAlignment="Center" IsVisible="{Binding !#resultView.((vm:MatchResultsViewModel)DataContext).IsEarlyAbandonment}">
+                                        <TextBlock Text="{Binding TotalFloors}" Classes="vertigo-section" TextAlignment="Center"/>
+                                        <TextBlock Classes="vertigo-secondary" TextWrapping="Wrap" TextAlignment="Center"
+                                                   Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).FinalFloorsText}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </Border>
-        </DataTemplate>
-    </UserControl.Resources>
-    <UserControl.Styles>
-        <Style Selector="Border.tower-segment">
-            <Setter Property="Background" Value="{DynamicResource ColorSnesBlue}"/>
-        </Style>
-        <Style Selector="Border.tower-segment.bonus">
-            <Setter Property="Background" Value="{DynamicResource ColorSnesYellow}"/>
-        </Style>
-        <Style Selector="Border.standing">
-            <Setter Property="BorderBrush" Value="{DynamicResource ColorDivider}"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-        </Style>
-        <Style Selector="Border.standing.winner">
-            <Setter Property="Background" Value="{DynamicResource ColorSuccessBackground}"/>
-        </Style>
-        <Style Selector="Border.standing.local">
-            <Setter Property="Background" Value="{DynamicResource ColorInfoBackground}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ColorSnesBlue}"/>
-            <Setter Property="BorderThickness" Value="2,0,0,1"/>
-        </Style>
-        <Style Selector="Border.final-outcome">
-            <Setter Property="Background" Value="{DynamicResource ColorInfoBackground}"/>
-        </Style>
-        <Style Selector="Border.final-outcome.won">
-            <Setter Property="Background" Value="{DynamicResource ColorSuccessBackground}"/>
-        </Style>
-        <Style Selector="Border.final-outcome.lost">
-            <Setter Property="Background" Value="{DynamicResource ColorErrorBackground}"/>
-        </Style>
-    </UserControl.Styles>
-
-    <Border Classes="vertigo-card" Padding="{DynamicResource PaddingControl}">
-        <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
-                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-            <Expander.Header>
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                    <Viewbox Height="34" IsVisible="{Binding ShowLatestTower}">
-                        <ContentControl Content="{Binding LatestTower}"
-                                        ContentTemplate="{StaticResource TowerDrawing}"/>
-                    </Viewbox>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock Classes="vertigo-section" TextWrapping="Wrap" Text="{Binding HeaderText}"/>
-                        <TextBlock Text="{Binding LatestTowerCaption}" IsVisible="{Binding ShowLatestTower}"
-                                   Foreground="{DynamicResource ColorTextSecondary}" TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Grid>
-            </Expander.Header>
-
-            <StackPanel Spacing="14">
-                <StackPanel Spacing="12" IsVisible="{Binding HasFinalResult}">
-                    <Border Padding="14" Classes="final-outcome" Classes.won="{Binding IsLocalWinner}"
-                            Classes.lost="{Binding IsLocalDefeat}"
-                            CornerRadius="{DynamicResource RadiusSmall}">
-                        <StackPanel Spacing="3">
-                            <TextBlock Classes="vertigo-section" TextWrapping="Wrap" Text="{Binding ResultTitle}"/>
-                            <TextBlock Classes="vertigo-body" TextWrapping="Wrap" Text="{Binding ResultDetail}"/>
-                        </StackPanel>
-                    </Border>
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
-                        <StackPanel Width="175" Spacing="6" IsVisible="{Binding HasFinalTower}">
-                            <TextBlock Text="{Binding FinalTowerText}" FontWeight="Bold" TextWrapping="Wrap"/>
-                            <ContentControl Content="{Binding FinalTower}"
-                                            ContentTemplate="{StaticResource TowerDrawing}"
-                                            HorizontalAlignment="Left"/>
-                            <TextBlock Text="{Binding FinalTowerCaption}" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource ColorTextSecondary}"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="6">
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="8,0">
-                                <TextBlock Text="{Binding StandingsText}" FontWeight="Bold"/>
-                                <TextBlock Grid.Column="1" Text="{Binding TotalText}"
-                                           IsVisible="{Binding !IsEarlyAbandonment}"
-                                           Foreground="{DynamicResource ColorTextSecondary}"/>
-                            </Grid>
-                            <ItemsControl ItemsSource="{Binding FinalStandings}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="rows:MatchFinalStandingRow">
-                                        <Border Classes="standing" Classes.winner="{Binding IsWinner}"
-                                                Classes.local="{Binding IsLocal}" Padding="8,6">
-                                            <Grid ColumnDefinitions="24,*,Auto,Auto" ColumnSpacing="6">
-                                                <TextBlock Text="{Binding Position}"
-                                                           FontFamily="{DynamicResource FontMono}"/>
-                                                <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="4">
-                                                    <Path IsVisible="{Binding IsWinner}" Width="15" Height="14"
-                                                          Stretch="Uniform" Fill="{DynamicResource ColorSnesYellow}"
-                                                          Stroke="{DynamicResource ColorCoal}" StrokeThickness="1"
-                                                          Data="M 1,4 L 5,7 L 8,2 L 11,7 L 15,4 L 13,12 L 3,12 Z"
-                                                          AutomationProperties.Name="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).WinnerIconText}"/>
-                                                    <TextBlock Grid.Column="1" Text="{Binding Username}"
-                                                               TextTrimming="CharacterEllipsis"/>
-                                                </Grid>
-                                                <TextBlock
-                                                    Grid.Column="2"
-                                                    IsVisible="{Binding IsLocal}"
-                                                    FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource ColorSnesBlue}"
-                                                           Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).LocalPlayerText}"/>
-                                                <TextBlock Grid.Column="3"
-                                                           Classes="vertigo-table-number"
-                                                           Text="{Binding TotalFloors}"
-                                                           IsVisible="{Binding !#resultView.((vm:MatchResultsViewModel)DataContext).IsEarlyAbandonment}"
-                                                           FontWeight="Bold"/>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
-
-                <StackPanel Spacing="10" IsVisible="{Binding HasRoundSummaries}">
-                    <Border Padding="10,7" CornerRadius="5"
-                            Background="{DynamicResource ColorMatchInversionSurface}"
-                            IsVisible="{Binding ShowRoundReward}">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{Binding RoundRewardTitle}" FontWeight="Bold" TextWrapping="Wrap"
+            </StackPanel>
+            <StackPanel Spacing="10" IsVisible="{Binding HasRoundSummaries}">
+                <TextBlock Classes="vertigo-section" Text="{Binding HeaderText}" IsVisible="{Binding !HasFinalResult}"/>
+                <Border Padding="10,7" CornerRadius="{DynamicResource RadiusSmall}"
+                        Background="{DynamicResource ColorMatchInversionSurface}" IsVisible="{Binding ShowRoundReward}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                        <Path Classes="vertigo-icon" Data="{StaticResource IconInversion}"
+                              Stroke="{DynamicResource ColorMatchInversionText}"/>
+                        <StackPanel Grid.Column="1" Spacing="2">
+                            <TextBlock Classes="vertigo-label" Text="{Binding RoundRewardTitle}" TextWrapping="Wrap"
                                        Foreground="{DynamicResource ColorMatchInversionText}"/>
                             <TextBlock Text="{Binding RoundRewardDetail}" TextWrapping="Wrap"
                                        Foreground="{DynamicResource ColorMatchInversionText}"/>
                         </StackPanel>
-                    </Border>
-                    <TextBlock Text="{Binding GlobalClosureDetail}" IsVisible="{Binding ShowGlobalClosure}"
-                               TextWrapping="Wrap" FontWeight="SemiBold"
-                               Foreground="{DynamicResource ColorTextSecondary}"/>
-                    <ComboBox Classes="vertigo-input" ItemsSource="{Binding Rounds}"
-                              SelectedItem="{Binding SelectedRound, Mode=TwoWay}"
-                              AutomationProperties.Name="{Binding SelectRoundText}">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="rows:MatchRoundResultRow">
-                                <TextBlock Text="{Binding Title}"/>
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                        <StackPanel Width="150" Spacing="6" IsVisible="{Binding HasSelectedTower}">
-                            <TextBlock Text="{Binding PersonalTowerText}" FontWeight="Bold" TextWrapping="Wrap"/>
-                            <ContentControl Content="{Binding SelectedTower}"
-                                            ContentTemplate="{StaticResource TowerDrawing}" HorizontalAlignment="Left"/>
-                            <TextBlock Text="{Binding SelectedTowerCaption}" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource ColorTextSecondary}"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="6">
-                            <Grid ColumnDefinitions="2*,*,*,*" ColumnSpacing="8" Margin="8,0">
-                                <TextBlock Text="{Binding PlayerText}" FontWeight="SemiBold"/>
-                                <TextBlock Grid.Column="1"
-                                           Classes="vertigo-secondary"
-                                           TextAlignment="Right"
-                                           Text="{Binding FloorsText}"/>
-                                <TextBlock Grid.Column="2"
-                                           Classes="vertigo-secondary"
-                                           TextAlignment="Right"
-                                           Text="{Binding BonusText}"/>
-                                <TextBlock Grid.Column="3"
-                                           Classes="vertigo-secondary"
-                                           TextAlignment="Right"
-                                           Text="{Binding TotalText}"/>
-                            </Grid>
-                            <ItemsControl ItemsSource="{Binding SelectedScores}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="contracts:MatchRoundPlayerScore">
-                                        <Border Padding="8,6" BorderThickness="0,0,0,1"
-                                                BorderBrush="{DynamicResource ColorDivider}">
-                                            <Grid ColumnDefinitions="2*,*,*,*" ColumnSpacing="8">
-                                                <TextBlock Text="{Binding PlayerUsername}"
-                                                           TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Grid.Column="1"
-                                                           Classes="vertigo-table-number"
-                                                           Text="{Binding FloorsBuilt}"/>
-                                                <TextBlock Grid.Column="2"
-                                                           Classes="vertigo-table-number"
-                                                           Text="{Binding BonusFloors}"/>
-                                                <TextBlock Grid.Column="3"
-                                                           Classes="vertigo-table-number"
-                                                           Text="{Binding TotalFloors}"
-                                                           FontWeight="Bold"/>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
                     </Grid>
-                </StackPanel>
+                </Border>
+                <ComboBox Classes="vertigo-input" ItemsSource="{Binding Rounds}"
+                          SelectedItem="{Binding SelectedRound, Mode=TwoWay}"
+                          AutomationProperties.Name="{Binding SelectRoundText}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="rows:MatchRoundResultRow">
+                            <TextBlock Text="{Binding Title}"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Classes="vertigo-label" Text="{Binding GlobalClosureDetail}"
+                           IsVisible="{Binding ShowGlobalClosure}" TextWrapping="Wrap"/>
+                <TextBlock Classes="vertigo-label" Text="{Binding RoundCloserText}"
+                           IsVisible="{Binding ShowRoundCloser}" TextWrapping="Wrap"/>
+                <ItemsControl ItemsSource="{Binding RoundStandings}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="rows:MatchRoundStandingRow">
+                            <Border Classes="result-card" Classes.leader="{Binding IsRoundLeader}"
+                                    Classes.local="{Binding IsLocal}" Margin="0,0,0,6">
+                                <Grid ColumnDefinitions="38,*,Auto" ColumnSpacing="10">
+                                    <Grid Height="112">
+                                        <Path Data="{StaticResource MatchTowerFacade}" Fill="{Binding TowerBrush}"
+                                              Stroke="{DynamicResource ColorTextOnAccent}" StrokeThickness="0.7"
+                                              Width="32" Height="{Binding TowerHeight}" Stretch="Fill" VerticalAlignment="Bottom"/>
+                                    </Grid>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                            <Image Width="30" Height="30" Source="{Binding Avatar}"/>
+                                            <TextBlock Grid.Column="1" Classes="vertigo-label" Text="{Binding Username}"
+                                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        </Grid>
+                                        <TextBlock Classes="vertigo-secondary" IsVisible="{Binding IsLocal}"
+                                                   Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).LocalPlayerText}"/>
+                                        <TextBlock Classes="vertigo-label" IsVisible="{Binding IsRoundLeader}" TextWrapping="Wrap"
+                                                   Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).RoundLeaderText}"/>
+                                    </StackPanel>
+                                    <Grid Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" RowSpacing="4"
+                                          RowDefinitions="Auto,Auto,Auto" VerticalAlignment="Center">
+                                        <TextBlock Classes="vertigo-secondary" Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).RoundFloorsText}"/>
+                                        <TextBlock Grid.Column="1" Classes="vertigo-label" Text="{Binding FloorsBuilt}" TextAlignment="Right"/>
+                                        <TextBlock Grid.Row="1" Classes="vertigo-secondary" Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).BonusText}"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="vertigo-label" Text="{Binding BonusFloors}" TextAlignment="Right"/>
+                                        <TextBlock Grid.Row="2" Classes="vertigo-secondary" Text="{Binding #resultView.((vm:MatchResultsViewModel)DataContext).AccumulatedFloorsText}"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="1" Classes="vertigo-label" Text="{Binding TotalFloors}" TextAlignment="Right"/>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
-        </Expander>
+        </StackPanel>
     </Border>
 </UserControl>

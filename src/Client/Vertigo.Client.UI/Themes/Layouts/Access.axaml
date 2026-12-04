@@ -1,8 +1,8 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Style Selector="Border.access-screen">
+    <Style Selector="Border.access-screen, Border.home-screen">
         <Setter Property="Background" Value="{DynamicResource ColorAccessCanvas}"/>
     </Style>
-    <Style Selector="Border.access-header">
+    <Style Selector="Border.access-header, Border.home-header">
         <Setter Property="Padding" Value="{DynamicResource PaddingAccessHeader}"/>
         <Setter Property="Background" Value="{DynamicResource ColorAccessHeader}"/>
     </Style>

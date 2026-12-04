@@ -11,6 +11,7 @@ using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Entities.Enums;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.Matchmaking.Tests.Lobbies;
+using Vertigo.Server.Matchmaking.Tests.Persistence;
 using Xunit.Abstractions;
 
 namespace Vertigo.Server.Matchmaking.Tests.Transport;
@@ -68,6 +69,47 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
 
         Assert.Equal(count, received.Count);
         Assert.Equal(count, received.Select(entry => entry.PlayerId).Distinct().Count());
+    }
+
+    [SqlServerFact]
+    public async Task BlockedPage_BlockAndUnblockRefreshesTheRealPageBoundary()
+    {
+        using MigrationDatabase fixture = new();
+        fixture.Prepare();
+        await using LobbyHarness host = await LobbyHarness.StartDirectoryAsync(new PagingCommandRecorder(), fixture.RuntimeConnection);
+        UserSession owner = RegisterSession(host);
+        int capacity = DirectoryPageLimits.DefaultSize;
+        Player[] players = Enumerable.Range(0, capacity + 1).Select(index => CreatePlayer("blocking", index)).ToArray();
+        using (IServiceScope scope = host.Services.CreateScope())
+        {
+            VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+            database.Players.AddRange(players);
+            database.SaveChanges();
+        }
+        using ChannelFactory<IBlockedPlayerService> factory =
+            host.CreateFactory<IBlockedPlayerService>(ServiceEndpoints.BlockedPlayerServicePath);
+        IBlockedPlayerService service = factory.CreateChannel();
+        Assert.Empty(service.GetBlockedPlayersPage(new(), owner.Token).Items);
+
+        foreach (Player player in players)
+        {
+            Assert.True(service.BlockPlayer(player.PlayerId, owner.Token));
+        }
+
+        DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> first = service.GetBlockedPlayersPage(new(), owner.Token);
+        Assert.Equal(capacity, first.Items.Count);
+        Assert.NotNull(first.NextCursor);
+        DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> last =
+            service.GetBlockedPlayersPage(new() { Cursor = first.NextCursor }, owner.Token);
+        Guid removed = Assert.Single(last.Items).PlayerId;
+        Assert.Null(last.NextCursor);
+        Assert.DoesNotContain(first.Items, item => item.PlayerId == removed);
+        Assert.True(service.UnblockPlayer(removed, owner.Token));
+
+        DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> refreshed = service.GetBlockedPlayersPage(new(), owner.Token);
+        Assert.Equal(first.Items.Select(item => item.PlayerId), refreshed.Items.Select(item => item.PlayerId));
+        Assert.Null(refreshed.NextCursor);
+        ((IClientChannel)service).Close();
     }
 
     [Fact]
@@ -131,9 +173,9 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         List<string> rooms = new();
         for (int index = 0; index <= PublicCount; index++)
         {
-            var guest = host.Guests.Create();
-            string code = host.Channel.CreateLobby(index < PublicCount, 2, guest.Token);
-            Assert.True(directory.RegisterInvitation(code, invited.PlayerId, guest.PlayerId));
+            var owner = host.RegisterPlayer();
+            string code = host.Channel.CreateLobby(index < PublicCount, 2, owner.Token);
+            Assert.True(directory.RegisterInvitation(code, invited.PlayerId, owner.PlayerId));
             rooms.Add(code);
         }
 
@@ -187,6 +229,33 @@ public sealed class PagedDirectoryNetTcpTests(ITestOutputHelper output)
         Assert.Equal(expected, received.Select(friend => friend.PlayerId));
         AssertPagingFault(() => service.GetInvitableFriends(room, owner.Token),
             ServiceErrorCodes.DirectoryPagingRequired);
+        ((IClientChannel)service).Close();
+    }
+
+    [SqlServerFact]
+    public async Task InvitableFriendsPage_WhenSqlReadFails_ReturnsFaultAndRecovers()
+    {
+        using MigrationDatabase database = new();
+        database.Prepare();
+        await using LobbyHarness host = await LobbyHarness.StartDirectoryAsync(new PagingCommandRecorder(),
+            database.RuntimeConnection);
+        UserSession owner = RegisterSession(host);
+        Player friend = Assert.Single(SeedPlayers(host, owner.PlayerId, (1, 0), addBlocks: false));
+        host.Services.GetRequiredService<IFriendshipNotifier>().Subscribe(friend.PlayerId, new NotificationStub(),
+            "directory-test");
+        string room = host.Channel.CreateLobby(true, 2, owner.Token);
+        using ChannelFactory<ILobbyInvitationService> factory =
+            host.CreateFactory<ILobbyInvitationService>(ServiceEndpoints.LobbyInvitationServicePath);
+        ILobbyInvitationService service = factory.CreateChannel();
+
+        database.Execute("EXEC sys.sp_rename N'dbo.Friendships', N'UnavailableFriendships', N'OBJECT';");
+        AssertPagingFault(() => service.GetInvitableFriendsPage(new(), room, owner.Token),
+            ServiceErrorCodes.Unexpected);
+
+        database.Execute("EXEC sys.sp_rename N'dbo.UnavailableFriendships', N'Friendships', N'OBJECT';");
+        DirectoryPage<FriendEntry, PlayerDirectoryCursor> recovered =
+            service.GetInvitableFriendsPage(new(), room, owner.Token);
+        Assert.Equal(friend.PlayerId, Assert.Single(recovered.Items).PlayerId);
         ((IClientChannel)service).Close();
     }
 

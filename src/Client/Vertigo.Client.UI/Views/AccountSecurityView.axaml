@@ -1,0 +1,104 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vertigo.Client.UI.ViewModels.Security"
+             xmlns:views="using:Vertigo.Client.UI.Views"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:controls="using:Vertigo.Client.UI.Controls"
+             xmlns:validation="clr-namespace:Vertigo.Registration;assembly=Vertigo.Registration"
+             x:Class="Vertigo.Client.UI.Views.AccountSecurityView"
+             x:DataType="vm:AccountSecurityViewModel"
+             x:CompileBindings="True">
+    <Border Classes="vertigo-card" IsVisible="{Binding IsVisible}">
+        <StackPanel Spacing="{DynamicResource Space12}">
+            <TextBlock Classes="vertigo-section" Text="{Binding Heading}"/>
+            <StackPanel IsVisible="{Binding ShowSummary}" Spacing="{DynamicResource Space8}">
+                <StackPanel Orientation="Horizontal" Spacing="{DynamicResource Space8}">
+                    <Path Classes="vertigo-icon" Data="{StaticResource IconLock}"/>
+                    <TextBlock Classes="vertigo-body" Text="{Binding MaskedEmail}" TextWrapping="Wrap"/>
+                    <TextBlock Classes="vertigo-label" Text="{Binding EmailStatus}" TextWrapping="Wrap"/>
+                </StackPanel>
+                <Button Classes="vertigo-button neutral" IsEnabled="{Binding CanStart}"
+                        Command="{Binding OpenEmailCommand}" Content="{Binding EmailAction}"/>
+                <Button Classes="vertigo-button neutral" IsEnabled="{Binding CanStart}"
+                        Command="{Binding OpenPasswordCommand}" Content="{Binding PasswordAction}"/>
+                <Button Classes="vertigo-button neutral" IsEnabled="{Binding CanStart}"
+                        Command="{Binding OpenRevokeCommand}" Content="{Binding RevokeAction}"/>
+                <Button Classes="vertigo-button neutral" IsEnabled="{Binding CanRefresh}"
+                        IsVisible="{Binding !CanStart}" Command="{Binding RefreshCommand}" Content="{Binding RefreshText}"/>
+            </StackPanel>
+            <StackPanel IsVisible="{Binding ShowChange}" Spacing="{DynamicResource Space8}">
+                <TextBlock Classes="vertigo-body" Text="{Binding ConsequenceText}" TextWrapping="Wrap"/>
+                <TextBlock Classes="vertigo-label" Text="{Binding CurrentPasswordText}"/>
+                <controls:LimitedTextBox x:Name="txtSecurityCurrentPassword" Classes="vertigo-input field" PasswordChar="●"
+                         AutomationProperties.Name="{Binding CurrentPasswordText}"
+                         Text="{Binding CurrentPassword, Mode=TwoWay}"
+                         MaxLength="{x:Static validation:RegistrationRules.PasswordMaximumLength}"
+                         RejectOversizedPaste="True">
+                    <TextBox.InnerRightContent>
+                        <ToggleButton Classes="password-toggle"
+                                      IsChecked="{Binding #txtSecurityCurrentPassword.RevealPassword, Mode=TwoWay}"
+                                      AutomationProperties.Name="{Binding TogglePasswordText}">
+                            <Path Classes="vertigo-icon password-icon"/>
+                        </ToggleButton>
+                    </TextBox.InnerRightContent>
+                </controls:LimitedTextBox>
+                <StackPanel IsVisible="{Binding ShowEmail}" Spacing="{DynamicResource Space8}">
+                    <TextBlock Classes="vertigo-body" Text="{Binding MaskedEmail}" TextWrapping="Wrap"/>
+                    <TextBlock Classes="vertigo-label" Text="{Binding NewEmailText}"/>
+                    <controls:LimitedTextBox Classes="vertigo-input field" Text="{Binding NewEmail, Mode=TwoWay}"
+                             AutomationProperties.Name="{Binding NewEmailText}"
+                             MaxLength="{x:Static validation:RegistrationRules.EmailMaximumLength}"/>
+                </StackPanel>
+                <StackPanel IsVisible="{Binding ShowPassword}" Spacing="{DynamicResource Space8}">
+                    <TextBlock Classes="vertigo-label" Text="{Binding NewPasswordText}"/>
+                    <controls:LimitedTextBox x:Name="txtSecurityNewPassword" Classes="vertigo-input field" PasswordChar="●"
+                             Text="{Binding NewPassword, Mode=TwoWay}" AutomationProperties.Name="{Binding NewPasswordText}"
+                             MaxLength="{x:Static validation:RegistrationRules.PasswordMaximumLength}"
+                             RejectOversizedPaste="True">
+                        <TextBox.InnerRightContent>
+                            <ToggleButton Classes="password-toggle"
+                                          IsChecked="{Binding #txtSecurityNewPassword.RevealPassword, Mode=TwoWay}"
+                                          AutomationProperties.Name="{Binding TogglePasswordText}">
+                                <Path Classes="vertigo-icon password-icon"/>
+                            </ToggleButton>
+                        </TextBox.InnerRightContent>
+                    </controls:LimitedTextBox>
+                    <TextBlock Classes="vertigo-label" Text="{Binding ConfirmationText}"/>
+                    <controls:LimitedTextBox x:Name="txtSecurityPasswordConfirmation" Classes="vertigo-input field" PasswordChar="●"
+                             Text="{Binding PasswordConfirmation, Mode=TwoWay}"
+                             AutomationProperties.Name="{Binding ConfirmationText}"
+                             MaxLength="{x:Static validation:RegistrationRules.PasswordMaximumLength}"
+                             RejectOversizedPaste="True">
+                        <TextBox.InnerRightContent>
+                            <ToggleButton Classes="password-toggle"
+                                          IsChecked="{Binding #txtSecurityPasswordConfirmation.RevealPassword, Mode=TwoWay}"
+                                          AutomationProperties.Name="{Binding TogglePasswordText}">
+                                <Path Classes="vertigo-icon password-icon"/>
+                            </ToggleButton>
+                        </TextBox.InnerRightContent>
+                    </controls:LimitedTextBox>
+                </StackPanel>
+                <WrapPanel>
+                    <Button Classes="vertigo-button primary" IsEnabled="{Binding CanAct}"
+                            Command="{Binding ContinueCommand}" Content="{Binding ContinueText}"/>
+                    <Button Classes="vertigo-button neutral" Command="{Binding CancelVerificationCommand}"
+                            Content="{Binding CancelVerificationText}"/>
+                </WrapPanel>
+            </StackPanel>
+            <StackPanel IsVisible="{Binding ShowRevoke}" Spacing="{DynamicResource Space8}">
+                <TextBlock Classes="vertigo-body" Text="{Binding RevokeConfirmation}" TextWrapping="Wrap"/>
+                <WrapPanel>
+                    <Button Classes="vertigo-button danger" IsEnabled="{Binding CanAct}"
+                            Command="{Binding RevokeCommand}" Content="{Binding RevokeAction}"/>
+                    <Button Classes="vertigo-button neutral" Command="{Binding CancelVerificationCommand}"
+                            Content="{Binding CancelVerificationText}"/>
+                </WrapPanel>
+            </StackPanel>
+            <views:AccessVerificationView x:Name="securityVerification" IsVisible="{Binding ShowVerification}"/>
+            <ContentControl Classes="vertigo-message" AutomationProperties.LiveSetting="Polite"
+                            IsVisible="{Binding Error, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Classes="vertigo-message-text" Text="{Binding Error}" TextWrapping="Wrap"/>
+            </ContentControl>
+        </StackPanel>
+    </Border>
+</UserControl>

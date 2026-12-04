@@ -1,0 +1,7 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StreamGeometry x:Key="MatchTowerFacade">
+        M 2,1 H 29 V 89 H 2 Z M 11,1 V 89 M 20,1 V 89
+        M 2,14 H 29 M 2,27 H 29 M 2,40 H 29 M 2,53 H 29 M 2,66 H 29 M 2,79 H 29
+    </StreamGeometry>
+</ResourceDictionary>

@@ -1,0 +1,56 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Style Selector="Border.home-illustration">
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusCard}"/>
+        <Setter Property="Background" Value="{DynamicResource ColorBlueprintPanel}"/>
+        <Setter Property="ClipToBounds" Value="True"/>
+    </Style>
+    <Style Selector="Button.vertigo-button.home-menu">
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="Button.home-menu Path.vertigo-icon">
+        <Setter Property="Stroke" Value="{DynamicResource ColorAccentPressed}"/>
+    </Style>
+    <Style Selector="Button.home-menu.access-primary Path.vertigo-icon">
+        <Setter Property="Stroke" Value="{DynamicResource ColorTextOnAccent}"/>
+    </Style>
+    <Style Selector="Button.home-menu:disabled Path.vertigo-icon">
+        <Setter Property="Stroke" Value="{DynamicResource ColorDisabledForeground}"/>
+    </Style>
+    <Style Selector="Grid.home-composition.wide Button.home-menu">
+        <Setter Property="MinHeight" Value="60"/>
+        <Setter Property="Padding" Value="22,14"/>
+        <Setter Property="FontSize" Value="18"/>
+    </Style>
+    <Style Selector="Grid.home-composition.wide Button.home-menu Path.vertigo-icon">
+        <Setter Property="Width" Value="28"/>
+        <Setter Property="Height" Value="28"/>
+    </Style>
+    <Style Selector="Grid.home-composition.wide TextBlock.home-title">
+        <Setter Property="FontSize" Value="50"/>
+    </Style>
+    <Style Selector="Image.home-construction">
+        <Setter Property="MaxHeight" Value="365"/>
+    </Style>
+    <Style Selector="Grid.home-composition.wide Image.home-construction">
+        <Setter Property="MaxHeight" Value="500"/>
+    </Style>
+    <Style Selector="Expander.home-glossary">
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Background" Value="{DynamicResource ColorSurface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ColorAccessBorder}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource BorderThin}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusCard}"/>
+    </Style>
+    <Style Selector="Border.notification-count">
+        <Setter Property="Background" Value="{DynamicResource ColorAccentPressed}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusBadge}"/>
+        <Setter Property="Padding" Value="{DynamicResource PaddingStatus}"/>
+    </Style>
+    <Style Selector="TextBlock.notification-count">
+        <Setter Property="FontSize" Value="{DynamicResource FontSizeSmall}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource ColorTextOnAccent}"/>
+    </Style>
+</Styles>

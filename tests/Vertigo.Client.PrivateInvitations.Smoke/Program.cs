@@ -123,12 +123,16 @@ else
             HasInvitation(invitee, disconnectedLobbyCode, inviteeToken),
             "Disconnect test invitation was not pending.");
         hostLobby.Disconnect();
+        Require(HasInvitation(invitee, disconnectedLobbyCode, inviteeToken),
+            "A temporary disconnect withdrew the invitation.");
+        hostLobby.JoinLobby(disconnectedLobbyCode, hostToken);
+        Require(hostLobby.LeaveLobby(disconnectedLobbyCode, hostToken), "The reconnected host could not leave.");
 
         string removedLobby = await disconnectedWithdrawal.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Require(removedLobby == disconnectedLobbyCode && !HasInvitation(invitee, removedLobby, inviteeToken),
-            "Disconnecting the last member did not withdraw the invitation.");
+            "Leaving after reconnecting did not withdraw the invitation.");
         Require(hostLobby.GetCurrentLobby(hostToken) is null, "The disconnected host still belongs to the lobby.");
-        Console.WriteLine("PASS: disconnecting the last member removes the lobby and withdraws its invitation");
+        Console.WriteLine("PASS: temporary disconnect preserves invitations until the host leaves");
         IBlockedPlayerClient blocks = host.GetRequiredService<IBlockedPlayerClient>();
         ClientResult<bool> blocked = blocks.BlockPlayer(inviteeSession.PlayerId, hostToken);
         Require(blocked.IsSuccess && blocked.Value, "Host could not block the test account.");
@@ -194,8 +198,8 @@ static ServiceProvider CreateClient()
 
 static UserSession Login(ServiceProvider provider, string username, string password)
 {
-    ClientResult<UserSession> result = provider.GetRequiredService<ISessionCoordinator>()
-        .Login(username, password);
+    ClientResult<UserSession> result = SmokeVerifiedAccess.Login(provider.GetRequiredService<ISessionCoordinator>(),
+        new LoginCredentials { Username = username, Password = password });
     Require(result.IsSuccess && result.Value is not null && !result.Value.IsGuest,
         $"Registered test account login failed: {result.Failure}, {SmokeDiagnostic.KnownCode(result.ErrorCode)}.");
     return result.Value!;

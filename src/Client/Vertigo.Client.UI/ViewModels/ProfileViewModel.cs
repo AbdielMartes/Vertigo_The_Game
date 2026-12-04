@@ -11,7 +11,7 @@ using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.Resources;
-using Vertigo.Client.UI.Utilities.Localization.Services;
+using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
 using Vertigo.Client.UI.ViewModels.Presentation;
@@ -31,12 +31,14 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     private (Guid PlayerId, NavigationPage Source)? _target;
     private string _publicUsername = string.Empty;
     private int _generation;
-    private int _profileRequestRevision;
     private PlayerMatchRecord? _record;
     private string _recordStatus = string.Empty;
     private bool _isEditing;
     private string _draftUsername = string.Empty;
-    private string? _draftCountryText;
+    private ProfileCountryOption? _draftCountry;
+    private bool _isRenaming;
+    private bool _isConfirmingUsername;
+    private string _renameError = string.Empty;
     private ProfileAvatarOption? _draftAvatar;
     private string _editError = string.Empty;
 
@@ -52,37 +54,51 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         EditCommand = new RelayCommand(BeginEdit);
         CancelEditCommand = new RelayCommand(CancelEdit);
         SaveProfileCommand = new AsyncRelayCommand(SaveProfileAsync);
+        BeginRenameCommand = new RelayCommand(BeginRename);
+        CancelRenameCommand = new RelayCommand(CancelRename);
+        ReviewUsernameCommand = new RelayCommand(ReviewUsername);
+        ConfirmUsernameCommand = new AsyncRelayCommand(ConfirmUsernameAsync);
+        SaveProfileCommand.PropertyChanged += OnSaveStateChanged;
+        ConfirmUsernameCommand.PropertyChanged += OnSaveStateChanged;
     }
 
     public IRelayCommand BackCommand { get; }
     public IRelayCommand EditCommand { get; }
     public IRelayCommand CancelEditCommand { get; }
     public IAsyncRelayCommand SaveProfileCommand { get; }
+    public IRelayCommand BeginRenameCommand { get; }
+    public IRelayCommand CancelRenameCommand { get; }
+    public IRelayCommand ReviewUsernameCommand { get; }
+    public IAsyncRelayCommand ConfirmUsernameCommand { get; }
+    public bool IsSaving => SaveProfileCommand.IsRunning || ConfirmUsernameCommand.IsRunning;
+
     public IReadOnlyList<ProfileCountryOption> CountryChoices { get; private set; } = [];
-    public Avalonia.Controls.AutoCompleteFilterPredicate<object> CountryFilter { get; } =
-        (query, item) => item is ProfileCountryOption option && option.Matches(query ?? string.Empty);
     public IReadOnlyList<ProfileAvatarOption> AvatarChoices { get; private set; } = [];
 
-    public string HeadingText => _ui.Services.Text.Get("Profile.Title");
+    public string HeadingText => _ui.Services.Text.Get(IsEditing ? "Profile.Edit" : "Profile.Title");
+    public string ChangeUsernameText => _ui.Services.Text.Get("Profile.ChangeUsername");
+    public string NewUsernameText => _ui.Services.Text.Get("Profile.NewUsername");
+    public string ReviewUsernameText => _ui.Services.Text.Get("Profile.ReviewUsername");
+    public string ConfirmUsernameText => _ui.Services.Text.Get("Profile.ConfirmUsername");
+    public string UsernameWarningText => _ui.Services.Text.Get("Profile.UsernameWarning");
     public string BackText => _ui.Services.Text.Get("Navigation.Back");
     public string MatchesPlayedText => _ui.Services.Text.Get("Profile.MatchesPlayed");
     public string MatchesWonText => _ui.Services.Text.Get("Profile.MatchesWon");
     public string WinRateText => _ui.Services.Text.Get("Profile.WinRate");
     public string CreatedYearText => _ui.Services.Text.Get("Profile.CreatedYear");
     public string CountryText => _ui.Services.Text.Get("Profile.Country");
-    public string CountrySearchText => _ui.Services.Text.Get("Profile.CountrySearch");
     public string EditProfileText => _ui.Services.Text.Get("Profile.Edit");
     public string UsernameText => _ui.Services.Text.Get("Profile.Username");
     public string AvatarText => _ui.Services.Text.Get("Profile.Avatar");
     public string SaveText => _ui.Services.Text.Get("Profile.Save");
     public string CancelText => _ui.Services.Text.Get("Profile.Cancel");
-    public int UsernameMaximumLength => RegistrationRules.UsernameMaximumLength;
 
     public bool ShowStatistics => _target.HasValue || IsOwnRegisteredProfile;
-    private bool IsOwnRegisteredProfile => !_target.HasValue && _session.RegisteredGeneration is not null;
+    private bool IsOwnRegisteredProfile => _session.RegisteredGeneration is not null
+        && (!_target.HasValue || _target.Value.PlayerId == _session.PlayerId);
     public bool CanShowEdit => IsOwnRegisteredProfile && !IsEditing;
     public bool IsRecordAvailable => _record is not null;
-    public string Username => _target.HasValue ? _publicUsername : _session.Username;
+    public string Username => _target.HasValue && !IsOwnRegisteredProfile ? _publicUsername : _session.Username;
     public string AccountType => _ui.Services.Text.Get(ShowStatistics ? "Home.RegisteredAccount" : "Home.GuestAccount");
     public IImage? Avatar
     {
@@ -101,6 +117,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
             if (SetProperty(ref _isEditing, value))
             {
                 OnPropertyChanged(nameof(CanShowEdit));
+                OnPropertyChanged(nameof(HeadingText));
             }
         }
     }
@@ -112,17 +129,18 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         {
             if (SetProperty(ref _draftUsername, value))
             {
-                EditError = string.Empty;
+                RenameError = string.Empty;
+                IsConfirmingUsername = false;
             }
         }
     }
 
-    public string? DraftCountryText
+    public ProfileCountryOption? DraftCountry
     {
-        get => _draftCountryText;
+        get => _draftCountry;
         set
         {
-            if (SetProperty(ref _draftCountryText, value))
+            if (SetProperty(ref _draftCountry, value))
             {
                 EditError = string.Empty;
             }
@@ -133,6 +151,24 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     {
         get => _draftAvatar;
         set => SetProperty(ref _draftAvatar, value);
+    }
+
+    public bool IsRenaming
+    {
+        get => _isRenaming;
+        private set => SetProperty(ref _isRenaming, value);
+    }
+
+    public bool IsConfirmingUsername
+    {
+        get => _isConfirmingUsername;
+        private set => SetProperty(ref _isConfirmingUsername, value);
+    }
+
+    public string RenameError
+    {
+        get => _renameError;
+        private set => SetProperty(ref _renameError, value);
     }
 
     public string EditError
@@ -152,8 +188,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     public string MatchesWon => _record?.MatchesWon.ToString(CultureInfo.CurrentUICulture) ?? string.Empty;
     public string CreatedYear => _record?.CreatedYear?.ToString(CultureInfo.CurrentUICulture)
         ?? _ui.Services.Text.Get("Profile.YearUnavailable");
-    public string Country => CountryCatalog.Normalize(_record?.CountryCode)
-        ?? _ui.Services.Text.Get("Profile.CountryUnspecified");
+    public string Country => ProfileCountryChoices.DisplayName(_record?.CountryCode, _ui.Services.Text);
 
     public string WinRate
     {
@@ -184,7 +219,11 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         OnPropertyChanged(nameof(WinRateText));
         OnPropertyChanged(nameof(CreatedYearText));
         OnPropertyChanged(nameof(CountryText));
-        OnPropertyChanged(nameof(CountrySearchText));
+        OnPropertyChanged(nameof(ChangeUsernameText));
+        OnPropertyChanged(nameof(NewUsernameText));
+        OnPropertyChanged(nameof(ReviewUsernameText));
+        OnPropertyChanged(nameof(ConfirmUsernameText));
+        OnPropertyChanged(nameof(UsernameWarningText));
         OnPropertyChanged(nameof(EditProfileText));
         OnPropertyChanged(nameof(UsernameText));
         OnPropertyChanged(nameof(AvatarText));
@@ -217,7 +256,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
     {
         if (IsOwnRegisteredProfile && _record is { } record)
         {
-            CountryChoices = BuildCountryChoices();
+            CountryChoices = ProfileCountryChoices.Build(record.CountryCode, _ui.Services.Text);
             AvatarChoices = AvatarCatalog.Avatars.Select(avatar => new ProfileAvatarOption(
                 (int)avatar, _ui.Services.Text.Get("Profile.Avatar." + avatar), AvatarCatalog.Resolve((int)avatar)))
                 .ToArray();
@@ -225,7 +264,7 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
             OnPropertyChanged(nameof(AvatarChoices));
             DraftUsername = Username;
             string? code = CountryCatalog.Normalize(record.CountryCode);
-            DraftCountryText = CountryChoices.First(option => option.Code == code).DisplayName;
+            DraftCountry = CountryChoices.First(option => option.Code == code);
             int selectedAvatarId = (int)AvatarCatalog.GetAvatar(record.AvatarId);
             DraftAvatar = AvatarChoices.First(option => option.Id == selectedAvatarId);
             EditError = string.Empty;
@@ -233,99 +272,181 @@ public sealed class ProfileViewModel : ObservableObject, INavigationAware
         }
     }
 
-    private IReadOnlyList<ProfileCountryOption> BuildCountryChoices()
+    private void OnSaveStateChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
-        ProfileCountryOption unspecified = new(null, _ui.Services.Text.Get("Profile.CountryUnspecified"));
-        IEnumerable<ProfileCountryOption> countries = CountryCatalog.Codes
-            .Select(code => new ProfileCountryOption(code, GetCountryName(code)))
-            .OrderBy(option => option.Name, StringComparer.Create(CultureInfo.CurrentUICulture, ignoreCase: true));
-        return [unspecified, .. countries];
+        if (args.PropertyName == nameof(IAsyncRelayCommand.IsRunning))
+        {
+            OnPropertyChanged(nameof(IsSaving));
+        }
     }
 
-    private static string GetCountryName(string code)
+    private void BeginRename()
     {
-        string? name = TextLocalizer.FindTranslation("Country." + code);
-        if (name is null)
+        if (IsEditing && IsOwnRegisteredProfile && !SaveProfileCommand.IsRunning)
         {
-            try
-            {
-                RegionInfo region = new(code);
-                name = region.TwoLetterISORegionName == code ? region.DisplayName : code;
-            }
-            catch (ArgumentException)
-            {
-                name = code;
-            }
+            DraftUsername = Username;
+            IsRenaming = true;
+            RenameError = string.Empty;
+            IsConfirmingUsername = false;
         }
+    }
 
-        return name;
+    private void CancelRename()
+    {
+        if (!ConfirmUsernameCommand.IsRunning)
+        {
+            ClearRename();
+        }
+    }
+
+    private void ClearRename()
+    {
+        IsRenaming = false;
+        IsConfirmingUsername = false;
+        RenameError = string.Empty;
+        DraftUsername = string.Empty;
     }
 
     private void CancelEdit()
     {
         IsEditing = false;
+        ClearRename();
         EditError = string.Empty;
+    }
+
+    private void ReviewUsername()
+    {
+        if (IsEditing && IsRenaming && !ConfirmUsernameCommand.IsRunning)
+        {
+            IsConfirmingUsername = ValidateNewUsername();
+        }
+    }
+
+    private bool ValidateNewUsername()
+    {
+        FieldValidationError error = RegistrationRules.ValidateUsername(DraftUsername);
+        bool valid = false;
+        if (error != FieldValidationError.None)
+        {
+            RenameError = _ui.Services.Text.Get("Access.Validation.Username." + error);
+        }
+        else if (string.Equals(DraftUsername.Trim(), Username, StringComparison.Ordinal))
+        {
+            RenameError = _ui.Services.Text.Get("Profile.UsernameUnchanged");
+        }
+        else
+        {
+            RenameError = string.Empty;
+            valid = true;
+        }
+
+        return valid;
+    }
+
+    private async Task ConfirmUsernameAsync()
+    {
+        if (IsEditing && IsRenaming && IsConfirmingUsername && !SaveProfileCommand.IsRunning
+            && IsOwnRegisteredProfile && ValidateNewUsername() && _session.RegisteredGeneration is long session)
+        {
+            string username = DraftUsername.Trim();
+            IsConfirmingUsername = false;
+            await StoreProfileAsync(session, username, null);
+        }
     }
 
     private async Task SaveProfileAsync()
     {
-        if (IsEditing && !_target.HasValue && _ui.Services.SessionGuard.HasActiveSession()
-            && _session.RegisteredGeneration is { } session)
+        if (IsEditing && !IsRenaming && !ConfirmUsernameCommand.IsRunning && IsOwnRegisteredProfile
+            && _session.RegisteredGeneration is long session && DraftCountry is { } country)
         {
-            FieldValidationError validation = RegistrationRules.ValidateUsername(DraftUsername);
-            ProfileCountryOption? country = CountryChoices.FirstOrDefault(
-                option => option.MatchesExactly(DraftCountryText ?? string.Empty));
-            if (validation != FieldValidationError.None)
+            EditError = string.Empty;
+            int? avatar = DraftAvatar?.Id;
+            if (_record?.AvatarId is null && avatar == (int)AvatarCatalog.GetAvatar(null))
             {
-                EditError = _ui.Services.Text.Get("Access.Validation.Username." + validation);
+                avatar = null;
             }
-            else if (country is null)
+
+            await StoreProfileAsync(session, null, (country.Code, avatar));
+        }
+    }
+
+    private async Task StoreProfileAsync(long session, string? username, (string? Country, int? Avatar)? preferences)
+    {
+        int generation = _generation;
+        Guid playerId = _session.GetPlayerId(session);
+        var result = await _session.RunAsync(session, token => UpdateProfile(playerId, token, (username, preferences)));
+        if (_session.IsCurrent(session))
+        {
+            if (result.IsSuccess && result.Value is { } profile)
             {
-                EditError = _ui.Services.Text.Get("Profile.CountryInvalid");
+                _session.UpdateProfile(session, profile.Username, profile.AvatarId);
+                if (generation == _generation && _record is { } record)
+                {
+                    record.CountryCode = profile.CountryCode;
+                    record.AvatarId = profile.AvatarId;
+                    OnPropertyChanged(nameof(Username));
+                    NotifyRecordChanged();
+                    FinishEdit(username is not null);
+                }
             }
-            else
+            else if (_ui.Services.Errors.IsUnauthorized(result))
             {
-                EditError = string.Empty;
-                ProfileUpdate profile = new()
+                _ui.Services.SessionGuard.Invalidate(session);
+            }
+            else if (generation == _generation)
+            {
+                string error = _ui.Services.Errors.FromResult(result, "Profile.SaveFailed");
+                if (username is null)
                 {
-                    Username = DraftUsername.Trim(),
-                    CountryCode = country.Code,
-                    AvatarId = DraftAvatar?.Id
-                };
-                int revision = ++_profileRequestRevision;
-                int generation = _generation;
-                ClientResult<bool> result = await _session.RunAsync(session,
-            token => _account.UpdateProfile(profile, token));
-                if (revision == _profileRequestRevision && generation == _generation)
+                    EditError = error;
+                }
+                else
                 {
-                    ApplyProfileResult(session, profile, result);
+                    RenameError = error;
                 }
             }
         }
     }
 
-    private void ApplyProfileResult(long session, ProfileUpdate profile, ClientResult<bool> result)
+    private void FinishEdit(bool renamed)
     {
-        if (result.IsSuccess && result.Value)
+        if (renamed)
         {
-            bool updated = _session.UpdateProfile(session, profile.Username, profile.AvatarId);
-            if (updated && _record is { } record)
+            ClearRename();
+        }
+        else
+        {
+            CancelEdit();
+        }
+    }
+
+    private ClientResult<ProfileUpdate> UpdateProfile(Guid playerId, string token,
+        (string? Username, (string? Country, int? Avatar)? Preferences) change)
+    {
+        ClientResult<PublicPlayerProfile> read = _statistics.GetPlayerProfile(playerId, token);
+        ClientResult<ProfileUpdate> result = CopyFailure<PublicPlayerProfile>(read);
+        if (read.IsSuccess && read.Value is { Record: { } stored } current)
+        {
+            ProfileUpdate update = new()
             {
-                record.CountryCode = profile.CountryCode;
-                record.AvatarId = profile.AvatarId;
-                OnPropertyChanged(nameof(Username));
-                NotifyRecordChanged();
-                CancelEdit();
-            }
+                Username = change.Username ?? current.Username,
+                CountryCode = change.Preferences is { } preferences ? preferences.Country : stored.CountryCode,
+                AvatarId = change.Preferences is { } appearance ? appearance.Avatar : stored.AvatarId
+            };
+            ClientResult<bool> write = _account.UpdateProfile(update, token);
+            result = write.IsSuccess && write.Value
+                ? ClientResult<ProfileUpdate>.Success(update) : CopyFailure(write);
         }
-        else if (_ui.Services.Errors.IsUnauthorized(result))
-        {
-            _ui.Services.SessionGuard.Invalidate(session);
-        }
-        else if (_ui.Services.SessionGuard.IsCurrent(session))
-        {
-            EditError = _ui.Services.Errors.FromResult(result, "Profile.SaveFailed");
-        }
+
+        return result;
+    }
+
+    private static ClientResult<ProfileUpdate> CopyFailure<T>(ClientResult<T> result)
+    {
+        return result.Failure == FailureKind.Business
+            ? ClientResult<ProfileUpdate>.BusinessFailure(result.ErrorCode, result.MessageKey)
+            : ClientResult<ProfileUpdate>.TechnicalFailure(
+                result.Failure == FailureKind.None ? FailureKind.Unexpected : result.Failure);
     }
 
     private async Task LoadRecordAsync(long session, int generation)

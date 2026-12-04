@@ -29,6 +29,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
     private RankingRow? _selectedRow;
     private IReadOnlyList<RankingRow> _rows = Array.Empty<RankingRow>();
     private string _status = string.Empty;
+    private bool _canRetry;
 
     public RankingViewModel(IStatisticsClient statistics, PlayerSession session, UiNavigationContext ui,
         ProfileNavigation profileNavigation)
@@ -50,11 +51,13 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
             if (args.PropertyName == nameof(FriendsPage.Error) && !string.IsNullOrEmpty(FriendsPage.Error))
             {
                 Status = FriendsPage.Error;
+                CanRetry = true;
             }
         };
         BackCommand = new RelayCommand(() => ui.Navigation.NavigateTo(NavigationPage.Home));
         RefreshCommand = new AsyncRelayCommand(LoadAsync);
         ViewProfileCommand = new RelayCommand(() => profileNavigation.Open(SelectedRow?.PlayerId));
+        OpenProfileCommand = new RelayCommand<Guid?>(profileNavigation.Open);
     }
 
     public PagedDirectory<RankingEntry, FriendsRankingCursor> FriendsPage { get; }
@@ -64,6 +67,16 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
     public IRelayCommand BackCommand { get; }
     public IAsyncRelayCommand RefreshCommand { get; }
     public IRelayCommand ViewProfileCommand { get; }
+    public IRelayCommand<Guid?> OpenProfileCommand { get; }
+    public IEnumerable<RankingRow> PodiumRows => Rows.Take(3);
+    public IEnumerable<RankingRow> RemainingRows => Rows.Skip(3);
+    public bool HasPodium => Rows.Count > 0;
+    public bool HasRemainingRows => Rows.Count > 3;
+    public bool CanRetry
+    {
+        get => _canRetry;
+        private set => SetProperty(ref _canRetry, value);
+    }
     public string ViewProfileText => _ui.Services.Text.Get("Profile.View");
     public string ScopeText => _ui.Services.Text.Get("Ranking.Scope");
     public bool HasScopes => _session.RegisteredGeneration is not null;
@@ -76,7 +89,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
         get => _scopeIndex;
         set
         {
-            if (value >= 0 && SetProperty(ref _scopeIndex, value) && _active)
+            if (value is >= 0 and <= 2 && SetProperty(ref _scopeIndex, value) && _active)
             {
                 _ = LoadAsync();
             }
@@ -99,7 +112,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
 
     public string Title => _ui.Services.Text.Get("Home.Ranking");
     public string BackText => _ui.Services.Text.Get("Navigation.Back");
-    public string RefreshText => _ui.Services.Text.Get("Ranking.Refresh");
+    public string RefreshText => _ui.Services.Text.Get("Community.Retry");
     public string PlayerText => _ui.Services.Text.Get("Ranking.Player");
     public string WinsText => _ui.Services.Text.Get("Ranking.Wins");
     public string FloorsText => _ui.Services.Text.Get("Ranking.Floors");
@@ -107,7 +120,16 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
     public IReadOnlyList<RankingRow> Rows
     {
         get => _rows;
-        private set => SetProperty(ref _rows, value);
+        private set
+        {
+            if (SetProperty(ref _rows, value))
+            {
+                OnPropertyChanged(nameof(PodiumRows));
+                OnPropertyChanged(nameof(RemainingRows));
+                OnPropertyChanged(nameof(HasPodium));
+                OnPropertyChanged(nameof(HasRemainingRows));
+            }
+        }
     }
 
     public string Status
@@ -141,6 +163,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
         SelectedRow = null;
         Rows = Array.Empty<RankingRow>();
         Status = string.Empty;
+        CanRetry = false;
     }
 
     private async Task LoadAsync()
@@ -148,6 +171,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
         if (_session.Generation is long session)
         {
             int generation = ++_generation;
+            CanRetry = false;
             RankingScope scope = _session.IsGuest ? RankingScope.Global : (RankingScope)ScopeIndex;
             if (_displayedScope != scope)
             {
@@ -183,6 +207,7 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
                 else
                 {
                     Status = _ui.Services.Errors.FromResult(result, "Error.Unknown");
+                    CanRetry = true;
                 }
             }
         }
@@ -204,7 +229,18 @@ public sealed class RankingViewModel : ObservableObject, INavigationAware
 
         Rows = rows;
         SelectedRow = rows.FirstOrDefault(row => row.PlayerId == selectedId);
-        Status = rows.Count == 0 ? _ui.Services.Text.Get("Ranking.Empty") : string.Empty;
+        CanRetry = false;
+        Status = rows.Count == 0 ? EmptyText() : string.Empty;
+    }
+
+    private string EmptyText()
+    {
+        return _ui.Services.Text.Get(_displayedScope switch
+        {
+            RankingScope.Friends => "Ranking.EmptyFriends",
+            RankingScope.Country => "Ranking.EmptyCountry",
+            _ => "Ranking.Empty"
+        });
     }
 
     private ClientResult<List<RankingEntry>> ReadScope(RankingScope scope, string token)

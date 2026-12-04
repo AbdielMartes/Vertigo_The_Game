@@ -4,6 +4,7 @@ namespace Vertigo.Server.Matchmaking.Lobbies.Services;
 
 public sealed class LobbyLifecycle
 {
+    private static readonly TimeSpan HostReconnectGrace = TimeSpan.FromSeconds(30);
     private readonly TimeProvider _timeProvider;
     private readonly IFriendshipNotifier _notifier;
 
@@ -21,6 +22,9 @@ public sealed class LobbyLifecycle
 
         return new LobbyCreation(isPublic, maxPlayers, createdAtUtc);
     }
+
+    internal Task WaitForHostReconnectAsync(CancellationToken cancellation) =>
+        Task.Delay(HostReconnectGrace, _timeProvider, cancellation);
 
     internal LobbyState CreateLobby(string lobbyCode, LobbyConnection host, LobbyCreation creation)
     {

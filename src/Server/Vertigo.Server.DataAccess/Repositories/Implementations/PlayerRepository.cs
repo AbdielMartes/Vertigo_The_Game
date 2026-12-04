@@ -2,6 +2,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vertigo.Server.DataAccess.Contexts;
+using Vertigo.Server.DataAccess.Access.Security;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
 
@@ -130,9 +131,7 @@ public class PlayerRepository : IPlayerRepository
         bool isChanged = affectedRows == ExpectedAffectedRows;
         if (isChanged)
         {
-            _context.SessionTokens
-                .Where(session => session.PlayerId == playerId && !session.IsRevoked)
-                .ExecuteUpdate(setters => setters.SetProperty(session => session.IsRevoked, true));
+            AccountSecurityWrites.RevokeCredentials(_context, playerId);
             transaction.Commit();
         }
 

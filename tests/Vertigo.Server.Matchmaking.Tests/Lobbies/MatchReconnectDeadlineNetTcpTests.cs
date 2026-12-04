@@ -24,7 +24,8 @@ public sealed class MatchReconnectDeadlineNetTcpTests
         using DuplexChannelFactory<ILobbyService> channels =
             server.CreateDuplexFactory<ILobbyService>(new LobbyCallback());
         Player[] players = Enumerable.Range(0, 3)
-            .Select(_ => new Player(server.Guests.Create(), channels.CreateChannel())).ToArray();
+            .Select(index => new Player(index == 0 ? server.RegisterPlayer() : server.Guests.Create(),
+                channels.CreateChannel())).ToArray();
 
         try
         {
@@ -103,7 +104,8 @@ public sealed class MatchReconnectDeadlineNetTcpTests
         using DuplexChannelFactory<ILobbyService> channels =
             server.CreateDuplexFactory<ILobbyService>(new LobbyCallback());
         Player[] players = Enumerable.Range(0, 6)
-            .Select(_ => new Player(server.Guests.Create(), channels.CreateChannel())).ToArray();
+            .Select(index => new Player(index == 0 ? server.RegisterPlayer() : server.Guests.Create(),
+                channels.CreateChannel())).ToArray();
         ILobbyService? resumedChannel = null;
         try
         {

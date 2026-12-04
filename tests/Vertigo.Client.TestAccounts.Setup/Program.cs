@@ -4,6 +4,7 @@ using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 
 const string HostUsernameKey = "VERTIGO_TEST_HOST_USER";
 const string HostPasswordKey = "VERTIGO_TEST_HOST_PASSWORD";
@@ -31,7 +32,6 @@ else
     registrations.AddVertigoClientNetworking();
     using ServiceProvider provider = registrations.BuildServiceProvider();
     IAccountClient accounts = provider.GetRequiredService<IAccountClient>();
-    IAuthClient authentication = provider.GetRequiredService<IAuthClient>();
 
     bool hostReady = PrepareAccount(new LoginCredentials { Username = hostName, Password = hostPassword }, "host");
     bool inviteeReady = PrepareAccount(
@@ -52,41 +52,16 @@ else
 
     bool PrepareAccount(LoginCredentials credentials, string label)
     {
-        // The test identity never needs incoming email; use a unique, reserved example address.
-        string email = $"vertigo-test-{Guid.NewGuid():N}@example.com";
-        AccountRegistration registration = new()
+        ClientResult<bool> register = SmokeVerifiedAccess.Register(accounts, credentials);
+        bool ready = register.IsSuccess && register.Value;
+        if (ready || register.ErrorCode == ServiceErrorCodes.UsernameAlreadyRegistered)
         {
-            Username = credentials.Username,
-            Email = email,
-            Password = credentials.Password
-        };
-
-        ClientResult<bool> register = accounts.RegisterAccount(registration);
-        bool ready = false;
-        if (!register.IsSuccess && register.ErrorCode != ServiceErrorCodes.UsernameAlreadyRegistered)
-        {
-            Console.Error.WriteLine($"FAIL: {label} registration: {register.Failure} ({register.ErrorCode}).");
+            Console.WriteLine($"PASS: {label} registered test account is ready.");
+            ready = true;
         }
         else
         {
-            ClientResult<UserSession> login = authentication.Login(credentials);
-            if (!login.IsSuccess || login.Value is null || login.Value.IsGuest)
-            {
-                Console.Error.WriteLine($"FAIL: {label} authentication: {login.Failure} ({login.ErrorCode}).");
-            }
-            else
-            {
-                ClientResult<bool> logout = authentication.Logout(login.Value.Token);
-                if (!logout.IsSuccess || !logout.Value)
-                {
-                    Console.Error.WriteLine($"FAIL: {label} logout: {logout.Failure} ({logout.ErrorCode}).");
-                }
-                else
-                {
-                    Console.WriteLine($"PASS: {label} registered account verified.");
-                    ready = true;
-                }
-            }
+            Console.Error.WriteLine($"FAIL: {label} registration: {register.Failure} ({register.ErrorCode}).");
         }
 
         return ready;

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Vertigo.Client.UI.Controls;
 using Vertigo.Client.UI.ViewModels;
 
 namespace Vertigo.Client.UI.Views;
@@ -22,7 +23,7 @@ public partial class MatchView : UserControl
         lstMatchPiles.Loaded += (_, _) => UpdateTowerColumns();
         lstMatchPiles.SizeChanged += (_, _) => UpdateTowerColumns();
         FollowFeed(lstRecentMoves, scrRecentMoves);
-        FollowFeed(lstMatchChat, scrMatchChat);
+        ChatScroll.FollowEnd(lstMatchChat, scrMatchChat);
     }
 
     private void ClearSelectionOnEscape(object? sender, KeyEventArgs args)

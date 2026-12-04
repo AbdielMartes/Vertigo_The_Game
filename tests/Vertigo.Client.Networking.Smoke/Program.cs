@@ -57,7 +57,8 @@ static ClientResult<UserSession>? SignIn(ISessionCoordinator authentication, str
         }
         else
         {
-            result = authentication.Login(username, password);
+            result = SmokeVerifiedAccess.Login(authentication,
+                new LoginCredentials { Username = username, Password = password });
         }
     }
 
@@ -84,7 +85,8 @@ static int RunSession(ServiceProvider services, ClientResult<UserSession>? login
 
         try
         {
-            result = ExerciseLobby(services, session.GetToken(generation));
+            result = session.IsGuest ? CheckGuestCannotHost(services, session.GetToken(generation))
+                : ExerciseLobby(services, session.GetToken(generation));
         }
         catch (Exception ex)
         {
@@ -107,6 +109,22 @@ static int RunSession(ServiceProvider services, ClientResult<UserSession>? login
     }
 
     return result;
+}
+
+static int CheckGuestCannotHost(ServiceProvider services, string token)
+{
+    try
+    {
+        services.GetRequiredService<ILobbyClient>().CreateLobby(true, 2, token);
+    }
+    catch (System.ServiceModel.FaultException<ServiceFault> fault)
+        when (fault.Detail.ErrorCode == Vertigo.Contracts.Faults.ServiceErrorCodes.LobbyRegisteredHostRequired)
+    {
+        Console.WriteLine("Guest hosting correctly rejected.");
+        return 0;
+    }
+
+    return 1;
 }
 
 static int ExerciseLobby(ServiceProvider services, string token)

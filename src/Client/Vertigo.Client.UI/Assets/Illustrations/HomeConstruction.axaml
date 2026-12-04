@@ -1,0 +1,72 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DrawingImage x:Key="IllustrationHomeConstruction">
+        <DrawingGroup>
+            <GeometryDrawing Brush="{StaticResource ColorBlueprintPanel}" Geometry="M 0,0 H 640 V 360 H 0 Z"/>
+            <GeometryDrawing Geometry="
+            M 16,10 V 338 M 40,10 V 338 M 64,10 V 338 M 88,10 V 338 M 112,10 V 338 M 136,10 V 338 M 160,10 V 338
+            M 184,10 V 338 M 208,10 V 338 M 232,10 V 338 M 256,10 V 338 M 280,10 V 338 M 304,10 V 338 M 328,10 V
+            338 M 352,10 V 338 M 376,10 V 338 M 400,10 V 338 M 424,10 V 338 M 448,10 V 338 M 472,10 V 338 M
+            496,10 V 338 M 520,10 V 338 M 544,10 V 338 M 568,10 V 338 M 592,10 V 338 M 616,10 V 338 M 10,14 H
+            630 M 10,38 H 630 M 10,62 H 630 M 10,86 H 630 M 10,110 H 630 M 10,134 H 630 M 10,158 H 630 M 10,182
+            H 630 M 10,206 H 630 M 10,230 H 630 M 10,254 H 630 M 10,278 H 630 M 10,302 H 630 M 10,326 H 630">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="1" Brush="{StaticResource ColorBlueprintGrid}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+            <GeometryDrawing Brush="{StaticResource ColorBlueprintFar}"
+                             Geometry="M 0,321 H 32 V 241 H 63 V 213 H 110 V 321 H 125 V 182 H 165 V 162 H 196
+                                       V 321 H 410 V 221 H 436 V 196 H 473 V 321 H 540 V 187 H 571 V 158 H 611
+                                       V 224 H 640 V 360 H 0 Z"/>
+            <GeometryDrawing Brush="{StaticResource ColorBlueprintNear}"
+                             Geometry="M 209,339 V 151 L 300,116 L 389,137 V 339 Z">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="2" Brush="{StaticResource ColorBlueprintDetail}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+            <GeometryDrawing Brush="{StaticResource ColorBlueprintFar}"
+                             Geometry="M 291,174 L 389,137 V 339 H 291 Z"/>
+            <GeometryDrawing Geometry="
+            M 209,155 L 291,178 L 389,144 M 209,180 L 291,203 L 389,169 M 209,205 L 291,228 L 389,194 M 209,230
+            L 291,253 L 389,219 M 209,255 L 291,278 L 389,244 M 209,280 L 291,303 L 389,269 M 209,305 L 291,328
+            L 389,294 M 209,330 L 291,353 L 389,319
+            M 209,151 L 291,174 L 389,137 M 291,174 V 339 M 227,157 V 337 M 252,163 V 337 M 273,170 V 337
+            M 320,164 V 337 M 344,155 V 337 M 368,145 V 337 M 24,339 H 614 M 64,348 H 591">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="1.4" Brush="{StaticResource ColorBlueprintDetail}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+            <GeometryDrawing Geometry="M 496,338 V 62 M 526,338 V 39 H 282 L 253,61 H 576 L 549,39 H 526
+                                       M 511,39 V 17 L 413,39 M 511,17 L 549,39
+
+                                       M 288,40 L 305,61 L 322,40 M 322,40
+                                       L 339,61 L 356,40 M 356,40 L 373,61
+                                       L 390,40 M 390,40 L 407,61 L
+            424,40 M 424,40 L 441,61 L 458,40 M 458,40 L 475,61 L 492,40 M 492,40 L 509,61 L 526,40
+
+                                       M 496,61 L 526,85 L 496,109 M
+                                       496,109 L 526,133 L 496,157 M
+                                       496,157 L 526,181 L 496,205 M
+                                       496,205 L
+            526,229 L 496,253 M 496,253 L 526,277 L 496,301">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="2.2" Brush="{StaticResource ColorBlueprintHighlight}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+            <GeometryDrawing Brush="{StaticResource ColorBlueprintNear}"
+                             Geometry="M 274,101 L 316,89 L 357,101 V 121 L 316,135 L 274,123 Z">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="2" Brush="{StaticResource ColorBlueprintHighlight}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+            <GeometryDrawing Geometry="M 316,61 V 80 L 278,102 M 316,80 L 353,102
+                                       M 274,101 L 316,113 L 357,101 M 316,113 V 135
+                                       M 252,218 L 272,224 M 320,234 L 344,225 M 344,276 L 367,268
+                                       M 184,162 V 329 M 176,164 H 192 M 176,213 H 192 M 176,265 H 192
+                                       M 176,329 H 192 M 428,151 V 337 M 420,151 H 436 M 420,337 H 436">
+                <GeometryDrawing.Pen>
+                    <Pen Thickness="1.4" Brush="{StaticResource ColorBlueprintHighlight}"/>
+                </GeometryDrawing.Pen>
+            </GeometryDrawing>
+        </DrawingGroup>
+    </DrawingImage>
+</ResourceDictionary>

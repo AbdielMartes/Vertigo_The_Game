@@ -3,6 +3,8 @@ using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Matchmaking.Tests.Lobbies;
+using Vertigo.Server.Matchmaking.Tests.Persistence;
+using Vertigo.Server.Matchmaking.Tests.Transport;
 using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Registration;
@@ -87,6 +89,49 @@ public sealed class ProfileUpdateNetTcpTests
             accounts.Abort();
             stats.Abort();
         }
+    }
+
+    [SqlServerFact]
+    public async Task UpdateProfile_SimultaneousCaseVariants_OnlyOnePlayerClaimsTheName()
+    {
+        using MigrationDatabase database = new();
+        database.Prepare();
+        PagingCommandRecorder recorder = new();
+        await using LobbyHarness server = await LobbyHarness.StartDirectoryAsync(recorder, database.RuntimeConnection);
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string firstToken = server.SeedRegisteredSession(expiration, false);
+        string secondToken = server.SeedRegisteredSession(expiration, false);
+        using Barrier barrier = new(2);
+
+        Task<string?> first = Task.Run(() => TryRename(server, barrier, ("SameTower", firstToken)));
+        Task<string?> second = Task.Run(() => TryRename(server, barrier, ("sametower", secondToken)));
+        string?[] results = await Task.WhenAll(first, second);
+
+        Assert.Single(results, result => result is null);
+        Assert.Contains(ServiceErrorCodes.UsernameAlreadyRegistered, results);
+    }
+
+    private static string? TryRename(LobbyHarness server, Barrier barrier, (string Username, string Token) edit)
+    {
+        using ChannelFactory<IAccountService> factory = OpenFactory<IAccountService>(server, "/AccountService");
+        IAccountService account = factory.CreateChannel();
+        string? faultCode = null;
+        try
+        {
+            Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(10)));
+            Assert.True(account.UpdateProfile(new ProfileUpdate { Username = edit.Username }, edit.Token));
+        }
+        catch (FaultException<ServiceFault> fault)
+        {
+            faultCode = fault.Detail.ErrorCode;
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            factory.Abort();
+        }
+
+        return faultCode;
     }
 
     private static ChannelFactory<T> OpenFactory<T>(LobbyHarness server, string path) where T : class

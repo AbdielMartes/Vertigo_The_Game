@@ -1,8 +1,11 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Vertigo.Client.UI.ViewModels"
+             xmlns:views="using:Vertigo.Client.UI.Views"
              xmlns:validation="clr-namespace:Vertigo.Registration;assembly=Vertigo.Registration"
              xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:controls="using:Vertigo.Client.UI.Controls"
+             xmlns:network="clr-namespace:Vertigo.Client.Networking.Transport;assembly=Vertigo.Client.Networking"
              x:Class="Vertigo.Client.UI.Views.AccessView"
              x:DataType="vm:AccessViewModel"
              x:CompileBindings="True"
@@ -93,11 +96,12 @@
                                         <TextBlock Classes="vertigo-section"
                                                    Text="{Binding Connection.ServerText}"/>
                                         <TextBlock Classes="vertigo-label" Text="{Binding Connection.HostText}"/>
-                                        <TextBox x:Name="txtConnectionHost" Classes="vertigo-input"
+                                        <controls:LimitedTextBox x:Name="txtConnectionHost" Classes="vertigo-input"
                                                  Text="{Binding Connection.Host, Mode=TwoWay,
                                                      UpdateSourceTrigger=PropertyChanged}"
                                                  IsReadOnly="{Binding Connection.HostExternallyManaged}"
-                                                 AutomationProperties.Name="{Binding Connection.HostText}"/>
+                                                 AutomationProperties.Name="{Binding Connection.HostText}"
+                                                 MaxLength="{x:Static network:ServerDestination.MaximumHostLength}"/>
                                         <TextBlock Classes="vertigo-label" Text="{Binding Connection.PortText}"/>
                                         <TextBox Classes="vertigo-input"
                                                  Text="{Binding Connection.Port, Mode=TwoWay,
@@ -199,13 +203,15 @@
                             MaxWidth="520"
                             VerticalAlignment="Center">
                         <StackPanel Spacing="{DynamicResource Space16}">
+                            <views:AccessVerificationView x:Name="verificationForm"
+                                                          IsVisible="{Binding IsVerificationOpen}"/>
                             <TextBlock Classes="vertigo-title access-title"
                                        AutomationProperties.HeadingLevel="1"
-                                       IsVisible="{Binding !IsRegistering}"
+                                       IsVisible="{Binding ShowSignIn}"
                                        Text="{Binding SignInTitleText}"/>
                             <TextBlock Classes="vertigo-title access-title"
                                        AutomationProperties.HeadingLevel="1"
-                                       IsVisible="{Binding IsRegistering}"
+                                       IsVisible="{Binding ShowRegistrationForm}"
                                        Text="{Binding RegisterHeadingText}"/>
                             <ContentControl Classes="vertigo-message info" IsVisible="{Binding Connection.ShowSetup}">
                                 <StackPanel Spacing="{DynamicResource Space8}">
@@ -215,28 +221,31 @@
                                             Content="{Binding Connection.OpenText}"/>
                                 </StackPanel>
                             </ContentControl>
-                            <StackPanel IsVisible="{Binding !IsRegistering}" Spacing="{DynamicResource Space12}">
+                            <StackPanel IsVisible="{Binding ShowSignIn}" Spacing="{DynamicResource Space12}">
                                 <StackPanel Spacing="{DynamicResource Space4}">
                                     <TextBlock Classes="vertigo-label" Text="{Binding UsernameLabel}"/>
-                                    <TextBox x:Name="txtAccessUsername"
+                                    <controls:LimitedTextBox x:Name="txtAccessUsername"
                                              Classes="vertigo-input field"
                                              AutomationProperties.Name="{Binding UsernameLabel}"
-                                             Text="{Binding Username, Mode=TwoWay}">
+                                             Text="{Binding Username, Mode=TwoWay}"
+                                             MaxLength="{x:Static validation:RegistrationRules.UsernameMaximumLength}">
                                         <TextBox.KeyBindings>
                                             <KeyBinding Gesture="Enter" Command="{Binding LoginCommand}"/>
                                         </TextBox.KeyBindings>
                                         <TextBox.InnerLeftContent>
                                             <Path Classes="vertigo-icon field-icon" Data="{StaticResource IconUser}"/>
                                         </TextBox.InnerLeftContent>
-                                    </TextBox>
+                                    </controls:LimitedTextBox>
                                 </StackPanel>
                                 <StackPanel Spacing="{DynamicResource Space4}">
                                     <TextBlock Classes="vertigo-label" Text="{Binding PasswordLabel}"/>
-                                    <TextBox x:Name="txtAccessPassword"
+                                    <controls:LimitedTextBox x:Name="txtAccessPassword"
                                              Classes="vertigo-input field"
                                              PasswordChar="●"
                                              AutomationProperties.Name="{Binding PasswordLabel}"
-                                             Text="{Binding Password, Mode=TwoWay}">
+                                             Text="{Binding Password, Mode=TwoWay}"
+                                             MaxLength="{x:Static validation:RegistrationRules.PasswordMaximumLength}"
+                                             RejectOversizedPaste="True">
                                         <TextBox.KeyBindings>
                                             <KeyBinding Gesture="Enter" Command="{Binding LoginCommand}"/>
                                         </TextBox.KeyBindings>
@@ -252,13 +261,13 @@
                                                 <Path Classes="vertigo-icon password-icon"/>
                                             </ToggleButton>
                                         </TextBox.InnerRightContent>
-                                    </TextBox>
+                                    </controls:LimitedTextBox>
                                 </StackPanel>
                             </StackPanel>
-                            <StackPanel IsVisible="{Binding IsRegistering}" Spacing="{DynamicResource Space12}">
+                            <StackPanel IsVisible="{Binding ShowRegistrationForm}" Spacing="{DynamicResource Space12}">
                                 <StackPanel Spacing="{DynamicResource Space4}">
                                     <TextBlock Classes="vertigo-label" Text="{Binding UsernameLabel}"/>
-                                    <TextBox x:Name="txtRegisterUsername"
+                                    <controls:LimitedTextBox x:Name="txtRegisterUsername"
                                              Classes="vertigo-input field"
                                              Classes.invalid="{Binding HasRegisterUsernameError}"
                                              AutomationProperties.HelpText="{Binding RegisterUsernameError}"
@@ -271,7 +280,7 @@
                                         <TextBox.InnerLeftContent>
                                             <Path Classes="vertigo-icon field-icon" Data="{StaticResource IconUser}"/>
                                         </TextBox.InnerLeftContent>
-                                    </TextBox>
+                                    </controls:LimitedTextBox>
                                     <TextBlock Classes="vertigo-field-error"
                                                IsVisible="{Binding HasRegisterUsernameError}"
                                                Text="{Binding RegisterUsernameError}"/>
@@ -279,7 +288,7 @@
                                 </StackPanel>
                                 <StackPanel Spacing="{DynamicResource Space4}">
                                     <TextBlock Classes="vertigo-label" Text="{Binding EmailLabel}"/>
-                                    <TextBox
+                                    <controls:LimitedTextBox
                                              Classes="vertigo-input field"
                                              Classes.invalid="{Binding HasRegisterEmailError}"
                                              AutomationProperties.HelpText="{Binding RegisterEmailError}"
@@ -292,21 +301,22 @@
                                         <TextBox.InnerLeftContent>
                                             <Path Classes="vertigo-icon field-icon" Data="{StaticResource IconMail}"/>
                                         </TextBox.InnerLeftContent>
-                                    </TextBox>
+                                    </controls:LimitedTextBox>
                                     <TextBlock Classes="vertigo-field-error"
                                                IsVisible="{Binding HasRegisterEmailError}"
                                                Text="{Binding RegisterEmailError}"/>
                                 </StackPanel>
                                 <StackPanel Spacing="{DynamicResource Space4}">
                                     <TextBlock Classes="vertigo-label" Text="{Binding PasswordLabel}"/>
-                                    <TextBox x:Name="txtRegisterPassword"
+                                    <controls:LimitedTextBox x:Name="txtRegisterPassword"
                                              Classes="vertigo-input field"
                                              Classes.invalid="{Binding HasRegisterPasswordError}"
                                              AutomationProperties.HelpText="{Binding RegisterPasswordError}"
                                              PasswordChar="●"
                                              MaxLength="{x:Static validation:RegistrationRules.PasswordMaximumLength}"
                                              AutomationProperties.Name="{Binding PasswordLabel}"
-                                             Text="{Binding RegisterPassword, Mode=TwoWay}">
+                                             Text="{Binding RegisterPassword, Mode=TwoWay}"
+                                             RejectOversizedPaste="True">
                                         <TextBox.KeyBindings>
                                             <KeyBinding Gesture="Enter" Command="{Binding RegisterCommand}"/>
                                         </TextBox.KeyBindings>
@@ -322,7 +332,7 @@
                                                 <Path Classes="vertigo-icon password-icon"/>
                                             </ToggleButton>
                                         </TextBox.InnerRightContent>
-                                    </TextBox>
+                                    </controls:LimitedTextBox>
                                     <TextBlock Classes="vertigo-field-error"
                                                IsVisible="{Binding HasRegisterPasswordError}"
                                                Text="{Binding RegisterPasswordError}"/>
@@ -330,14 +340,15 @@
                                 </StackPanel>
                                 <StackPanel Spacing="{DynamicResource Space4}">
                                     <TextBlock Classes="vertigo-label" Text="{Binding ConfirmPasswordLabel}"/>
-                                    <TextBox x:Name="txtConfirmPassword"
+                                    <controls:LimitedTextBox x:Name="txtConfirmPassword"
                                              Classes="vertigo-input field"
                                              Classes.invalid="{Binding HasConfirmPasswordError}"
                                              AutomationProperties.HelpText="{Binding ConfirmPasswordError}"
                                              PasswordChar="●"
                                              MaxLength="{x:Static validation:RegistrationRules.PasswordMaximumLength}"
                                              AutomationProperties.Name="{Binding ConfirmPasswordLabel}"
-                                             Text="{Binding ConfirmPassword, Mode=TwoWay}">
+                                             Text="{Binding ConfirmPassword, Mode=TwoWay}"
+                                             RejectOversizedPaste="True">
                                         <TextBox.KeyBindings>
                                             <KeyBinding Gesture="Enter" Command="{Binding RegisterCommand}"/>
                                         </TextBox.KeyBindings>
@@ -353,7 +364,7 @@
                                                 <Path Classes="vertigo-icon password-icon"/>
                                             </ToggleButton>
                                         </TextBox.InnerRightContent>
-                                    </TextBox>
+                                    </controls:LimitedTextBox>
                                     <TextBlock Classes="vertigo-field-error"
                                                IsVisible="{Binding HasConfirmPasswordError}"
                                                Text="{Binding ConfirmPasswordError}"/>
@@ -377,7 +388,7 @@
                                             AutomationProperties.LiveSetting="Polite">
                                 <TextBlock Classes="vertigo-message-text" Text="{Binding RegistrationMessage}"/>
                             </ContentControl>
-                            <StackPanel IsVisible="{Binding !IsRegistering}" Spacing="{DynamicResource Space8}">
+                            <StackPanel IsVisible="{Binding ShowSignIn}" Spacing="{DynamicResource Space8}">
                                 <Button Classes="vertigo-button access-primary"
                                         HorizontalAlignment="Stretch"
                                         IsEnabled="{Binding CanAuthenticate}"
@@ -394,7 +405,7 @@
                                         Command="{Binding ShowRegistrationCommand}"
                                         Content="{Binding RegisterHeadingText}"/>
                             </StackPanel>
-                            <StackPanel IsVisible="{Binding IsRegistering}" Spacing="{DynamicResource Space8}">
+                            <StackPanel IsVisible="{Binding ShowRegistrationForm}" Spacing="{DynamicResource Space8}">
                                 <Button Classes="vertigo-button access-primary"
                                         HorizontalAlignment="Stretch"
                                         IsEnabled="{Binding CanAuthenticate}"
