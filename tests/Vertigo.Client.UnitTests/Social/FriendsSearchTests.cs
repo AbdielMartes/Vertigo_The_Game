@@ -49,7 +49,7 @@ public sealed class FriendsSearchTests
     }
 
     [Fact]
-    public async Task SendRequest_KnownRelationsAndSuccessfulFirstRequest_PreventDuplicateCalls()
+    public async Task SendRequest_KnownRelationsAndSuccessfulFirstRequest_MatchesRelationRequestSent()
     {
         FriendshipClient client = new();
         PlayerSearchEntry found = Player("Friend");
@@ -63,7 +63,39 @@ public sealed class FriendsSearchTests
         await model.SendRequestCommand.ExecuteAsync(null);
 
         Assert.Equal(PlayerRelation.RequestSent, found.Relation);
+    }
+
+    [Fact]
+    public async Task SendRequest_KnownRelationsAndSuccessfulFirstRequest_MatchesSends()
+    {
+        FriendshipClient client = new();
+        PlayerSearchEntry found = Player("Friend");
+        client.Search = _ => ClientResult<List<PlayerSearchEntry>>.Success([found]);
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = "Friend";
+        await model.SearchCommand.ExecuteAsync(null);
+        model.SelectedSearchPlayerId = found.PlayerId;
+
+        await model.SendRequestCommand.ExecuteAsync(null);
+        await model.SendRequestCommand.ExecuteAsync(null);
+
         Assert.Equal(1, client.Sends);
+    }
+
+    [Fact]
+    public async Task SendRequest_KnownRelationsAndSuccessfulFirstRequest_RejectsCanSendRequest()
+    {
+        FriendshipClient client = new();
+        PlayerSearchEntry found = Player("Friend");
+        client.Search = _ => ClientResult<List<PlayerSearchEntry>>.Success([found]);
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = "Friend";
+        await model.SearchCommand.ExecuteAsync(null);
+        model.SelectedSearchPlayerId = found.PlayerId;
+
+        await model.SendRequestCommand.ExecuteAsync(null);
+        await model.SendRequestCommand.ExecuteAsync(null);
+
         Assert.False(model.CanSendRequest);
     }
 

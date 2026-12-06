@@ -135,7 +135,7 @@ public sealed class MatchLifecycleTests
     }
 
     [Fact]
-    public void TryFinish_ConcurrentCalls_OnlyOneSucceeds()
+    public void TryFinish_ConcurrentCalls_MatchesSucceeded()
     {
         InMemoryMatchSessionStarter starter = new(TimeProvider.System);
         Guid matchId = starter.Start(CreateRequest()).MatchId;
@@ -150,6 +150,23 @@ public sealed class MatchLifecycleTests
         });
 
         Assert.Equal(1, succeeded);
+    }
+
+    [Fact]
+    public void TryFinish_ConcurrentCalls_MatchesReadLifecycle()
+    {
+        InMemoryMatchSessionStarter starter = new(TimeProvider.System);
+        Guid matchId = starter.Start(CreateRequest()).MatchId;
+        int succeeded = 0;
+
+        Parallel.For(0, 64, _ =>
+        {
+            if (starter.TryFinish(matchId))
+            {
+                Interlocked.Increment(ref succeeded);
+            }
+        });
+
         Assert.Equal(2, starter.ReadLifecycle(matchId)?.Revision);
     }
 

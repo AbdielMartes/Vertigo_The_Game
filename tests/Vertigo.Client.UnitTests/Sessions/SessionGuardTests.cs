@@ -30,7 +30,7 @@ public sealed class SessionGuardTests
     }
 
     [Fact]
-    public void Invalidate_StaleResponse_DoesNotCloseNewSessionOrTransport()
+    public void Invalidate_StaleResponse_PreservesCurrentPlayer()
     {
         PlayerSession sessions = new(TimeProvider.System);
         UserSession previous = PlayerSessionTests.CreateSession("token-1");
@@ -46,8 +46,62 @@ public sealed class SessionGuardTests
         guard.Invalidate(previousGeneration, ServiceMessageKeys.Unauthorized);
 
         Assert.Equal(current.PlayerId, sessions.PlayerId);
+    }
+
+    [Fact]
+    public void Invalidate_StaleResponse_StaysOnHome()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        UserSession previous = PlayerSessionTests.CreateSession("token-1");
+        UserSession current = PlayerSessionTests.CreateSession("token-2");
+        sessions.SetSession(previous);
+        long? previousGeneration = sessions.Generation;
+        sessions.SetSession(current);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new();
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(previousGeneration, ServiceMessageKeys.Unauthorized);
+
         Assert.Equal(NavigationPage.Home, navigator.CurrentPage);
+    }
+
+    [Fact]
+    public void Invalidate_StaleResponse_KeepsTransportOpen()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        UserSession previous = PlayerSessionTests.CreateSession("token-1");
+        UserSession current = PlayerSessionTests.CreateSession("token-2");
+        sessions.SetSession(previous);
+        long? previousGeneration = sessions.Generation;
+        sessions.SetSession(current);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new();
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(previousGeneration, ServiceMessageKeys.Unauthorized);
+
         Assert.Equal(0, transport.DisconnectCount);
+    }
+
+    [Fact]
+    public void Invalidate_StaleResponse_SuppressesInvalidationMessage()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        UserSession previous = PlayerSessionTests.CreateSession("token-1");
+        UserSession current = PlayerSessionTests.CreateSession("token-2");
+        sessions.SetSession(previous);
+        long? previousGeneration = sessions.Generation;
+        sessions.SetSession(current);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new();
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(previousGeneration, ServiceMessageKeys.Unauthorized);
+
         Assert.Null(guard.TakeInvalidationMessage());
     }
 

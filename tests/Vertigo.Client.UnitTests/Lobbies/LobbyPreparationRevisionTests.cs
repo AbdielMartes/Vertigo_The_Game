@@ -5,35 +5,84 @@ namespace Vertigo.Client.UnitTests.Lobbies;
 
 public sealed class LobbyPreparationRevisionTests
 {
+    private const string Room = "ABCDEF";
+    private const string OtherRoom = "GHIJKL";
+
     [Fact]
-    public void TryAdvance_OutOfOrderUpdates_KeepsNewest()
+    public void TryAdvance_FirstUpdate_AcceptsRevision()
     {
         LobbyPreparationRevision tracker = new();
-        LobbyPreparation newer = new() { LobbyCode = "ABCDEF", Revision = 12 };
-        LobbyPreparation older = new() { LobbyCode = "ABCDEF", Revision = 11 };
 
-        Assert.True(tracker.TryAdvance(newer, "ABCDEF"));
-        Assert.False(tracker.TryAdvance(older, "ABCDEF"));
-        Assert.False(tracker.TryAdvance(newer, "ABCDEF"));
+        bool accepted = tracker.TryAdvance(Update(Room, 12), Room);
+
+        Assert.True(accepted);
+    }
+
+    [Theory]
+    [InlineData(11)]
+    [InlineData(12)]
+    public void TryAdvance_OlderOrDuplicateUpdate_RejectsRevision(int revision)
+    {
+        LobbyPreparationRevision tracker = new();
+        tracker.TryAdvance(Update(Room, 12), Room);
+
+        bool accepted = tracker.TryAdvance(Update(Room, revision), Room);
+
+        Assert.False(accepted);
     }
 
     [Fact]
     public void TryAdvance_AfterLeavingRoom_DiscardsQueuedUpdate()
     {
-        LobbyPreparationRevision tracker = new();
-        LobbyPreparation queued = new() { LobbyCode = "ABCDEF", Revision = 5 };
-        tracker.TryAdvance(new LobbyPreparation { LobbyCode = "ABCDEF", Revision = 4 }, "ABCDEF");
-        tracker.Reset();
+        LobbyPreparationRevision tracker = LeaveRoom();
 
-        Assert.False(tracker.TryAdvance(queued, string.Empty));
-        Assert.True(tracker.TryAdvance(new LobbyPreparation { LobbyCode = "GHIJKL", Revision = 1 }, "GHIJKL"));
+        bool accepted = tracker.TryAdvance(Update(Room, 5), string.Empty);
+
+        Assert.False(accepted);
     }
 
     [Fact]
-    public void TryAdvance_AnotherRoom_DoesNotAdvanceRevision()
+    public void TryAdvance_AfterLeavingRoom_AcceptsFirstRevisionOfNewRoom()
+    {
+        LobbyPreparationRevision tracker = LeaveRoom();
+        tracker.TryAdvance(Update(Room, 5), string.Empty);
+
+        bool accepted = tracker.TryAdvance(Update(OtherRoom, 1), OtherRoom);
+
+        Assert.True(accepted);
+    }
+
+    [Fact]
+    public void TryAdvance_AnotherRoom_RejectsUpdate()
     {
         LobbyPreparationRevision tracker = new();
-        Assert.False(tracker.TryAdvance(new LobbyPreparation { LobbyCode = "OLD", Revision = 50 }, "NEW"));
-        Assert.True(tracker.TryAdvance(new LobbyPreparation { LobbyCode = "NEW", Revision = 1 }, "NEW"));
+
+        bool accepted = tracker.TryAdvance(Update(Room, 50), OtherRoom);
+
+        Assert.False(accepted);
+    }
+
+    [Fact]
+    public void TryAdvance_AfterAnotherRoomsUpdate_AcceptsCurrentRoomsRevision()
+    {
+        LobbyPreparationRevision tracker = new();
+        tracker.TryAdvance(Update(Room, 50), OtherRoom);
+
+        bool accepted = tracker.TryAdvance(Update(OtherRoom, 1), OtherRoom);
+
+        Assert.True(accepted);
+    }
+
+    private static LobbyPreparationRevision LeaveRoom()
+    {
+        LobbyPreparationRevision tracker = new();
+        tracker.TryAdvance(Update(Room, 4), Room);
+        tracker.Reset();
+        return tracker;
+    }
+
+    private static LobbyPreparation Update(string room, long revision)
+    {
+        return new LobbyPreparation { LobbyCode = room, Revision = revision };
     }
 }

@@ -260,7 +260,7 @@ public sealed class PagedDirectoryNetTcpTests
 
         database.Execute("EXEC sys.sp_rename N'dbo.Friendships', N'UnavailableFriendships', N'OBJECT';");
         AssertPagingFault(() => service.GetInvitableFriendsPage(new(), room, owner.Token),
-            ServiceErrorCodes.Unexpected);
+            ServiceErrorCodes.DependencyUnavailable);
 
         database.Execute("EXEC sys.sp_rename N'dbo.UnavailableFriendships', N'Friendships', N'OBJECT';");
         DirectoryPage<FriendEntry, PlayerDirectoryCursor> recovered =

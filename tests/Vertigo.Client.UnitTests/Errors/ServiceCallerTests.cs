@@ -57,7 +57,7 @@ public sealed class ServiceCallerTests
     }
 
     [Fact]
-    public void Call_DeclaredFault_PreservesItsPublicCode()
+    public void Call_DeclaredFault_MatchesFailureBusiness()
     {
         ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
         ServiceFault detail = new()
@@ -71,7 +71,39 @@ public sealed class ServiceCallerTests
             (_, _) => throw new FaultException<ServiceFault>(detail), string.Empty);
 
         Assert.Equal(FailureKind.Business, result.Failure);
+    }
+
+    [Fact]
+    public void Call_DeclaredFault_MatchesErrorCodeInvalidData()
+    {
+        ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
+        ServiceFault detail = new()
+        {
+            ErrorCode = ServiceErrorCodes.InvalidData,
+            MessageKey = ServiceMessageKeys.InvalidData
+        };
+
+        ClientResult<string> result = caller.Call<IStatisticsService, string, string>(
+            ServiceEndpoints.StatisticsServicePath,
+            (_, _) => throw new FaultException<ServiceFault>(detail), string.Empty);
+
         Assert.Equal(ServiceErrorCodes.InvalidData, result.ErrorCode);
+    }
+
+    [Fact]
+    public void Call_DeclaredFault_MatchesMessageKeyInvalidData()
+    {
+        ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
+        ServiceFault detail = new()
+        {
+            ErrorCode = ServiceErrorCodes.InvalidData,
+            MessageKey = ServiceMessageKeys.InvalidData
+        };
+
+        ClientResult<string> result = caller.Call<IStatisticsService, string, string>(
+            ServiceEndpoints.StatisticsServicePath,
+            (_, _) => throw new FaultException<ServiceFault>(detail), string.Empty);
+
         Assert.Equal(ServiceMessageKeys.InvalidData, result.MessageKey);
     }
 

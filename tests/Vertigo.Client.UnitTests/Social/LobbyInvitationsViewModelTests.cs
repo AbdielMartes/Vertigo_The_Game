@@ -72,7 +72,7 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Fact]
-    public async Task AcceptInvitation_ServerRejects_StaysInSocialAndKeepsInvitations()
+    public async Task AcceptInvitation_ServerRejects_RejectsResult()
     {
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Social);
@@ -86,8 +86,56 @@ public sealed class LobbyInvitationsViewModelTests
         bool result = await test.Invitations.AcceptInvitationAsync("AAAAAA");
 
         Assert.False(result);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_ServerRejects_MatchesPendingInvitations()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Social);
+        test.LobbyClient.JoinFailure = new FaultException<ServiceFault>(
+            new ServiceFault { ErrorCode = ServiceErrorCodes.LobbyNotFound,
+                MessageKey = ServiceMessageKeys.LobbyNotFound },
+            new FaultReason("Not found"));
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+
+        bool result = await test.Invitations.AcceptInvitationAsync("AAAAAA");
+
         Assert.Equal(2, test.Invitations.PendingInvitations.Count);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_ServerRejects_MatchesErrorMessage()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Social);
+        test.LobbyClient.JoinFailure = new FaultException<ServiceFault>(
+            new ServiceFault { ErrorCode = ServiceErrorCodes.LobbyNotFound,
+                MessageKey = ServiceMessageKeys.LobbyNotFound },
+            new FaultReason("Not found"));
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+
+        bool result = await test.Invitations.AcceptInvitationAsync("AAAAAA");
+
         Assert.Equal("No se encontró la sala.", test.Invitations.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_ServerRejects_MatchesCurrentPageSocial()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Social);
+        test.LobbyClient.JoinFailure = new FaultException<ServiceFault>(
+            new ServiceFault { ErrorCode = ServiceErrorCodes.LobbyNotFound,
+                MessageKey = ServiceMessageKeys.LobbyNotFound },
+            new FaultReason("Not found"));
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+
+        bool result = await test.Invitations.AcceptInvitationAsync("AAAAAA");
+
         Assert.Equal(NavigationPage.Social, test.Navigator.CurrentPage);
     }
 
@@ -664,7 +712,7 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Fact]
-    public async Task Lobby_RoomClosed_ClearsRoomAndShowsNoticeOnPlay()
+    public async Task Lobby_RoomClosed_MatchesCurrentPagePlay()
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
@@ -681,8 +729,65 @@ public sealed class LobbyInvitationsViewModelTests
         await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
 
         Assert.Equal(NavigationPage.Play, test.Navigator.CurrentPage);
+    }
+
+    [Fact]
+    public async Task Lobby_RoomClosed_LeavesLobbyCodeEmpty()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        string code = test.Lobby.LobbyCode;
+        test.Navigator.PageChanged += (_, page) =>
+        {
+            if (page == NavigationPage.Play)
+            {
+                test.Play.OnNavigatedTo();
+            }
+        };
+        test.LobbyClient.OnReady = (_, _) => new LobbyPreparation { LobbyCode = code, Revision = 1, IsClosed = true };
+
+        await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
+
         Assert.Empty(test.Lobby.LobbyCode);
+    }
+
+    [Fact]
+    public async Task Lobby_RoomClosed_LeavesMembersEmpty()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        string code = test.Lobby.LobbyCode;
+        test.Navigator.PageChanged += (_, page) =>
+        {
+            if (page == NavigationPage.Play)
+            {
+                test.Play.OnNavigatedTo();
+            }
+        };
+        test.LobbyClient.OnReady = (_, _) => new LobbyPreparation { LobbyCode = code, Revision = 1, IsClosed = true };
+
+        await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
+
         Assert.Empty(test.Lobby.Members);
+    }
+
+    [Fact]
+    public async Task Lobby_RoomClosed_MatchesErrorMessage()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        string code = test.Lobby.LobbyCode;
+        test.Navigator.PageChanged += (_, page) =>
+        {
+            if (page == NavigationPage.Play)
+            {
+                test.Play.OnNavigatedTo();
+            }
+        };
+        test.LobbyClient.OnReady = (_, _) => new LobbyPreparation { LobbyCode = code, Revision = 1, IsClosed = true };
+
+        await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
+
         Assert.Equal("Lobby.WaitingRoomClosed", test.Play.ErrorMessage);
     }
 

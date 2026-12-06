@@ -128,7 +128,7 @@ static async Task RunHostAsync(string[] args)
     }
     catch (Exception ex)
     {
-        string message = $"Server failed while {startupStage} ({ex.GetType().Name}).";
+        string message = $"Server failed while {startupStage} ({ex.GetBaseException().GetType().Name}).";
         ReportFailure(logger, DescribeStartupError(ex, message) + GetStartupErrorCode(ex));
         Environment.ExitCode = StartupFailure;
     }
@@ -247,7 +247,9 @@ static void ReportFailure(Serilog.ILogger? logger, string message)
     else
     {
         EventId eventId = new(LoggingSettings.StartupFailedEventId, "ServerStartupFailed");
-        logger.Fatal("{@EventId} {StartupFailure}", eventId, message);
+        logger.ForContext("SourceContext", "Vertigo.Server.Host")
+            .ForContext("EventId", eventId, destructureObjects: true)
+            .Fatal("{StartupFailure}", message);
     }
 }
 
@@ -267,7 +269,7 @@ static string GetStartupErrorCode(Exception exception)
     return exception.GetBaseException() switch
     {
         SocketException socket => $" Socket error: {socket.SocketErrorCode}.",
-        SqlException database => $" SQL error: {database.Number}.",
+        SqlException database => $" SQL {database.Number} ({ServiceDispatchErrors.GetSqlCategory(database, null)}).",
         _ => string.Empty
     };
 }

@@ -37,7 +37,7 @@ public sealed class PagedDirectoryTests
     }
 
     [Fact]
-    public async Task LoadMore_InvalidPage_DoesNotApplyAnyItems()
+    public async Task LoadMore_InvalidPage_MatchesItems()
     {
         Fixture fixture = new();
         PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
@@ -50,7 +50,37 @@ public sealed class PagedDirectoryTests
         await pager.LoadMoreCommand.ExecuteAsync(null);
 
         Assert.Equal(entries, pager.Items);
+    }
+
+    [Fact]
+    public async Task LoadMore_InvalidPage_FillsError()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        FriendEntry valid = CreateRow("validplayer");
+        fixture.Read = _ => Succeed([valid, new FriendEntry { Username = "missing-id" }]);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+
         Assert.NotEmpty(pager.Error);
+    }
+
+    [Fact]
+    public async Task LoadMore_InvalidPage_RejectsCanExecute()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        FriendEntry valid = CreateRow("validplayer");
+        fixture.Read = _ => Succeed([valid, new FriendEntry { Username = "missing-id" }]);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+
         Assert.False(pager.LoadMoreCommand.CanExecute(null));
     }
 

@@ -4,48 +4,76 @@ namespace Vertigo.Client.UnitTests.Networking;
 
 public sealed class ServerDestinationTests
 {
+    private const int Port = 8081;
+
+    public static TheoryData<string, string> ValidHosts => new()
+    {
+        { "192.168.0.10", "192.168.0.10" },
+        { "::1", "::1" },
+        { "[2001:db8::123]", "2001:db8::123" },
+        { "VERTIGO.LAN", "vertigo.lan" },
+        { "josé.example", "xn--jos-dma.example" }
+    };
+
+    public static IEnumerable<object[]> ValidInputs => ValidHosts.Select(row => new[] { row[0] });
+
+    public static TheoryData<string> InvalidHosts => new()
+    {
+        "", "224.0.0.1", "ff02::1", "255.255.255.255", "::", "0.0.0.0", "999.1.2.3", "127.1", "1.2.3.004",
+        "net.tcp://host", "host/path", "host?key=value", "host#fragment", "player@host", "host\n",
+        "x-.lan", "host..lan"
+    };
+
     [Theory]
-    [InlineData("192.168.0.10", "192.168.0.10")]
-    [InlineData("::1", "::1")]
-    [InlineData("[2001:db8::123]", "2001:db8::123")]
-    [InlineData("VERTIGO.LAN", "vertigo.lan")]
-    [InlineData("josé.example", "xn--jos-dma.example")]
+    [MemberData(nameof(ValidHosts))]
     public void TryCreate_ValidAddress_NormalizesHost(string input, string expected)
     {
-        bool valid = ServerDestination.TryCreate(input, 8081, out ServerDestination? address);
+        ServerDestination.TryCreate(input, Port, out ServerDestination? address);
 
-        Assert.True(valid);
         Assert.Equal(expected, address?.Host);
-        Assert.Equal(8081, address?.Port);
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("224.0.0.1")]
-    [InlineData("ff02::1")]
-    [InlineData("255.255.255.255")]
-    [InlineData("::")]
-    [InlineData("0.0.0.0")]
-    [InlineData("999.1.2.3")]
-    [InlineData("127.1")]
-    [InlineData("1.2.3.004")]
-    [InlineData("net.tcp://host")]
-    [InlineData("host/path")]
-    [InlineData("host?key=value")]
-    [InlineData("host#fragment")]
-    [InlineData("player@host")]
-    [InlineData("host\n")]
-    [InlineData("x-.lan")]
-    [InlineData("host..lan")]
-    public void TryCreate_InvalidHost_DoesNotCreateDestination(string input)
+    [MemberData(nameof(ValidInputs))]
+    public void TryCreate_ValidAddress_RetainsRequestedPort(string input)
     {
-        Assert.False(ServerDestination.TryCreate(input, 8081, out ServerDestination? destination));
+        ServerDestination.TryCreate(input, Port, out ServerDestination? address);
+
+        Assert.Equal(Port, address?.Port);
+    }
+
+    [Theory]
+    [MemberData(nameof(ValidInputs))]
+    public void TryCreate_ValidAddress_ReturnsTrue(string input)
+    {
+        bool accepted = ServerDestination.TryCreate(input, Port, out _);
+
+        Assert.True(accepted);
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidHosts))]
+    public void TryCreate_InvalidHost_ReturnsFalse(string input)
+    {
+        bool accepted = ServerDestination.TryCreate(input, Port, out _);
+
+        Assert.False(accepted);
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidHosts))]
+    public void TryCreate_InvalidHost_LeavesDestinationUnset(string input)
+    {
+        ServerDestination.TryCreate(input, Port, out ServerDestination? destination);
+
         Assert.Null(destination);
     }
 
     [Fact]
     public void TryCreate_HostExceedsMaximum_RejectsInput()
     {
-        Assert.False(ServerDestination.TryCreate(new string('a', 254), 8081, out _));
+        bool accepted = ServerDestination.TryCreate(new string('a', 254), Port, out _);
+
+        Assert.False(accepted);
     }
 }

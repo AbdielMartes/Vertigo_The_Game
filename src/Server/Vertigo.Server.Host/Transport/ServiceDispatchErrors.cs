@@ -31,10 +31,11 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
     private static readonly EventId ServiceCommunicationFailedEvent = new(2109, "ServiceCommunicationFailed");
 
     private readonly ILogger<ServiceDispatchErrors> _logger;
-    private readonly Dictionary<string, (string Operation, string FaultAction)> _operations = new();
+    private readonly Dictionary<string, (string Operation, string FaultAction, string Contract)> _operations = new();
     private int _invalidMessageCount;
     private int _quotaRejectionCount;
     private int _databaseUnavailableCount;
+    private int _databaseSchemaReported;
 
     public ServiceDispatchErrors(ILogger<ServiceDispatchErrors> logger)
     {
@@ -52,7 +53,8 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
                     item.DetailType == typeof(ServiceFault));
                 if (fault is not null && !operation.IsOneWay)
                 {
-                    _operations.TryAdd(operation.Messages[0].Action, (operation.Name, fault.Action));
+                    _operations.TryAdd(operation.Messages[0].Action,
+                        (operation.Name, fault.Action, endpoint.Contract.Name));
                     if (!operation.OperationBehaviors.Contains(typeof(FailureScopeBehavior)))
                     {
                         operation.OperationBehaviors.Add(new FailureScopeBehavior(_logger));
@@ -95,13 +97,18 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
     public void ProvideFault(Exception error, MessageVersion version, ref Message fault)
     {
         string? action = OperationContext.Current?.IncomingMessageHeaders?.Action;
-        if (action is null || !_operations.TryGetValue(action, out (string Operation, string FaultAction) contract))
+        if (action is null || !_operations.TryGetValue(action,
+            out (string Operation, string FaultAction, string Contract) contract))
         {
             return;
         }
 
         using IDisposable? scope = BeginOperationScope(_logger, ownsFailure: false);
-        if (error is FaultException<ServiceFault> { Detail: { } detail }
+        if (error.Data[typeof(DbException)] is Exception persistence)
+        {
+            fault = CreatePublicFault(persistence, version, contract);
+        }
+        else if (error is FaultException<ServiceFault> { Detail: { } detail }
             && !string.IsNullOrWhiteSpace(detail.ErrorCode) && !string.IsNullOrWhiteSpace(detail.MessageKey))
         {
             LogSecurityRejection(contract.Operation, detail.ErrorCode);
@@ -143,7 +150,7 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
     }
 
     private Message CreatePublicFault(Exception error, MessageVersion version,
-        (string Operation, string FaultAction) contract)
+        (string Operation, string FaultAction, string Contract) contract)
     {
         ServiceFault detail = new();
         if (HasCause<QuotaExceededException>(error))
@@ -168,38 +175,84 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         }
         else
         {
-            DescribeOperationFailure(error, contract.Operation, detail);
+            DescribeOperationFailure(error, (contract.Operation, contract.Contract), detail);
         }
 
         FaultException<ServiceFault> response = new(detail, new FaultReason(detail.ErrorCode));
         return Message.CreateMessage(version, response.CreateMessageFault(), contract.FaultAction);
     }
 
-    private void DescribeOperationFailure(Exception error, string operation, ServiceFault detail)
+    private void DescribeOperationFailure(Exception error, (string Operation, string Contract) request,
+        ServiceFault detail)
     {
         SqlException? sql = FindCause<SqlException>(error);
         SocketException? socket = FindCause<SocketException>(error);
-        bool unavailable = sql is not null && IsDatabaseUnavailable(sql, socket);
+        string? sqlCategory = sql is null ? null : GetSqlCategory(sql, socket);
+        bool schemaFailure = sqlCategory is "RequiredColumnUnavailable" or "RequiredObjectUnavailable";
+        bool unavailable = IsDependencyFailure(sqlCategory);
         detail.ErrorCode = unavailable ? ServiceErrorCodes.DependencyUnavailable : ServiceErrorCodes.Unexpected;
         detail.MessageKey = unavailable ? ServiceMessageKeys.DependencyUnavailable : ServiceMessageKeys.Unexpected;
-        if (!unavailable || CanLogRejection(ref _databaseUnavailableCount))
+        if (sqlCategory != "DatabaseConnectionUnavailable" || CanLogRejection(ref _databaseUnavailableCount))
         {
             Exception cause = error.GetBaseException();
             EventId diagnostic = GetDiagnostic(error);
-            LogLevel level = unavailable || diagnostic == ServiceCommunicationFailedEvent
-                ? LogLevel.Warning : LogLevel.Error;
+            LogLevel level = GetFailureLevel(schemaFailure, sqlCategory, diagnostic);
             _logger.Log(level, diagnostic,
-                "Operation {Operation} failed with {ErrorType} ({HResult}). " +
-                "SocketErrorCode: {SocketErrorCode}. SqlNumber: {SqlNumber}. " +
-                "SqlClass: {SqlClass}. Category: {FailureCategory}.",
-                operation, cause.GetType().FullName, cause.HResult, socket?.SocketErrorCode, sql?.Number,
-                sql?.Class, unavailable ? nameof(ServiceErrorCodes.DependencyUnavailable) : diagnostic.Name);
+                "Operation {Operation} ({Contract}) rejected. Cause: {ErrorType} ({HResult}). "
+                + "{FailureCategory}. {Diagnostic}",
+                request.Operation, request.Contract, cause.GetType().FullName, cause.HResult,
+                sqlCategory ?? diagnostic.Name, DescribeTechnicalCause(cause, sql, socket));
         }
+    }
+
+    private LogLevel GetFailureLevel(bool schemaFailure, string? sqlCategory, EventId diagnostic)
+    {
+        if (schemaFailure && Interlocked.Exchange(ref _databaseSchemaReported, 1) == 0)
+        {
+            return LogLevel.Critical;
+        }
+
+        return sqlCategory == "DatabaseConnectionUnavailable" || diagnostic == ServiceCommunicationFailedEvent
+            ? LogLevel.Warning : LogLevel.Error;
+    }
+
+    private static bool IsDependencyFailure(string? category)
+    {
+        return category is "RequiredColumnUnavailable" or "RequiredObjectUnavailable" or "DatabaseAccessDenied"
+            or "DatabaseCannotOpen" or "DatabaseAuthenticationRejected" or "DatabaseTimeout"
+            or "DatabaseConnectionUnavailable";
+    }
+
+    internal static string GetSqlCategory(SqlException sql, SocketException? socket)
+    {
+        return sql.Number switch
+        {
+            207 => "RequiredColumnUnavailable",
+            208 => "RequiredObjectUnavailable",
+            229 or 916 => "DatabaseAccessDenied",
+            4060 => "DatabaseCannotOpen",
+            18456 => "DatabaseAuthenticationRejected",
+            -2 => "DatabaseTimeout",
+            2601 or 2627 or 547 => "DatabaseIntegrityViolation",
+            _ => IsDatabaseUnavailable(sql, socket) ? "DatabaseConnectionUnavailable" : "DatabaseOperationFailed"
+        };
+    }
+
+    private static string DescribeTechnicalCause(Exception cause, SqlException? sql, SocketException? socket)
+    {
+        string detail = sql is null ? string.Empty : $"SQL {sql.Number} (class {sql.Class}, state {sql.State}). ";
+        if (socket is not null)
+        {
+            detail += $"Socket {socket.SocketErrorCode}. ";
+        }
+
+        string trace = SafeServerLogSink.DescribeTrace(cause);
+        return trace.Length > 0 ? $"{detail}Stack: {trace}" : detail;
     }
 
     private static bool IsDatabaseUnavailable(SqlException sql, SocketException? socket)
     {
-        return sql.IsTransient || socket is not null || sql.Number is -2 or 0 or 2 or 26 or 40 or 53 or 64 or 233;
+        return sql.IsTransient || socket is not null || sql.Number is 0 or 2 or 26 or 40 or 53 or 64 or 233;
     }
 
     private static bool CanLogRejection(ref int counter)

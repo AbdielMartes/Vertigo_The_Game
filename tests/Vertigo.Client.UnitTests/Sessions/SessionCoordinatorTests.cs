@@ -10,7 +10,7 @@ namespace Vertigo.Client.UnitTests.Sessions;
 public sealed class SessionCoordinatorTests
 {
     [Fact]
-    public void Login_Failed_LeavesPreviousSessionUntouched()
+    public void Login_RejectedCredentials_ReturnsFailure()
     {
         PlayerSession state = new(TimeProvider.System);
         UserSession previous = PlayerSessionTests.CreateSession("old");
@@ -23,6 +23,21 @@ public sealed class SessionCoordinatorTests
         ClientResult<UserSession> result = coordinator.Login("wrong", "wrong");
 
         Assert.False(result.IsSuccess);
+    }
+
+    [Fact]
+    public void Login_RejectedCredentials_PreservesPreviousPlayer()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        UserSession previous = PlayerSessionTests.CreateSession("old");
+        state.SetSession(previous);
+        FakeAuthClient client = new() { LoginResult = ClientResult<UserSession>.BusinessFailure(
+            "INVALID_CREDENTIALS",
+            "ErrorInvalidCredentials") };
+        SessionCoordinator coordinator = new(client, state);
+
+        ClientResult<UserSession> result = coordinator.Login("wrong", "wrong");
+
         Assert.Equal(previous.PlayerId, state.PlayerId);
     }
 

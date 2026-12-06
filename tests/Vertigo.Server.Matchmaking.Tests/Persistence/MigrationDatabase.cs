@@ -11,6 +11,7 @@ namespace Vertigo.Server.Matchmaking.Tests.Persistence;
 
 internal sealed class MigrationDatabase : IDisposable
 {
+    private bool _hasSubstitution;
     private readonly string _name = $"VertigoMigration{Guid.NewGuid():N}";
     private readonly string _login = $"VertigoRuntime{Guid.NewGuid():N}";
     private readonly string _password = $"{Convert.ToHexString(RandomNumberGenerator.GetBytes(24))}a!9";
@@ -122,8 +123,47 @@ internal sealed class MigrationDatabase : IDisposable
         return ExecuteCommand(BuildConnection(runtime).ConnectionString, sql);
     }
 
+    internal void SubstituteEmptyDatabase()
+    {
+        _hasSubstitution = true;
+        ExecuteFromMaster($"CREATE DATABASE [{_name}_Replacement];");
+        ExecuteFromMaster($"""
+            ALTER DATABASE [{_name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+            ALTER DATABASE [{_name}] MODIFY NAME = [{_name}_Original];
+            ALTER DATABASE [{_name}_Original] SET MULTI_USER;
+            ALTER DATABASE [{_name}_Replacement] MODIFY NAME = [{_name}];
+            """);
+        Execute($"CREATE USER [{_login}] FOR LOGIN [{_login}]; GRANT CONNECT TO [{_login}];");
+    }
+
+    internal void RestoreSubstitutedDatabase()
+    {
+        if (!_hasSubstitution)
+        {
+            return;
+        }
+
+        ExecuteFromMaster($"""
+            IF DB_ID(N'{_name}_Original') IS NOT NULL
+            BEGIN
+                IF DB_ID(N'{_name}') IS NOT NULL
+                BEGIN
+                    ALTER DATABASE [{_name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+                    DROP DATABASE [{_name}];
+                END;
+                ALTER DATABASE [{_name}_Original] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+                ALTER DATABASE [{_name}_Original] MODIFY NAME = [{_name}];
+                ALTER DATABASE [{_name}] SET MULTI_USER;
+            END;
+            IF DB_ID(N'{_name}_Replacement') IS NOT NULL
+                DROP DATABASE [{_name}_Replacement];
+            """);
+        _hasSubstitution = false;
+    }
+
     public void Dispose()
     {
+        RestoreSubstitutedDatabase();
         SqlConnectionStringBuilder master = new(_admin) { InitialCatalog = "master" };
         ExecuteCommand(master.ConnectionString, $"""
             IF DB_ID(N'{_name}') IS NOT NULL
@@ -133,6 +173,12 @@ internal sealed class MigrationDatabase : IDisposable
             END;
             IF SUSER_ID(N'{_login}') IS NOT NULL DROP LOGIN [{_login}];
             """);
+    }
+
+    private void ExecuteFromMaster(string sql)
+    {
+        SqlConnectionStringBuilder master = new(_admin) { InitialCatalog = "master", Pooling = false };
+        ExecuteCommand(master.ConnectionString, sql);
     }
 
     private SqlConnectionStringBuilder BuildConnection(bool runtime = false)

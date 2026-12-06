@@ -311,9 +311,10 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
 
     private static bool CanInvalidate(FailureKind failure)
     {
-        return CommunicationFailureClassifier.CanReconnect(failure) || failure is FailureKind.CertificateFailure
-            or FailureKind.ServerIdentityFailure or FailureKind.SecurityFailure or FailureKind.ProtocolFailure
-            or FailureKind.ConfigurationFailure;
+        return failure != FailureKind.DependencyUnavailable
+            && (CommunicationFailureClassifier.CanReconnect(failure) || failure is FailureKind.CertificateFailure
+                or FailureKind.ServerIdentityFailure or FailureKind.SecurityFailure or FailureKind.ProtocolFailure
+                or FailureKind.ConfigurationFailure);
     }
 
     private bool CanSave()

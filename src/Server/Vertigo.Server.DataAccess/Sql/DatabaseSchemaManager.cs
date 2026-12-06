@@ -10,11 +10,52 @@ namespace Vertigo.Server.DataAccess.Sql;
 
 public static class DatabaseSchemaManager
 {
+    private const int RuntimeMigrationCount = 4;
     private const string PreparationConnectionKey = "DatabaseSchema:PreparationConnectionString";
     private const string EmailVerificationMigration = "20261203060623_EmailVerificationChallenges";
     private const string AccountSecurityMigration = "20261203075028_AccountSecurityChanges";
     private const string VerifiedAccessMigration = "20261203070720_VerifiedAccountAccess";
     private const string InitialMigration = "20261201081210_InitialVertigoSchema";
+
+    private const string RuntimeSchemaQuery = """
+        SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.Players', N'U') IS NOT NULL
+            AND OBJECT_ID(N'dbo.__EFMigrationsHistory', N'U') IS NOT NULL
+            AND HAS_PERMS_BY_NAME(N'dbo.Players', N'OBJECT', N'SELECT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.SessionTokens', N'OBJECT', N'SELECT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.PlayerStats', N'OBJECT', N'SELECT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.MatchHistory', N'OBJECT', N'SELECT') = 1
+            AND COL_LENGTH(N'dbo.Players', N'PasswordHash') IS NOT NULL
+            AND COL_LENGTH(N'dbo.SessionTokens', N'TokenValue') IS NOT NULL
+            AND OBJECT_ID(N'dbo.PlayerStats', N'U') IS NOT NULL
+            AND OBJECT_ID(N'dbo.SessionTokens', N'U') IS NOT NULL
+            AND OBJECT_ID(N'dbo.Friendships', N'U') IS NOT NULL
+            AND OBJECT_ID(N'dbo.BlockedPlayers', N'U') IS NOT NULL
+            AND OBJECT_ID(N'dbo.MatchHistory', N'U') IS NOT NULL
+            AND COL_LENGTH(N'dbo.Players', N'Username') = 40
+            AND COL_LENGTH(N'dbo.Players', N'Email') = 140
+            AND COL_LENGTH(N'dbo.Players', N'CountryCode') = 2
+            AND OBJECT_ID(N'dbo.EmailVerificationChallenges', N'U') IS NOT NULL
+            AND COL_LENGTH(N'dbo.EmailVerificationChallenges', N'Verifier') = 32
+            AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'SELECT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'INSERT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'UPDATE') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'DELETE') = 1
+            AND COL_LENGTH(N'dbo.PendingAccess', N'SecurityBinding') = 32
+            AND COL_LENGTH(N'dbo.TrustedDevices', N'CredentialKey') = 64
+            AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'SELECT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'INSERT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'DELETE') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'SELECT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'INSERT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'DELETE') = 1
+            AND COL_LENGTH(N'dbo.PendingSecurityChanges', N'SecurityBinding') = 32
+            AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'SELECT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'INSERT') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'DELETE') = 1
+            AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'UPDATE',
+                N'CurrentEmailVerifiedAtUtc', N'COLUMN') = 1
+            THEN 1 ELSE 0 END AS bit)
+        """;
 
     public static void Prepare(IConfiguration configuration)
     {
@@ -68,6 +109,30 @@ public static class DatabaseSchemaManager
         }
     }
 
+    public static async Task<bool> HasRuntimeSchemaAsync(SqlConnection connection, TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        string query = $"""
+            DECLARE @ShapeReady bit = ({RuntimeSchemaQuery});
+            IF @ShapeReady = 1
+            BEGIN
+                SELECT CAST(CASE WHEN COUNT(*) = @ExpectedCount
+                    AND COUNT(CASE WHEN MigrationId IN (@Initial, @Email, @Verified, @Security) THEN 1 END)
+                        = @ExpectedCount THEN 1 ELSE 0 END AS bit)
+                FROM dbo.__EFMigrationsHistory;
+            END
+            ELSE SELECT CAST(0 AS bit);
+            """;
+        await using SqlCommand command = new(query, connection);
+        command.Parameters.AddWithValue("@ExpectedCount", RuntimeMigrationCount);
+        command.Parameters.AddWithValue("@Initial", InitialMigration);
+        command.Parameters.AddWithValue("@Email", EmailVerificationMigration);
+        command.Parameters.AddWithValue("@Verified", VerifiedAccessMigration);
+        command.Parameters.AddWithValue("@Security", AccountSecurityMigration);
+        command.CommandTimeout = (int)timeout.TotalSeconds;
+        return await command.ExecuteScalarAsync(cancellationToken) is true;
+    }
+
     internal static DbContextOptions<VertigoDatabaseContext> CreateOptions(string connectionString)
     {
         return new DbContextOptionsBuilder<VertigoDatabaseContext>()
@@ -77,38 +142,7 @@ public static class DatabaseSchemaManager
 
     private static void VerifyRuntimeTables(SqlCommand command)
     {
-        command.CommandText = """
-            SELECT CAST(CASE WHEN OBJECT_ID(N'dbo.Players', N'U') IS NOT NULL
-                AND OBJECT_ID(N'dbo.PlayerStats', N'U') IS NOT NULL
-                AND OBJECT_ID(N'dbo.SessionTokens', N'U') IS NOT NULL
-                AND OBJECT_ID(N'dbo.Friendships', N'U') IS NOT NULL
-                AND OBJECT_ID(N'dbo.BlockedPlayers', N'U') IS NOT NULL
-                AND OBJECT_ID(N'dbo.MatchHistory', N'U') IS NOT NULL
-                AND COL_LENGTH(N'dbo.Players', N'Username') = 40
-                AND COL_LENGTH(N'dbo.Players', N'Email') = 140
-                AND COL_LENGTH(N'dbo.Players', N'CountryCode') = 2
-                AND OBJECT_ID(N'dbo.EmailVerificationChallenges', N'U') IS NOT NULL
-                AND COL_LENGTH(N'dbo.EmailVerificationChallenges', N'Verifier') = 32
-                AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'SELECT') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'INSERT') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'UPDATE') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'DELETE') = 1
-                AND COL_LENGTH(N'dbo.PendingAccess', N'SecurityBinding') = 32
-                AND COL_LENGTH(N'dbo.TrustedDevices', N'CredentialKey') = 64
-                AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'SELECT') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'INSERT') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'DELETE') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'SELECT') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'INSERT') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'DELETE') = 1
-                AND COL_LENGTH(N'dbo.PendingSecurityChanges', N'SecurityBinding') = 32
-                AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'SELECT') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'INSERT') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'DELETE') = 1
-                AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'UPDATE',
-                    N'CurrentEmailVerifiedAtUtc', N'COLUMN') = 1
-                THEN 1 ELSE 0 END AS bit);
-            """;
+        command.CommandText = RuntimeSchemaQuery;
         if (command.ExecuteScalar() is not true)
         {
             throw StartupConfigurationError.Create(

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Vertigo.Server.DataAccess.Contexts;
+using Vertigo.Server.DataAccess.Sql;
 using Vertigo.Server.Matchmaking.Lobbies.Services;
 
 namespace Vertigo.Server.Host.Matches;
@@ -15,9 +16,9 @@ internal sealed class MatchTurnClockWorker : BackgroundService
     private static readonly TimeSpan HealthyProbeInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan UnavailableProbeInterval = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
-    private static readonly Action<ILogger, bool, Exception?> LogDatabaseAvailability =
-        LoggerMessage.Define<bool>(LogLevel.Information, new EventId(2203, "MatchDatabaseAvailabilityChanged"),
-            "Match database availability changed to {Available}.");
+    private static readonly Action<ILogger, bool, string, Exception?> LogDatabaseAvailability =
+        LoggerMessage.Define<bool, string>(LogLevel.Information, new EventId(2203, "MatchDatabaseAvailabilityChanged"),
+            "Match database availability changed to {Available}. Reason: {Reason}.");
 
     private readonly LobbyService _lobbies;
     private readonly TimeProvider _timeProvider;
@@ -44,7 +45,7 @@ internal sealed class MatchTurnClockWorker : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using PeriodicTimer timer = new(CheckInterval, _timeProvider);
-        Task<bool>? probe = null;
+        Task<(bool Available, string Reason)>? probe = null;
         DateTimeOffset nextProbe = DateTimeOffset.MinValue;
         DateTimeOffset started = nextProbe;
         try
@@ -54,8 +55,8 @@ internal sealed class MatchTurnClockWorker : BackgroundService
                 DateTimeOffset now = _timeProvider.GetUtcNow();
                 if (probe is { IsCompleted: true })
                 {
-                    bool available = await probe;
-                    ApplyProbe((available, started));
+                    (bool available, string reason) = await probe;
+                    ApplyProbe((available, started, reason));
                     nextProbe = now + (available ? HealthyProbeInterval : UnavailableProbeInterval);
                     probe = null;
                 }
@@ -80,7 +81,7 @@ internal sealed class MatchTurnClockWorker : BackgroundService
         }
     }
 
-    private void ApplyProbe((bool Available, DateTimeOffset Started) probe)
+    private void ApplyProbe((bool Available, DateTimeOffset Started, string Reason) probe)
     {
         if (_available != probe.Available)
         {
@@ -92,7 +93,7 @@ internal sealed class MatchTurnClockWorker : BackgroundService
 
             ILogger<MatchTurnClockWorker> logger =
                 scope.ServiceProvider.GetRequiredService<ILogger<MatchTurnClockWorker>>();
-            LogDatabaseAvailability(logger, probe.Available, null);
+            LogDatabaseAvailability(logger, probe.Available, probe.Reason, null);
             _available = probe.Available;
         }
 
@@ -118,7 +119,7 @@ internal sealed class MatchTurnClockWorker : BackgroundService
         }
     }
 
-    private async Task<bool> CheckDatabaseAsync(CancellationToken stoppingToken)
+    private async Task<(bool Available, string Reason)> CheckDatabaseAsync(CancellationToken stoppingToken)
     {
         using CancellationTokenSource deadline = new(ProbeTimeout, _timeProvider);
         using CancellationTokenSource combined =
@@ -135,20 +136,22 @@ internal sealed class MatchTurnClockWorker : BackgroundService
         };
 
         bool available = false;
+        string reason = "ProbeInterrupted";
         try
         {
             await using SqlConnection connection = new(settings.ConnectionString);
             await connection.OpenAsync(combined.Token);
-            await using SqlCommand command = new("SELECT 1", connection);
-            command.CommandTimeout = (int)ProbeTimeout.TotalSeconds;
-            _ = await command.ExecuteScalarAsync(combined.Token);
-            available = true;
+            available = await DatabaseSchemaManager.HasRuntimeSchemaAsync(connection, ProbeTimeout, combined.Token);
+            reason = available ? "RuntimeSchemaReady" : "RuntimeSchemaOrGrantsIncomplete";
         }
         catch (Exception ex) when (ex is SqlException or SocketException or TimeoutException
             || (ex is OperationCanceledException && combined.IsCancellationRequested))
         {
+            reason = ex is SqlException sql
+                ? $"SQL {sql.Number} ({Transport.ServiceDispatchErrors.GetSqlCategory(sql, null)})"
+                : ex.GetType().Name;
         }
 
-        return available;
+        return (available, reason);
     }
 }

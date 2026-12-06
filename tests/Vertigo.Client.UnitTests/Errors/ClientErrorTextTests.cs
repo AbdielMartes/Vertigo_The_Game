@@ -10,6 +10,33 @@ namespace Vertigo.Client.UnitTests.Errors;
 public sealed class ClientErrorTextTests
 {
     [Theory]
+    [InlineData("es", "El servidor de correo no aceptó el envío. Inténtalo de nuevo más tarde.")]
+    [InlineData("en", "The mail server did not accept delivery. Try again later.")]
+    public void FromResult_MailDeliveryFailed_ShowsLocalizedRetryMessage(string language, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
+        ClientResult<bool> failure = ClientResult<bool>.BusinessFailure(
+            "AccessVerification.DeliveryFailed", "Access.Verification.DeliveryFailed");
+
+        string message = errors.FromResult(failure, "Error.Unknown");
+
+        Assert.Equal(expected, message);
+    }
+
+    [Theory]
+    [InlineData("es", "El certificado no corresponde al servidor esperado. Verifica la dirección configurada.")]
+    [InlineData("en", "The certificate does not identify the expected server. Check the configured address.")]
+    public void FromResult_ServerIdentityFailure_ShowsLocalizedCertificateMessage(string language, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
+        ClientResult<bool> failure = ClientResult<bool>.TechnicalFailure(FailureKind.ServerIdentityFailure);
+
+        string message = errors.FromResult(failure, "Error.Unknown");
+
+        Assert.Equal(expected, message);
+    }
+
+    [Theory]
     [InlineData("es", "La sala no tiene una partida activa.")]
     [InlineData("en", "The lobby does not have an active match.")]
     public void FromResult_PrivateHandRequestedBeforeStart_ShowsThatNoMatchIsActive(string culture, string expected)
@@ -96,7 +123,7 @@ public sealed class ClientErrorTextTests
     }
 
     [Fact]
-    public void FromException_ServerFault_ReturnsLocalizedMessage()
+    public void FromException_ServerFault_ReturnsNonblankMessage()
     {
         ClientErrorText errors = new(new TextLocalizer());
         ServiceFault fault = new()
@@ -109,6 +136,21 @@ public sealed class ClientErrorTextTests
         string message = errors.FromException(exception, "Error.Unknown");
 
         Assert.False(string.IsNullOrWhiteSpace(message));
+    }
+
+    [Fact]
+    public void FromException_ServerFault_TranslatesMessageKey()
+    {
+        ClientErrorText errors = new(new TextLocalizer());
+        ServiceFault fault = new()
+        {
+            ErrorCode = ServiceErrorCodes.LobbyNotFound,
+            MessageKey = ServiceMessageKeys.LobbyNotFound
+        };
+        FaultException<ServiceFault> exception = new(fault);
+
+        string message = errors.FromException(exception, "Error.Unknown");
+
         Assert.NotEqual(fault.MessageKey, message);
     }
 }

@@ -15,6 +15,33 @@ public sealed class ServerLoggingSafetyTests
         _output = output;
     }
 
+    [Fact]
+    public void CreateLogger_ControlCharactersInMessage_WriteOneUtcRecord()
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using IHost host = new HostBuilder().Build();
+            IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { [LoggingSettings.DirectoryKey] = root.FullName }).Build();
+            using (var logger = ServerLoggingConfiguration.CreateLogger(configuration,
+                host.Services.GetRequiredService<IHostEnvironment>()))
+            {
+                logger.Warning("Test message {Text}", "line one\r\nforged event\u001b");
+            }
+
+            string file = Directory.GetFiles(Path.Combine(root.FullName, "Technical"), "*.log").Single();
+            string contents = File.ReadAllText(file);
+
+            Assert.Matches(@"\A[^\r\n]+ UTC \[WARN\][^\r\n]+line one\\u000D\\u000Aforged event\\u001B[^\r\n]*\r?\n\z",
+                contents);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("Technical")]
     [InlineData("Security")]
@@ -128,7 +155,7 @@ public sealed class ServerLoggingSafetyTests
 
     private static string GetLogPath(string directory, DateTime date)
     {
-        return Path.Combine(directory, FormattableString.Invariant($"technical-{date:yyyyMMdd}.jsonl"));
+        return Path.Combine(directory, FormattableString.Invariant($"technical-{date:yyyyMMdd}.log"));
     }
 
     [Fact]

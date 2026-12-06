@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CoreWCF;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
@@ -13,9 +14,15 @@ internal static class AccessFaults
             new FaultReason(code));
     }
 
-    internal static FaultException<ServiceFault> Verification(EmailVerificationOutcome outcome)
+    internal static FaultException<ServiceFault> Verification(EmailVerificationOutcome outcome, Exception? cause = null)
     {
-        return Create("AccessVerification." + outcome, "Access.Verification." + outcome);
+        FaultException<ServiceFault> fault = Create("AccessVerification." + outcome, "Access.Verification." + outcome);
+        if (cause is not null)
+        {
+            fault.Data[typeof(DbException)] = cause;
+        }
+
+        return fault;
     }
 
     internal static FaultException<ServiceFault> Required()

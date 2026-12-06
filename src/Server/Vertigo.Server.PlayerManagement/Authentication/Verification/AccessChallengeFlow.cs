@@ -95,7 +95,7 @@ public sealed class AccessChallengeFlow
         EmailVerificationResult result = _verification.RequestForAccess(intent, context.Source, prepare);
         if (result.Outcome != EmailVerificationOutcome.Sent || result.ChallengeId is not Guid id)
         {
-            throw AccessFaults.Verification(result.Outcome);
+            throw AccessFaults.Verification(result.Outcome, result.StorageCause);
         }
 
         EmailVerificationChallenge challenge = _records.FindChallenge(id) ?? throw AccessFaults.Context();
@@ -117,7 +117,7 @@ public sealed class AccessChallengeFlow
             finalize);
         if (result.Outcome != EmailVerificationOutcome.Verified)
         {
-            throw AccessFaults.Verification(result.Outcome);
+            throw AccessFaults.Verification(result.Outcome, result.StorageCause);
         }
     }
 
@@ -152,7 +152,7 @@ public sealed class AccessChallengeFlow
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException or TimeoutException)
         {
-            throw AccessFaults.Verification(EmailVerificationOutcome.StorageUnavailable);
+            throw AccessFaults.Verification(EmailVerificationOutcome.StorageUnavailable, ex);
         }
     }
 

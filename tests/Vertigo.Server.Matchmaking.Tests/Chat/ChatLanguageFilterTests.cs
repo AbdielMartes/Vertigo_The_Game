@@ -34,23 +34,38 @@ public sealed class ChatLanguageFilterTests
         Assert.False(_filter.HasBlockedLanguage(text));
     }
 
-    [Fact]
-    public void ContainsBlockedLanguage_NumericTermsAndPhrases_PreservesBoundaries()
+    [Theory]
+    [InlineData("torre 51", true)]
+    [InlineData("torre si", false)]
+    [InlineData("a.b", true)]
+    public void HasBlockedLanguage_NumericTermsAndPhrases_PreservesBoundaries(string text, bool expected)
     {
         ChatLanguageFilter custom = new(["torre 51", "a b"]);
 
-        Assert.True(custom.HasBlockedLanguage("torre 51"));
-        Assert.False(custom.HasBlockedLanguage("torre si"));
-        Assert.True(custom.HasBlockedLanguage("a.b"));
+        bool blocked = custom.HasBlockedLanguage(text);
+
+        Assert.Equal(expected, blocked);
     }
 
-    [Fact]
-    public void ContainsBlockedLanguage_ConfiguredDictionary_ReplacesDefaults()
+    [Theory]
+    [InlineData("Usó la frase, prohibida.", true)]
+    [InlineData("mierda", false)]
+    public void HasBlockedLanguage_CustomTerms_ReplacesDefaults(string text, bool expected)
     {
         ChatLanguageFilter custom = new(["frase prohibida", " ", "FRASE PROHIBIDA"]);
 
-        Assert.True(custom.HasBlockedLanguage("Usó la frase, prohibida."));
-        Assert.False(custom.HasBlockedLanguage("mierda"));
-        Assert.True(new ChatLanguageFilter([" "]).HasBlockedLanguage("mierda"));
+        bool blocked = custom.HasBlockedLanguage(text);
+
+        Assert.Equal(expected, blocked);
+    }
+
+    [Fact]
+    public void HasBlockedLanguage_OnlyBlankCustomTerms_UsesDefaults()
+    {
+        ChatLanguageFilter custom = new([" "]);
+
+        bool blocked = custom.HasBlockedLanguage("mierda");
+
+        Assert.True(blocked);
     }
 }

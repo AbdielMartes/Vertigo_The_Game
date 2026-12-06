@@ -59,7 +59,7 @@ public sealed class LobbyDisconnectionTests
     }
 
     [Fact]
-    public void AddOrReplace_LateCloseOfOldChannel_DoesNotDisconnectNewChannel()
+    public void AddOrReplace_LateCloseOfOldChannel_ReportsNoDisconnects()
     {
         Guid host = Guid.NewGuid();
         Guid other = Guid.NewGuid();
@@ -74,7 +74,41 @@ public sealed class LobbyDisconnectionTests
         List<Guid> stale = lobby.DisconnectSession("old-channel");
 
         Assert.Empty(stale);
+    }
+
+    [Fact]
+    public void AddOrReplace_LateCloseOfOldChannel_PreservesRevision()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "old-channel");
+        Add(lobby, other, "other-channel");
+        lobby.StartMatch(Guid.NewGuid());
+        lobby.DisconnectSession("old-channel");
+        Add(lobby, host, "new-channel");
+        long revision = lobby.Revision;
+
+        List<Guid> stale = lobby.DisconnectSession("old-channel");
+
         Assert.Equal(revision, lobby.Revision);
+    }
+
+    [Fact]
+    public void AddOrReplace_LateCloseOfOldChannel_KeepsPlayerConnected()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "old-channel");
+        Add(lobby, other, "other-channel");
+        lobby.StartMatch(Guid.NewGuid());
+        lobby.DisconnectSession("old-channel");
+        Add(lobby, host, "new-channel");
+        long revision = lobby.Revision;
+
+        List<Guid> stale = lobby.DisconnectSession("old-channel");
+
         Assert.DoesNotContain(host, lobby.ToPreparation().DisconnectedPlayerIds);
     }
 

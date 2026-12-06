@@ -1,10 +1,11 @@
+using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Serilog;
 using Serilog.Core;
 using Serilog.Debugging;
 using Serilog.Events;
-using Serilog.Formatting.Json;
+using Serilog.Formatting.Display;
 using Vertigo.Server.Host.Storage;
 using Vertigo.Server.Host.Transport;
 
@@ -14,6 +15,8 @@ internal static class ServerLoggingConfiguration
 {
     private const UnixFileMode PrivateDirectoryMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
         | UnixFileMode.UserExecute;
+    private const string OutputTemplate = "{Timestamp:yyyy-MM-dd HH:mm:ss.fff} UTC [{Severity}] "
+        + "{SourceContext} {EventId} {Message:lj} {Properties}{NewLine}";
     private static int _diagnosticCount;
 
     public static Logger CreateLogger(IConfiguration configuration, IHostEnvironment environment)
@@ -74,11 +77,10 @@ internal static class ServerLoggingConfiguration
             string technicalDirectory = Path.Combine(directory, "Technical");
             string securityDirectory = Path.Combine(directory, "Security");
             technicalAvailable = TryCreateDirectory(technicalDirectory)
-                && TryConfigureTechnicalFile(loggerConfiguration, technicalDirectory, technicalLevel);
+                && TryConfigureFile(loggerConfiguration, (technicalDirectory, false), technicalLevel);
             securityAvailable = TryCreateDirectory(securityDirectory)
-                && TryConfigureSecurityFile(loggerConfiguration, securityDirectory);
+                && TryConfigureFile(loggerConfiguration, (securityDirectory, true), LogEventLevel.Verbose);
         }
-
 
         return (technicalAvailable, securityAvailable);
     }
@@ -102,47 +104,21 @@ internal static class ServerLoggingConfiguration
                 property.Name == "Id" && property.Value is ScalarValue { Value: LoggingSettings.StartupFailedEventId });
     }
 
-    private static bool TryConfigureTechnicalFile(
-        LoggerConfiguration configuration, string directory, LogEventLevel minimumLevel)
+    private static bool TryConfigureFile(LoggerConfiguration configuration, (string Directory, bool Security) target,
+        LogEventLevel minimumLevel)
     {
         bool success = true;
-        string path = Path.Combine(directory, "technical-.jsonl");
-
+        string path = Path.Combine(target.Directory, target.Security ? "security-.log" : "technical-.log");
+        int retention = target.Security ? LoggingSettings.SecurityRetainedFileCount
+            : LoggingSettings.TechnicalRetainedFileCount;
         try
         {
-            configuration.WriteTo.Logger(technical => technical
-                .Filter.ByExcluding(IsSecurityEvent)
-                .Filter.ByIncludingOnly(logEvent => logEvent.Level >= minimumLevel)
-                .WriteTo.File(
-                    new JsonFormatter(renderMessage: true), path,
-                    rollingInterval: RollingInterval.Day,
-                    fileSizeLimitBytes: LoggingSettings.MaximumFileSizeBytes,
-                    rollOnFileSizeLimit: true,
-                    retainedFileCountLimit: LoggingSettings.TechnicalRetainedFileCount));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            success = false;
-        }
-
-        return success;
-    }
-
-    private static bool TryConfigureSecurityFile(LoggerConfiguration configuration, string directory)
-    {
-        string path = Path.Combine(directory, "security-.jsonl");
-        bool success = true;
-
-        try
-        {
-            configuration.WriteTo.Logger(security => security
-                .Filter.ByIncludingOnly(IsSecurityEvent)
-                .WriteTo.File(
-                    new JsonFormatter(renderMessage: true), path,
-                    rollingInterval: RollingInterval.Day,
-                    fileSizeLimitBytes: LoggingSettings.MaximumFileSizeBytes,
-                    rollOnFileSizeLimit: true,
-                    retainedFileCountLimit: LoggingSettings.SecurityRetainedFileCount));
+            configuration.WriteTo.Logger(events => events
+                .Filter.ByIncludingOnly(logEvent => IsSecurityEvent(logEvent) == target.Security
+                    && logEvent.Level >= minimumLevel)
+                .WriteTo.File(new MessageTemplateTextFormatter(OutputTemplate, CultureInfo.InvariantCulture), path,
+                    rollingInterval: RollingInterval.Day, fileSizeLimitBytes: LoggingSettings.MaximumFileSizeBytes,
+                    rollOnFileSizeLimit: true, retainedFileCountLimit: retention));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {

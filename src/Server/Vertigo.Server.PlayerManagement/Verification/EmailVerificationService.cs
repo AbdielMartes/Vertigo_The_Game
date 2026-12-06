@@ -158,7 +158,7 @@ public sealed class EmailVerificationService
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException or TimeoutException)
         {
-            result = new EmailVerificationResult(EmailVerificationOutcome.StorageUnavailable);
+            result = new EmailVerificationResult(EmailVerificationOutcome.StorageUnavailable) { StorageCause = ex };
         }
 
         return result;

@@ -24,6 +24,20 @@ namespace Vertigo.Client.UnitTests.Networking;
 public sealed class AccessConnectionTests
 {
     [Fact]
+    public async Task ObserveAccessResult_DependencyFailure_KeepsVerifiedDestination()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        using TransportOperation reservation = fixture.View.TryReserveAccess()
+            ?? throw new InvalidOperationException("The test connection did not verify.");
+        ClientResult<bool> failure = ClientResult<bool>.TechnicalFailure(FailureKind.DependencyUnavailable);
+
+        fixture.View.ObserveAccessResult(failure, reservation);
+
+        Assert.True(fixture.View.IsVerified);
+    }
+
+    [Fact]
     public async Task Register_ChallengeWithLeadingZeroes_ConfirmsThroughSharedFlow()
     {
         using Fixture fixture = new("127.0.0.1", "20205");
@@ -197,7 +211,7 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public async Task Register_MailDeliveryRejected_LeavesRegistrationAvailable()
+    public async Task Register_MailDeliveryRejected_KeepsVerificationClosed()
     {
         using Fixture fixture = new("127.0.0.1", "20205");
         await fixture.View.InitializeAsync();
@@ -213,13 +227,67 @@ public sealed class AccessConnectionTests
 
         await access.RegisterCommand.ExecuteAsync(null);
         Assert.False(access.IsVerificationOpen);
+    }
+
+    [Fact]
+    public async Task Register_MailDeliveryRejected_LeavesRegistrationVisible()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccountStub accounts = new();
+        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui),
+            fixture.Session),
+            accounts, fixture.View);
+        access.ShowRegistrationCommand.Execute(null);
+        access.RegisterUsername = "Builder";
+        access.RegisterEmail = "builder@example.test";
+        access.RegisterPassword = "Strong1!";
+        access.ConfirmPassword = access.RegisterPassword;
+
+        await access.RegisterCommand.ExecuteAsync(null);
         Assert.True(access.ShowRegistrationForm);
+    }
+
+    [Fact]
+    public async Task Register_MailDeliveryRejected_ShowsErrorMessage()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccountStub accounts = new();
+        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui),
+            fixture.Session),
+            accounts, fixture.View);
+        access.ShowRegistrationCommand.Execute(null);
+        access.RegisterUsername = "Builder";
+        access.RegisterEmail = "builder@example.test";
+        access.RegisterPassword = "Strong1!";
+        access.ConfirmPassword = access.RegisterPassword;
+
+        await access.RegisterCommand.ExecuteAsync(null);
         Assert.NotEmpty(access.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Register_MailDeliveryRejected_ClearsPassword()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccountStub accounts = new();
+        AccessViewModel access = new(new AccessContext(new AccessStub(), new(new Navigator(), fixture.Ui),
+            fixture.Session),
+            accounts, fixture.View);
+        access.ShowRegistrationCommand.Execute(null);
+        access.RegisterUsername = "Builder";
+        access.RegisterEmail = "builder@example.test";
+        access.RegisterPassword = "Strong1!";
+        access.ConfirmPassword = access.RegisterPassword;
+
+        await access.RegisterCommand.ExecuteAsync(null);
         Assert.Empty(access.RegisterPassword);
     }
 
     [Fact]
-    public async Task CancelVerification_CompletedSessionBeforeNavigation_DiscardsSession()
+    public async Task CancelVerification_CompletedSessionBeforeNavigation_MatchesLoggedOutGeneration()
     {
         using Fixture fixture = new("127.0.0.1", "20205");
         await fixture.View.InitializeAsync();
@@ -239,8 +307,74 @@ public sealed class AccessConnectionTests
         await access.CancelVerificationCommand.ExecuteAsync(null);
 
         Assert.Equal(generation, sessions.LoggedOutGeneration);
+    }
+
+    [Fact]
+    public async Task CancelVerification_CompletedSessionBeforeNavigation_RejectsIsAuthenticated()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccessStub sessions = new() { Challenge = Challenge() };
+        AccessViewModel access = new(new AccessContext(sessions, new(new Navigator(), fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View);
+        access.Username = "Builder";
+        access.Password = "Strong1!";
+        await access.LoginCommand.ExecuteAsync(null);
+        fixture.Session.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "Builder", Token = "controlled-session",
+            ExpiresAt = DateTime.UtcNow.AddMinutes(1)
+        });
+        long? generation = fixture.Session.Generation;
+
+        await access.CancelVerificationCommand.ExecuteAsync(null);
+
         Assert.False(fixture.Session.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task CancelVerification_CompletedSessionBeforeNavigation_RejectsIsVerificationOpen()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccessStub sessions = new() { Challenge = Challenge() };
+        AccessViewModel access = new(new AccessContext(sessions, new(new Navigator(), fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View);
+        access.Username = "Builder";
+        access.Password = "Strong1!";
+        await access.LoginCommand.ExecuteAsync(null);
+        fixture.Session.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "Builder", Token = "controlled-session",
+            ExpiresAt = DateTime.UtcNow.AddMinutes(1)
+        });
+        long? generation = fixture.Session.Generation;
+
+        await access.CancelVerificationCommand.ExecuteAsync(null);
+
         Assert.False(access.IsVerificationOpen);
+    }
+
+    [Fact]
+    public async Task CancelVerification_CompletedSessionBeforeNavigation_MatchesCancelledOperationOperationId()
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccessStub sessions = new() { Challenge = Challenge() };
+        AccessViewModel access = new(new AccessContext(sessions, new(new Navigator(), fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View);
+        access.Username = "Builder";
+        access.Password = "Strong1!";
+        await access.LoginCommand.ExecuteAsync(null);
+        fixture.Session.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "Builder", Token = "controlled-session",
+            ExpiresAt = DateTime.UtcNow.AddMinutes(1)
+        });
+        long? generation = fixture.Session.Generation;
+
+        await access.CancelVerificationCommand.ExecuteAsync(null);
+
         Assert.Equal(sessions.Challenge.OperationId, sessions.CancelledOperation);
     }
 

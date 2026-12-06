@@ -1,6 +1,5 @@
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.Game.Matches.Implementations;
-using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
 
@@ -17,13 +16,35 @@ public sealed class MatchPresenceTests
     }
 
     [Fact]
+    public void TryDisconnect_OnePlayer_AcceptsDisconnect()
+    {
+        InMemoryMatchSessionStarter registry = new(TimeProvider.System);
+        (MatchCreation match, Guid first, _) = Start(registry);
+
+        bool changed = registry.TryDisconnect(match.MatchId, first);
+
+        Assert.True(changed);
+    }
+
+    [Fact]
     public void TryDisconnect_OnePlayer_MatchRemainsRunning()
     {
         InMemoryMatchSessionStarter registry = new(TimeProvider.System);
-        (MatchCreation match, Guid first, Guid second) = Start(registry);
+        (MatchCreation match, Guid first, _) = Start(registry);
 
-        Assert.True(registry.TryDisconnect(match.MatchId, first));
+        registry.TryDisconnect(match.MatchId, first);
+
         Assert.Equal(MatchLifecycleStatus.Running, registry.ReadLifecycle(match.MatchId)?.Status);
+    }
+
+    [Fact]
+    public void TryDisconnect_OnePlayer_RecordsOnlyTheDisconnectedPlayer()
+    {
+        InMemoryMatchSessionStarter registry = new(TimeProvider.System);
+        (MatchCreation match, Guid first, _) = Start(registry);
+
+        registry.TryDisconnect(match.MatchId, first);
+
         Assert.Equal(new[] { first }, registry.ReadDisconnectedPlayers(match.MatchId));
     }
 
@@ -90,70 +111,143 @@ public sealed class MatchPresenceTests
         Assert.Equal(new[] { second }, registry.ReadDisconnectedPlayers(match.MatchId));
     }
 
-    [Fact]
-    public void TryReconnect_DuplicateCall_PreservesRevision()
+    [Theory]
+    [InlineData(false, MatchReconnectResult.AlreadyConnected)]
+    [InlineData(true, MatchReconnectResult.Rejected)]
+    public void TryReconnect_DuplicateOrFinishedMatch_ReturnsExpectedOutcome(bool finish, MatchReconnectResult expected)
     {
         InMemoryMatchSessionStarter registry = new(TimeProvider.System);
-        (MatchCreation match, Guid first, Guid second) = Start(registry);
-        registry.TryDisconnect(match.MatchId, first);
-        registry.TryReconnect(match.MatchId, first);
-        long revision = TestValue.Require(registry.ReadLifecycle(match.MatchId)).Revision;
+        (Guid matchId, Guid playerId) = EstablishReconnectBoundary(registry, finish);
 
-        Assert.Equal(MatchReconnectResult.AlreadyConnected, registry.TryReconnect(match.MatchId, first));
-        Assert.Equal(revision, registry.ReadLifecycle(match.MatchId)?.Revision);
+        MatchReconnectResult result = registry.TryReconnect(matchId, playerId);
+
+        Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TryReconnect_DuplicateOrFinishedMatch_PreservesRevision(bool finish)
+    {
+        InMemoryMatchSessionStarter registry = new(TimeProvider.System);
+        (Guid matchId, Guid playerId) = EstablishReconnectBoundary(registry, finish);
+        long revision = registry.ReadLifecycle(matchId)?.Revision
+            ?? throw new InvalidOperationException("The test match has no lifecycle.");
+
+        registry.TryReconnect(matchId, playerId);
+
+        Assert.Equal(revision, registry.ReadLifecycle(matchId)?.Revision);
     }
 
     [Fact]
     public void TryDisconnect_UnknownParticipant_IsRejected()
     {
         InMemoryMatchSessionStarter registry = new(TimeProvider.System);
-        (MatchCreation match, Guid first, Guid second) = Start(registry);
+        (MatchCreation match, _, _) = Start(registry);
 
-        Assert.False(registry.TryDisconnect(match.MatchId, Guid.NewGuid()));
+        bool changed = registry.TryDisconnect(match.MatchId, Guid.NewGuid());
+
+        Assert.False(changed);
+    }
+
+    [Fact]
+    public void TryDisconnect_UnknownParticipant_PreservesRevision()
+    {
+        InMemoryMatchSessionStarter registry = new(TimeProvider.System);
+        (MatchCreation match, _, _) = Start(registry);
+
+        registry.TryDisconnect(match.MatchId, Guid.NewGuid());
+
         Assert.Equal(1, registry.ReadLifecycle(match.MatchId)?.Revision);
     }
 
     [Fact]
-    public void TryReconnect_FinishedMatch_IsRejected()
+    public void TryFinish_SuspendedMatch_AcceptsFinish()
     {
         InMemoryMatchSessionStarter registry = new(TimeProvider.System);
-        (MatchCreation match, Guid first, Guid second) = Start(registry);
-        registry.TryDisconnect(match.MatchId, first);
-        registry.TryFinish(match.MatchId);
-        long revision = TestValue.Require(registry.ReadLifecycle(match.MatchId)).Revision;
+        Guid matchId = Suspend(registry);
 
-        Assert.Equal(MatchReconnectResult.Rejected, registry.TryReconnect(match.MatchId, first));
-        Assert.Equal(revision, registry.ReadLifecycle(match.MatchId)?.Revision);
+        bool finished = registry.TryFinish(matchId);
+
+        Assert.True(finished);
     }
 
     [Fact]
-    public void TryFinish_SuspendedMatch_IsAllowed()
+    public void TryFinish_SuspendedMatch_TransitionsToFinished()
     {
         InMemoryMatchSessionStarter registry = new(TimeProvider.System);
-        (MatchCreation match, Guid first, Guid second) = Start(registry);
-        registry.TryDisconnect(match.MatchId, first);
-        registry.TryDisconnect(match.MatchId, second);
+        Guid matchId = Suspend(registry);
 
-        Assert.True(registry.TryFinish(match.MatchId));
-        Assert.Equal(MatchLifecycleStatus.Finished, registry.ReadLifecycle(match.MatchId)?.Status);
+        registry.TryFinish(matchId);
+
+        Assert.Equal(MatchLifecycleStatus.Finished, registry.ReadLifecycle(matchId)?.Status);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TryReconnect_UnknownMatchOrPlayer_ReturnsRejected(bool unknownMatch)
+    {
+        InMemoryMatchSessionStarter registry = new(TimeProvider.System);
+        (MatchCreation match, Guid first, _) = Start(registry);
+        Guid invalid = Guid.NewGuid();
+
+        MatchReconnectResult result = unknownMatch
+            ? registry.TryReconnect(invalid, first)
+            : registry.TryReconnect(match.MatchId, invalid);
+
+        Assert.Equal(MatchReconnectResult.Rejected, result);
     }
 
     [Fact]
-    public void TryReconnect_UnknownMatchOrPlayer_ReturnsRejected()
+    public void TryReconnect_UnknownMatchAndPlayer_PreservesRevision()
     {
         InMemoryMatchSessionStarter registry = new(TimeProvider.System);
-        (MatchCreation match, Guid first, Guid second) = Start(registry);
+        (MatchCreation match, Guid first, _) = Start(registry);
 
-        Assert.Equal(MatchReconnectResult.Rejected, registry.TryReconnect(Guid.NewGuid(), first));
-        Assert.Equal(MatchReconnectResult.Rejected, registry.TryReconnect(match.MatchId, Guid.NewGuid()));
+        registry.TryReconnect(Guid.NewGuid(), first);
+        registry.TryReconnect(match.MatchId, Guid.NewGuid());
+
         Assert.Equal(1, registry.ReadLifecycle(match.MatchId)?.Revision);
     }
 
     [Fact]
-    public async Task TryReconnect_ConcurrentFinish_DoesNotReviveTerminalMatch()
+    public async Task TryFinish_ConcurrentReconnect_AcceptsFinish()
+    {
+        var result = await RaceReconnectAndFinishAsync();
+
+        Assert.True(result.Finished);
+    }
+
+    [Fact]
+    public async Task TryReconnect_ConcurrentFinish_LeavesMatchFinished()
+    {
+        var result = await RaceReconnectAndFinishAsync();
+
+        Assert.Equal(MatchLifecycleStatus.Finished, result.Status);
+    }
+
+    [Fact]
+    public async Task TryReconnect_ConcurrentFinish_ReturnsAValidRaceOutcome()
+    {
+        var result = await RaceReconnectAndFinishAsync();
+
+        Assert.Contains(result.Reconnect, new[] { MatchReconnectResult.Reconnected, MatchReconnectResult.Rejected });
+    }
+
+    [Fact]
+    public async Task TryReconnect_AfterConcurrentFinish_RejectsAnotherAttempt()
+    {
+        var result = await RaceReconnectAndFinishAsync();
+
+        Assert.Equal(MatchReconnectResult.Rejected, result.Subsequent);
+    }
+
+    private static async Task<(bool Finished, MatchLifecycleStatus? Status, MatchReconnectResult Reconnect,
+        MatchReconnectResult Subsequent)> RaceReconnectAndFinishAsync()
     {
         InMemoryMatchSessionStarter registry = new(TimeProvider.System);
-        (MatchCreation match, Guid first, Guid second) = Start(registry);
+        (MatchCreation match, Guid first, _) = Start(registry);
         registry.TryDisconnect(match.MatchId, first);
         using Barrier barrier = new(2);
 
@@ -169,10 +263,33 @@ public sealed class MatchPresenceTests
         });
         await Task.WhenAll(reconnect, finish);
 
-        Assert.True(await finish);
-        Assert.Equal(MatchLifecycleStatus.Finished, registry.ReadLifecycle(match.MatchId)?.Status);
-        Assert.Contains(await reconnect, new[] { MatchReconnectResult.Reconnected, MatchReconnectResult.Rejected });
-        Assert.Equal(MatchReconnectResult.Rejected, registry.TryReconnect(match.MatchId, first));
+        MatchLifecycleStatus? status = registry.ReadLifecycle(match.MatchId)?.Status;
+        return (await finish, status, await reconnect, registry.TryReconnect(match.MatchId, first));
+    }
+
+    private static (Guid MatchId, Guid PlayerId) EstablishReconnectBoundary(
+        InMemoryMatchSessionStarter registry, bool finish)
+    {
+        (MatchCreation match, Guid first, _) = Start(registry);
+        registry.TryDisconnect(match.MatchId, first);
+        if (finish)
+        {
+            registry.TryFinish(match.MatchId);
+        }
+        else
+        {
+            registry.TryReconnect(match.MatchId, first);
+        }
+
+        return (match.MatchId, first);
+    }
+
+    private static Guid Suspend(InMemoryMatchSessionStarter registry)
+    {
+        (MatchCreation match, Guid first, Guid second) = Start(registry);
+        registry.TryDisconnect(match.MatchId, first);
+        registry.TryDisconnect(match.MatchId, second);
+        return match.MatchId;
     }
 
     private static (MatchCreation Match, Guid First, Guid Second) Start(InMemoryMatchSessionStarter registry)

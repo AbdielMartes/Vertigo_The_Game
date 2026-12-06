@@ -95,9 +95,10 @@ internal sealed class LobbyHarness : IAsyncDisposable
         return factory;
     }
 
-    public static Task<LobbyHarness> StartWithCertificateAsync(string certificateCase)
+    public static Task<LobbyHarness> StartWithCertificateAsync(string certificateCase,
+        Action<IServiceCollection>? configure = null)
     {
-        return StartAsync((null, null), (null, null, certificateCase, null));
+        return StartAsync((null, null), (null, null, certificateCase, null), (null, null, configure));
     }
 
     public static Task<LobbyHarness> StartAsync(SqliteConnection? retained = null,
@@ -123,9 +124,9 @@ internal sealed class LobbyHarness : IAsyncDisposable
     }
 
     internal static Task<LobbyHarness> StartVerifiedAccessAsync(string connection,
-        (TimeProvider Clock, byte[]? HmacKey) security, IEmailSender sender)
+        (TimeProvider Clock, byte[]? HmacKey, Serilog.ILogger? Log) security, IEmailSender sender)
     {
-        return StartAsync((null, null), (security.Clock, null, TestCertificates.Valid, null),
+        return StartAsync((null, null), (security.Clock, security.Log, TestCertificates.Valid, null),
             (connection, null, services =>
         {
             services.AddSingleton(sender);

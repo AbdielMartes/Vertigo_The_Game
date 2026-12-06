@@ -103,7 +103,7 @@ public sealed class MailpitEmailTests
         database.Prepare();
         VerificationTestClock clock = new(DateTimeOffset.UtcNow);
         await using LobbyHarness host = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection,
-            (clock, null), CreateSender());
+            (clock, null, null), CreateSender());
         using HttpClient mailpit = new() { BaseAddress = new Uri(MailpitHttpAddress) };
         AccessNetworkFixture access = new(host, mailpit);
         AccountRegistration registration = NewRegistration();
@@ -163,7 +163,7 @@ public sealed class MailpitEmailTests
         database.Prepare();
         VerificationTestClock clock = new(DateTimeOffset.UtcNow);
         await using LobbyHarness host = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection,
-            (clock, null), CreateSender());
+            (clock, null, null), CreateSender());
         using HttpClient mailpit = new() { BaseAddress = new Uri(MailpitHttpAddress) };
         AccessNetworkFixture access = new(host, mailpit);
         AccountRegistration account = NewRegistration();
@@ -217,7 +217,7 @@ public sealed class MailpitEmailTests
         AccessChallenge next;
 
         await using (LobbyHarness host = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection,
-            security, CreateSender()))
+            (security.Item1, security.Item2, null), CreateSender()))
         {
             AccessNetworkFixture access = new(host, mailpit);
             Assert.True(access.Register(account));
@@ -230,7 +230,7 @@ public sealed class MailpitEmailTests
         }
 
         await using LobbyHarness restarted = await LobbyHarness.StartVerifiedAccessAsync(database.RuntimeConnection,
-            security, CreateSender());
+            (security.Item1, security.Item2, null), CreateSender());
         AccessNetworkFixture after = new(restarted, mailpit);
         Assert.Equal(AccountSecurityStage.Completed, after.Confirm(next, updatedEmail, before.Token).Stage);
         Assert.False(after.Auth.ResumeSession(before.Token).IsSuccess);
