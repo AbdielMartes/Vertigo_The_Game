@@ -15,4 +15,7 @@ public class FriendEntry
 
     [DataMember(Order = 2, EmitDefaultValue = false)]
     public bool? IsOnline { get; set; }
+
+    [DataMember(Order = 3, EmitDefaultValue = false)]
+    public DateTimeOffset? InvitationAvailableAt { get; set; }
 }

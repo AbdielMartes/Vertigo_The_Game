@@ -15,10 +15,15 @@ public sealed class MatchChatRow
 
     public string LocalTimeText => FormatTime(SentAt, TimeZoneInfo.Local);
 
-    internal static MatchChatRow FromMessage(LobbyChatMessage message)
+    public bool IsParticipantEvent { get; init; }
+
+    internal static MatchChatRow FromMessage(LobbyChatMessage message, long sequence, string? notice)
     {
-        return new MatchChatRow { Sender = message.SenderUsername, Text = message.Text, SentAt = message.SentAt,
-            SenderId = message.SenderId, Sequence = message.Sequence };
+        return new MatchChatRow
+        {
+            Sender = message.SenderUsername, Text = notice ?? message.Text, SentAt = message.SentAt,
+            SenderId = message.SenderId, Sequence = sequence, IsParticipantEvent = notice is not null
+        };
     }
 
     internal static MatchChatRow Blocked(string sender, string notice)

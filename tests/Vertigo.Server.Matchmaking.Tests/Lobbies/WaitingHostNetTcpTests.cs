@@ -167,6 +167,61 @@ public sealed class WaitingHostNetTcpTests
         VerifyRemoved(server, code, guest.Token);
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task HostDisconnects_RecordsExitOnlyAfterPermanentRemoval(bool isPermanent, int expected)
+    {
+        WaitingClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
+        var host = server.RegisterPlayer();
+        var other = server.RegisterPlayer();
+        using var hostFactory = server.CreateDuplexFactory<ILobbyService>(new LobbyCallbackHandler());
+        var updated = new TaskCompletionSource<LobbyPreparation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        LobbyCallbackHandler callback = new();
+        callback.PreparationChanged += (_, preparation) =>
+        {
+            if (preparation.HostPlayerId == other.PlayerId)
+            {
+                updated.TrySetResult(preparation);
+            }
+        };
+        using var peerFactory = server.CreateDuplexFactory<ILobbyService>(callback);
+        ILobbyService connected = hostFactory.CreateChannel();
+        ILobbyService peer = peerFactory.CreateChannel();
+        string code = connected.CreateLobby(false, 2, host.Token);
+        peer.JoinLobby(code, other.Token);
+        ((IClientChannel)connected).Abort();
+        await clock.WaitForTimerAsync();
+
+        LobbyPreparation preparation = await ResolveWaitingHistory(isPermanent, clock, updated, hostFactory,
+            (code, host.Token, other.Token), peer);
+
+        Assert.Equal(expected, TestValue.Require(preparation.ParticipantHistory)
+            .Count(entry => entry.MessageKey == ServiceMessageKeys.LobbyParticipantLeft));
+    }
+
+    private static async Task<LobbyPreparation> ResolveWaitingHistory(bool isPermanent, WaitingClock clock,
+        TaskCompletionSource<LobbyPreparation> updated, DuplexChannelFactory<ILobbyService> hostFactory,
+        (string Code, string Host, string Peer) room, ILobbyService peer)
+    {
+        if (isPermanent)
+        {
+            clock.Expire();
+            return await updated.Task.WaitAsync(CallbackTimeout);
+        }
+
+        LobbyPreparation waiting = peer.GetPreparation(room.Code, room.Peer);
+        ILobbyService resumed = hostFactory.CreateChannel();
+        resumed.JoinLobby(room.Code, room.Host);
+        clock.Expire();
+        LobbyPreparation recovered = peer.GetPreparation(room.Code, room.Peer);
+        recovered.ParticipantHistory = TestValue.Require(waiting.ParticipantHistory)
+            .Concat(TestValue.Require(recovered.ParticipantHistory)).ToList();
+        ((IClientChannel)resumed).Close();
+        return recovered;
+    }
+
     private static void Admit(LobbyHarness server, (string Code, Guid Host) room, (Guid Id, string Token) member)
     {
         ILobbyDirectory directory = server.Services.GetRequiredService<ILobbyDirectory>();

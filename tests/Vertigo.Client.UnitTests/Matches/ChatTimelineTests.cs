@@ -54,6 +54,46 @@ public sealed class ChatTimelineTests
         Assert.Equal(2, timeline.Rows.Count);
     }
 
+    [Fact]
+    public void Receive_ReplayedParticipantHistory_DoesNotDuplicateChatRows()
+    {
+        ChatTimeline timeline = new();
+        LobbyChatMessage participant = Message(0);
+        participant.TimelineOrder = 1;
+        LobbyChatMessage chat = Message(1);
+        chat.TimelineOrder = 2;
+
+        timeline.Receive(chat);
+        timeline.Receive(participant, "Ana ingresó a la sala.");
+        timeline.Receive(participant, "Ana ingresó a la sala.");
+
+        Assert.Equal(new[] { (1L, true), (2L, false) },
+            timeline.Rows.Select(row => (row.Sequence, row.IsParticipantEvent)));
+    }
+
+    [Theory]
+    [InlineData("Mensaje bloqueado", false)]
+    [InlineData("Message blocked", false)]
+    [InlineData("Mensaje bloqueado", true)]
+    [InlineData("Message blocked", true)]
+    public void Add_SameNoticeText_OnlyModerationFaultCreatesNotice(string text, bool isModerated)
+    {
+        ChatTimeline timeline = new();
+        LobbyChatMessage chat = Message(1);
+        chat.Text = text;
+
+        if (isModerated)
+        {
+            timeline.Add(MatchChatRow.Blocked(chat.SenderUsername, text));
+        }
+        else
+        {
+            timeline.Receive(chat);
+        }
+
+        Assert.Equal(new[] { (text, isModerated) }, timeline.Rows.Select(row => (row.Text, row.IsNotice)));
+    }
+
     private static LobbyChatMessage Message(long sequence)
     {
         return new LobbyChatMessage

@@ -79,6 +79,11 @@ else
         Console.WriteLine("PASS: valid private invitation accepted and consumed by server");
 
         Require(inviteeLobby.LeaveLobby(liveLobbyCode, inviteeToken), "Invitee failed to leave private room.");
+        ClientResult<List<Guid>> retry = host.GetRequiredService<ILobbyInvitationClient>()
+            .SendLobbyInvitations(liveLobbyCode, [inviteeSession.PlayerId], hostToken);
+        Require(retry.IsSuccess && retry.Value?.Count == 0, "The invitation cooldown was bypassed.");
+        Require(hostLobby.LeaveLobby(liveLobbyCode, hostToken), "Host failed to leave private room.");
+        liveLobbyCode = hostLobby.CreateLobby(false, 2, hostToken);
         SendInvitation(owner, liveLobbyCode, inviteeSession.PlayerId);
         Require(HasInvitation(invitee, liveLobbyCode, inviteeToken), "The invitation to decline was not pending.");
         ClientResult<bool> declined = invitee.GetRequiredService<ILobbyInvitationClient>()

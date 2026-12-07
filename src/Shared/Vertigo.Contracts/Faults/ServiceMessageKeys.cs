@@ -24,6 +24,9 @@ public static class ServiceMessageKeys
     public const string AlreadyFriends = "Friends.AlreadyFriends";
     public const string FriendshipBlocked = "Friends.RequestBlocked";
     public const string FriendRequestNotFound = "Notifications.FriendRequestNotFound";
+    public const string LobbyEntryNotAllowed = "Lobby.EntryNotAllowed";
+    public const string LobbyParticipantJoined = "Lobby.ParticipantJoined";
+    public const string LobbyParticipantLeft = "Lobby.ParticipantLeft";
     public const string LobbyInviteNotAllowed = "InviteFriends.NotAllowed";
     public const string PlayerAlreadyInLobby = "Lobby.PlayerAlreadyInLobby";
 

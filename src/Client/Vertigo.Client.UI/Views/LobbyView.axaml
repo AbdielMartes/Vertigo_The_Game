@@ -262,6 +262,7 @@
                                                         <StackPanel Spacing="3">
                                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                                                 <TextBlock Classes="vertigo-label"
+                                                                           IsVisible="{Binding !IsParticipantEvent}"
                                                                            TextTrimming="CharacterEllipsis"
                                                                            Text="{Binding Sender}"/>
                                                                 <TextBlock Grid.Column="1" Classes="vertigo-secondary"

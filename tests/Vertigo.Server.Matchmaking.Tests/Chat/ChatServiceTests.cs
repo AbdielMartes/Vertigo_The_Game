@@ -133,6 +133,11 @@ public sealed class ChatServiceTests
             throw new NotSupportedException();
         }
 
+        public DateTimeOffset? GetInvitationAvailableAt(string lobbyCode, Guid playerId)
+        {
+            throw new NotSupportedException();
+        }
+
         public bool RegisterInvitation(string lobbyCode, Guid targetPlayerId, Guid senderPlayerId)
         {
             throw new NotSupportedException();

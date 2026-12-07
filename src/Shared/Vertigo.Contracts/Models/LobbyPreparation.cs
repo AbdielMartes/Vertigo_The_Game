@@ -31,4 +31,7 @@ public sealed class LobbyPreparation
 
     [DataMember(EmitDefaultValue = false)]
     public bool IsClosed { get; set; }
+
+    [DataMember(EmitDefaultValue = false, Order = 1)]
+    public List<LobbyChatMessage>? ParticipantHistory { get; set; }
 }

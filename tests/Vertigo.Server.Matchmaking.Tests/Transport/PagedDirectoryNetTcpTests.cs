@@ -216,7 +216,7 @@ public sealed class PagedDirectoryNetTcpTests
         PagingCommandRecorder sql = new();
         await using LobbyHarness host = await LobbyHarness.StartDirectoryAsync(sql);
         UserSession owner = RegisterSession(host);
-        const int Excluded = 34;
+        const int Excluded = 33;
         List<Player> friends = SeedPlayers(host, owner.PlayerId, (LargeCount + Excluded, 0, false));
         string room = host.Channel.CreateLobby(false, 6, owner.Token);
         IFriendshipNotifier notifier = host.Services.GetRequiredService<IFriendshipNotifier>();
@@ -235,7 +235,8 @@ public sealed class PagedDirectoryNetTcpTests
         List<FriendEntry> received = ReadAll<FriendEntry, PlayerDirectoryCursor>("Invitable friends",
             cursor => service.GetInvitableFriendsPage(Request(cursor), room, owner.Token), LargeCount);
 
-        IEnumerable<Guid> expected = friends.Skip(Excluded).Select(player => player.PlayerId);
+        IEnumerable<Guid> expected = friends.Skip(32).Where((_, index) => index != 1).Select(player => player.PlayerId);
+        Assert.NotNull(received[0].InvitationAvailableAt);
         Assert.Equal(expected, received.Select(friend => friend.PlayerId));
         AssertPagingFault(() => service.GetInvitableFriends(room, owner.Token),
             ServiceErrorCodes.DirectoryPagingRequired);

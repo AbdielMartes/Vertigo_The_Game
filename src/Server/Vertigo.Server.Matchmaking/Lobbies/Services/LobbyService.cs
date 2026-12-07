@@ -10,6 +10,7 @@ using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
+using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.Matchmaking.Lobbies.Match;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
@@ -111,7 +112,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         lock (_lobbyLock)
         {
             if (!_lobbies.TryGetValue(normalizedCode, out LobbyState? lobby)
-                || lobby.Status != LobbyStatus.Waiting || !lobby.Remove(playerId))
+                || lobby.Status != LobbyStatus.Waiting || !lobby.Remove(playerId, _lifecycle.UtcNow))
             {
                 return false;
             }
@@ -523,11 +524,19 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         {
             available = _lobbies.TryGetValue(lobbyCode, out LobbyState? lobby)
                 && lobby.Status == LobbyStatus.Waiting && !lobby.IsFull
-                && !lobby.IsInvited(playerId)
                 && !_lobbies.Values.Any(candidate => candidate.HasMember(playerId));
         }
 
         return available;
+    }
+
+    public DateTimeOffset? GetInvitationAvailableAt(string lobbyCode, Guid playerId)
+    {
+        lock (_lobbyLock)
+        {
+            return _lobbies.TryGetValue(lobbyCode, out LobbyState? lobby)
+                ? lobby.GetInvitationAvailableAt(playerId) : null;
+        }
     }
 
     public bool RegisterInvitation(string lobbyCode, Guid targetPlayerId, Guid senderPlayerId)
@@ -539,10 +548,10 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         {
             if (_lobbies.TryGetValue(normalizedCode, out LobbyState? lobby)
                 && lobby.Status == LobbyStatus.Waiting && !lobby.IsFull
-                && lobby.HasMember(senderPlayerId)
+                && lobby.HasRegisteredMember(senderPlayerId)
                 && !_lobbies.Values.Any(candidate => candidate.HasMember(targetPlayerId)))
             {
-                isRegistered = lobby.Invite(targetPlayerId, senderPlayerId);
+                isRegistered = lobby.Invite(targetPlayerId, senderPlayerId, _lifecycle.UtcNow);
             }
         }
 
@@ -672,12 +681,12 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             }
             else
             {
-                EnsureNewMemberCanJoin(lobby, player.PlayerId);
+                EnsureNewMemberCanJoin(lobby, player);
                 response = CreateJoinResponse(lobby, player.PlayerId);
                 callbacksToNotify = lobby.GetCallbacksExcept(player.PlayerId);
                 LobbyConnection connection = new(player, GetCurrentCallback(), WatchCurrentSession());
                 lobby.CancelInvitation(player.PlayerId);
-                lobby.AddOrReplace(connection);
+                lobby.AddOrReplace(connection, _lifecycle.UtcNow);
             }
             preparationCallbacks = lobby.GetCallbacksExcept(Guid.Empty);
             preparation = lobby.ToPreparation();
@@ -698,21 +707,26 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
-    private void EnsureNewMemberCanJoin(LobbyState lobby, Guid playerId)
+    private void EnsureNewMemberCanJoin(LobbyState lobby, LobbyMember player)
     {
         if (lobby.IsFull)
         {
             throw CreateFault(ServiceErrorCodes.LobbyFull, ServiceMessageKeys.LobbyFull);
         }
 
-        if (!lobby.IsPublic && !lobby.IsInvited(playerId))
-        {
-            throw CreateFault(ServiceErrorCodes.LobbyInviteNotAllowed, ServiceMessageKeys.LobbyInviteNotAllowed);
-        }
-
-        if (_lobbies.Values.Any(otherLobby => otherLobby.HasMember(playerId)))
+        if (_lobbies.Values.Any(otherLobby => otherLobby.HasMember(player.PlayerId)))
         {
             throw CreateFault(ServiceErrorCodes.PlayerAlreadyInLobby, ServiceMessageKeys.PlayerAlreadyInLobby);
+        }
+
+        if (!player.IsGuest && lobby.NeedsDatabase)
+        {
+            using IServiceScope scope = _scopeFactory.CreateScope();
+            IBlockedPlayerRepository blocks = scope.ServiceProvider.GetRequiredService<IBlockedPlayerRepository>();
+            if (blocks.GetBlocksBetween(player.PlayerId, lobby.GetRegisteredMemberIds()).Count > 0)
+            {
+                throw CreateFault(ServiceErrorCodes.LobbyEntryNotAllowed, ServiceMessageKeys.LobbyEntryNotAllowed);
+            }
         }
     }
 
@@ -990,6 +1004,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
                 if (accepted && !message.MatchId.HasValue)
                 {
                     callbacks = lobby.GetCallbacksExcept(Guid.Empty);
+                    message.TimelineOrder = lobby.NextTimelineOrder();
                 }
             }
         }
@@ -1210,7 +1225,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             }
 
             playerId = lobby.HostPlayerId;
-            lobby.Remove(playerId);
+            lobby.Remove(playerId, _lifecycle.UtcNow);
             departure = CompleteWaitingDeparture(lobby);
         }
 
@@ -1231,7 +1246,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
         else
         {
-            affected = lobby.RemoveSession(sessionId, lobby.HostPlayerId);
+            affected = lobby.RemoveSession(sessionId, lobby.HostPlayerId, _lifecycle.UtcNow);
         }
 
         return affected;

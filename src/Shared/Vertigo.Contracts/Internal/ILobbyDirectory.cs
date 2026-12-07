@@ -8,6 +8,8 @@ public interface ILobbyDirectory
 
     bool IsAvailableForInvitation(string lobbyCode, Guid playerId);
 
+    DateTimeOffset? GetInvitationAvailableAt(string lobbyCode, Guid playerId);
+
     bool RegisterInvitation(string lobbyCode, Guid targetPlayerId, Guid senderPlayerId);
 
     bool CancelInvitation(string lobbyCode, Guid targetPlayerId);

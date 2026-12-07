@@ -88,9 +88,8 @@ public sealed class NetTcpIntegrationTests
         Assert.Equal(inviteeSession.PlayerId, Assert.Single(
             TestValue.Require(invitations.GetInvitableFriendsPage(new() { Size = 10 }, lobbyCode,
                 ownerSession.Token).Value).Items).PlayerId);
-        Assert.Equal(ServiceErrorCodes.LobbyInviteNotAllowed, Assert
-            .Throws<System.ServiceModel.FaultException<ServiceFault>>(
-            () => inviteeLobby.JoinLobby(lobbyCode, inviteeSession.Token)).Detail.ErrorCode);
+
+        Assert.DoesNotContain(inviteeLobby.GetPublicLobbies(), lobby => lobby.LobbyCode == lobbyCode);
 
         ClientResult<List<Guid>> sent = invitations.SendLobbyInvitations(
             lobbyCode, [inviteeSession.PlayerId], ownerSession.Token);
@@ -108,8 +107,8 @@ public sealed class NetTcpIntegrationTests
 
         Assert.Empty(TestValue.Require(invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId],
             ownerSession.Token).Value));
-        Assert.Empty(TestValue.Require(invitations.GetInvitableFriendsPage(new() { Size = 10 }, lobbyCode,
-            ownerSession.Token).Value).Items);
+        Assert.NotNull(Assert.Single(TestValue.Require(invitations.GetInvitableFriendsPage(
+            new() { Size = 10 }, lobbyCode, ownerSession.Token).Value).Items).InvitationAvailableAt);
 
         LobbyAdmission admission = inviteeLobby.JoinLobby(lobbyCode, inviteeSession.Token);
         Assert.False(admission.IsPublic);

@@ -69,4 +69,8 @@
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Foreground" Value="{DynamicResource ColorError}"/>
     </Style>
+    <Style Selector="TextBlock.chat-notice">
+        <Setter Property="Foreground" Value="{DynamicResource ColorError}"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+    </Style>
 </Styles>

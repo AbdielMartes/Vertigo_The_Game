@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.ServiceModel;
@@ -638,6 +639,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             ReturnFromClosedRoom();
             return;
         }
+        ReceiveParticipantHistory(preparation.ParticipantHistory);
         HostPlayerId = preparation.HostPlayerId;
         IsMatchStarted = preparation.IsInGame;
         ReadyPlayerIds.Clear();
@@ -655,6 +657,24 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             if (activated)
             {
                 _navigation.NavigateTo(NavigationPage.Match);
+            }
+        }
+    }
+
+    private void ReceiveParticipantHistory(List<LobbyChatMessage>? history)
+    {
+        if (history is null)
+        {
+            return;
+        }
+
+        foreach (LobbyChatMessage message in history)
+        {
+            if (message.MessageKey is ServiceMessageKeys.LobbyParticipantJoined
+                or ServiceMessageKeys.LobbyParticipantLeft)
+            {
+                string formatted = string.Format(_text.Get(message.MessageKey), message.SenderUsername);
+                _chatTimeline.Receive(message, formatted);
             }
         }
     }

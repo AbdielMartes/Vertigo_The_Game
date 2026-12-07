@@ -27,6 +27,26 @@ public sealed class LobbyStateTests
     }
 
     [Fact]
+    public void ToPreparation_OverHistoryLimit_KeepsMostRecentEvents()
+    {
+        Guid host = Guid.NewGuid();
+        LobbyState lobby = CreateLobby(host);
+        DateTimeOffset timestamp = DateTimeOffset.UnixEpoch;
+
+        for (int index = 0; index <= LobbyChatMessage.MaximumHistoryLength / 2; index++)
+        {
+            LobbyMember member = new() { PlayerId = Guid.NewGuid(), Username = "Guest", IsGuest = true };
+            lobby.AddOrReplace(new LobbyConnection(member, null, string.Empty), timestamp);
+            lobby.Remove(member.PlayerId, timestamp);
+        }
+
+        LobbyPreparation preparation = lobby.ToPreparation();
+
+        Assert.Equal(Enumerable.Range(3, LobbyChatMessage.MaximumHistoryLength).Select(sequence => (long)sequence),
+            preparation.ParticipantHistory?.Select(message => message.TimelineOrder));
+    }
+
+    [Fact]
     public void Remove_Host_TransfersHostToLongestPresentPlayer()
     {
         Guid host = Guid.NewGuid();
@@ -67,8 +87,8 @@ public sealed class LobbyStateTests
         LobbyState lobby = CreateLobby(Guid.NewGuid());
         Guid first = Guid.NewGuid();
         Guid second = Guid.NewGuid();
-        lobby.Invite(first, Guid.NewGuid());
-        lobby.Invite(second, Guid.NewGuid());
+        lobby.Invite(first, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        lobby.Invite(second, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
         Assert.True(lobby.CancelInvitation(first));
         Assert.False(lobby.IsInvited(first));

@@ -53,6 +53,15 @@
   <data name="Friends.AlreadyFriends" xml:space="preserve"><value>You are already friends.</value></data>
   <data name="Friends.RequestBlocked" xml:space="preserve"><value>The request is blocked.</value></data>
   <data name="Notifications.FriendRequestNotFound" xml:space="preserve"><value>Friend request not found.</value></data>
+  <data name="Lobby.EntryNotAllowed" xml:space="preserve">
+    <value>You cannot join this room.</value>
+  </data>
+  <data name="Lobby.ParticipantJoined" xml:space="preserve">
+    <value>{0} joined the room.</value>
+  </data>
+  <data name="Lobby.ParticipantLeft" xml:space="preserve">
+    <value>{0} left the room.</value>
+  </data>
   <data name="InviteFriends.NotAllowed" xml:space="preserve"><value>This invitation is not allowed.</value></data>
   <data name="Social.RegisteredOnly" xml:space="preserve"><value>Social features require a registered account.</value></data>
   <data name="Social.FriendsFailed" xml:space="preserve"><value>Could not load friendships.</value></data>

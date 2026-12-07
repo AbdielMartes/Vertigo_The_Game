@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Interfaces;
@@ -15,7 +17,8 @@ namespace Vertigo.Client.UI.ViewModels.Social;
 public sealed class LobbyInvitePicker : SocialViewModelBase
 {
     private readonly ILobbyInvitationClient _client;
-    private readonly HashSet<Guid> _sent = new();
+    private readonly Dictionary<Guid, DateTimeOffset> _sent = new();
+    private readonly DispatcherTimer _cooldownTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private string _lobbyCode = string.Empty;
     private bool _isOpen;
     private long _roomGeneration;
@@ -80,6 +83,7 @@ public sealed class LobbyInvitePicker : SocialViewModelBase
         ToggleCommand = new AsyncRelayCommand(ToggleAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         InviteCommand = new AsyncRelayCommand<FriendEntry>(InviteAsync, CanSend);
         RefreshCommand = new AsyncRelayCommand(RefreshIfOpenAsync);
+        _cooldownTimer.Tick += (_, _) => UpdateCooldowns();
         Page.PropertyChanged += (_, _) => RefreshOptions();
         Page.Items.CollectionChanged += (_, _) => RefreshOptions();
         PropertyChanged += (_, args) =>
@@ -130,12 +134,14 @@ public sealed class LobbyInvitePicker : SocialViewModelBase
         }
 
         IsOpen = true;
+        _cooldownTimer.Start();
         return RefreshIfOpenAsync();
     }
 
     private void Close()
     {
         _roomGeneration++;
+        _cooldownTimer.Stop();
         IsOpen = false;
         IsBusy = false;
         Confirmation = string.Empty;
@@ -189,7 +195,24 @@ public sealed class LobbyInvitePicker : SocialViewModelBase
     private bool CanSend(FriendEntry? friend)
     {
         return friend is not null && CanInvite && IsOpen && !IsBusy && !Page.IsLoading
-            && Page.Error.Length == 0 && !_sent.Contains(friend.PlayerId) && Page.Items.Contains(friend);
+            && Page.Error.Length == 0 && Page.Items.Contains(friend) && !IsCoolingDown(friend);
+    }
+
+    private bool IsCoolingDown(FriendEntry friend)
+    {
+        DateTimeOffset deadline = friend.InvitationAvailableAt ?? _sent.GetValueOrDefault(friend.PlayerId);
+        return deadline > DateTimeOffset.UtcNow;
+    }
+
+    private void UpdateCooldowns()
+    {
+        FriendEntry? pending = Page.Items.LastOrDefault(IsCoolingDown);
+        if (!IsBusy && !Page.IsLoading)
+        {
+            Confirmation = pending is null
+                ? string.Empty : string.Format(Text.Get("Lobby.InviteSent"), pending.Username);
+        }
+        InviteCommand.NotifyCanExecuteChanged();
     }
 
     private async Task ApplyInvitationResultAsync(ClientResult<List<Guid>> result, FriendEntry friend,
@@ -199,7 +222,7 @@ public sealed class LobbyInvitePicker : SocialViewModelBase
         {
             if (result.IsSuccess && result.Value?.Contains(friend.PlayerId) == true)
             {
-                _sent.Add(friend.PlayerId);
+                _sent[friend.PlayerId] = DateTimeOffset.UtcNow + LobbyInvitationEntry.ResendInterval;
                 Confirmation = string.Format(Text.Get("Lobby.InviteSent"), friend.Username);
             }
             else if (result.IsSuccess)

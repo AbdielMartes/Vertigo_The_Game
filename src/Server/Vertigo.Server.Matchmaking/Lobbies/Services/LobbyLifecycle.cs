@@ -16,9 +16,11 @@ public sealed class LobbyLifecycle
         _notifier = notifier;
     }
 
+    internal DateTimeOffset UtcNow => _timeProvider.GetUtcNow();
+
     internal LobbyCreation PrepareCreation(bool isPublic, int maxPlayers)
     {
-        DateTimeOffset createdAtUtc = _timeProvider.GetUtcNow();
+        DateTimeOffset createdAtUtc = UtcNow;
 
         return new LobbyCreation(isPublic, maxPlayers, createdAtUtc);
     }
@@ -39,7 +41,7 @@ public sealed class LobbyLifecycle
             CreatedAtUtc = creation.CreatedAtUtc
         };
         LobbyState lobby = new(settings);
-        lobby.AddOrReplace(host);
+        lobby.AddOrReplace(host, creation.CreatedAtUtc);
 
         return lobby;
     }

@@ -222,6 +222,11 @@ public sealed class LobbyInvitationOperations
             }
         }
 
+        foreach (FriendEntry friend in entries)
+        {
+            friend.InvitationAvailableAt = _lobbyDirectory.GetInvitationAvailableAt(lobby.LobbyCode, friend.PlayerId);
+        }
+
         return entries;
     }
 

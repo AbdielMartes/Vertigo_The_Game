@@ -5,6 +5,8 @@ namespace Vertigo.Contracts.Models;
 [DataContract]
 public sealed class LobbyChatMessage
 {
+    public const int MaximumHistoryLength = 100;
+
     [DataMember]
     public string LobbyCode { get; set; } = string.Empty;
 
@@ -25,4 +27,10 @@ public sealed class LobbyChatMessage
 
     [DataMember(EmitDefaultValue = false, Order = 1)]
     public long Sequence { get; set; }
+
+    [DataMember(EmitDefaultValue = false, Order = 2)]
+    public string? MessageKey { get; set; }
+
+    [DataMember(EmitDefaultValue = false, Order = 3)]
+    public long TimelineOrder { get; set; }
 }

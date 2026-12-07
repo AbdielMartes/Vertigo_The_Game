@@ -53,6 +53,15 @@
   <data name="Friends.AlreadyFriends" xml:space="preserve"><value>Ya son amigos.</value></data>
   <data name="Friends.RequestBlocked" xml:space="preserve"><value>La solicitud está bloqueada.</value></data>
   <data name="Notifications.FriendRequestNotFound" xml:space="preserve"><value>No se encontró la solicitud de amistad.</value></data>
+  <data name="Lobby.EntryNotAllowed" xml:space="preserve">
+    <value>No puedes ingresar a esta sala.</value>
+  </data>
+  <data name="Lobby.ParticipantJoined" xml:space="preserve">
+    <value>{0} ingresó a la sala.</value>
+  </data>
+  <data name="Lobby.ParticipantLeft" xml:space="preserve">
+    <value>{0} salió de la sala.</value>
+  </data>
   <data name="InviteFriends.NotAllowed" xml:space="preserve"><value>No está permitido invitar a este jugador.</value></data>
   <data name="Social.RegisteredOnly" xml:space="preserve"><value>Las funciones sociales requieren una cuenta registrada.</value></data>
   <data name="Social.FriendsFailed" xml:space="preserve"><value>No se pudieron cargar las amistades.</value></data>

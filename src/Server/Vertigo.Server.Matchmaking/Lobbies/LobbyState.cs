@@ -1,4 +1,5 @@
 using Vertigo.Contracts.Callbacks;
+using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 
@@ -11,10 +12,13 @@ public sealed class LobbyState
 
     private readonly List<LobbyConnection> _connections = new();
     private readonly Dictionary<Guid, Guid> _invitations = new();
+    private readonly Dictionary<Guid, DateTimeOffset> _invitationAvailableAt = new();
+    private readonly Queue<LobbyChatMessage> _participantHistory = new();
     private readonly HashSet<Guid> _readyPlayerIds = new();
     private readonly HashSet<Guid> _disconnectedPlayerIds = new();
     private long _revision;
     private long _chatSequence;
+    private long _timelineOrder;
     private Guid _matchId;
 
     public Guid LobbyInstanceId { get; }
@@ -69,6 +73,11 @@ public sealed class LobbyState
         return ++_chatSequence;
     }
 
+    internal long NextTimelineOrder()
+    {
+        return ++_timelineOrder;
+    }
+
     internal static bool IsValidCapacity(int capacity)
     {
         return capacity >= MinimumCapacity && capacity <= MaximumCapacity;
@@ -81,7 +90,18 @@ public sealed class LobbyState
         return contains;
     }
 
-    public void AddOrReplace(LobbyConnection connection)
+    internal bool HasRegisteredMember(Guid playerId)
+    {
+        return _connections.Exists(connection => connection.Member.PlayerId == playerId && !connection.Member.IsGuest);
+    }
+
+    internal List<Guid> GetRegisteredMemberIds()
+    {
+        return _connections.Where(connection => !connection.Member.IsGuest)
+            .Select(connection => connection.Member.PlayerId).ToList();
+    }
+
+    public void AddOrReplace(LobbyConnection connection, DateTimeOffset? changedAt = null)
     {
         int index = _connections.FindIndex(existing => existing.Member.PlayerId == connection.Member.PlayerId);
         if (index >= 0)
@@ -93,29 +113,34 @@ public sealed class LobbyState
         else
         {
             _connections.Add(connection);
+            RecordParticipantChange(connection.Member, changedAt, ServiceMessageKeys.LobbyParticipantJoined);
             _readyPlayerIds.Clear();
             _revision++;
         }
     }
 
-    public bool Remove(Guid playerId)
+    public bool Remove(Guid playerId, DateTimeOffset? changedAt = null)
     {
-        int removedCount = _connections.RemoveAll(connection => connection.Member.PlayerId == playerId);
-        if (removedCount > 0)
+        int index = _connections.FindIndex(connection => connection.Member.PlayerId == playerId);
+        if (index < 0)
         {
-            _readyPlayerIds.Remove(playerId);
-            _disconnectedPlayerIds.Remove(playerId);
-            _revision++;
+            return false;
         }
 
-        if (removedCount > 0 && playerId == HostPlayerId)
+        RecordParticipantChange(_connections[index].Member, changedAt, ServiceMessageKeys.LobbyParticipantLeft);
+        _connections.RemoveAt(index);
+        _readyPlayerIds.Remove(playerId);
+        _disconnectedPlayerIds.Remove(playerId);
+        _revision++;
+
+        if (playerId == HostPlayerId)
         {
             HostPlayerId = Status == LobbyStatus.Waiting
                 ? _connections.Find(connection => !connection.Member.IsGuest)?.Member.PlayerId ?? Guid.Empty
                 : _connections.FirstOrDefault()?.Member.PlayerId ?? HostPlayerId;
         }
 
-        return removedCount > 0;
+        return true;
     }
 
     public List<Guid> DisconnectSession(string sessionId)
@@ -153,7 +178,7 @@ public sealed class LobbyState
                 == HostPlayerId);
     }
 
-    public List<Guid> RemoveSession(string sessionId, Guid? retainedPlayerId = null)
+    public List<Guid> RemoveSession(string sessionId, Guid? retainedPlayerId = null, DateTimeOffset? changedAt = null)
     {
         List<Guid> removedIds = _connections
             .Where(connection => connection.SessionId == sessionId && connection.Member.PlayerId != retainedPlayerId)
@@ -162,17 +187,49 @@ public sealed class LobbyState
 
         foreach (Guid playerId in removedIds)
         {
-            Remove(playerId);
+            Remove(playerId, changedAt);
         }
 
         return removedIds;
     }
 
-    public bool Invite(Guid targetPlayerId, Guid senderPlayerId)
+    public bool Invite(Guid targetPlayerId, Guid senderPlayerId, DateTimeOffset now)
     {
-        bool isInvited = _invitations.TryAdd(targetPlayerId, senderPlayerId);
+        if (GetInvitationAvailableAt(targetPlayerId) > now)
+        {
+            return false;
+        }
 
-        return isInvited;
+        _invitations[targetPlayerId] = senderPlayerId;
+        _invitationAvailableAt[targetPlayerId] = now + LobbyInvitationEntry.ResendInterval;
+        return true;
+    }
+
+    internal DateTimeOffset? GetInvitationAvailableAt(Guid playerId)
+    {
+        return _invitationAvailableAt.TryGetValue(playerId, out DateTimeOffset availableAt) ? availableAt : null;
+    }
+
+    private void RecordParticipantChange(LobbyMember member, DateTimeOffset? changedAt, string messageKey)
+    {
+        if (Status != LobbyStatus.Waiting || changedAt is not DateTimeOffset time)
+        {
+            return;
+        }
+
+        _participantHistory.Enqueue(new LobbyChatMessage
+        {
+            LobbyCode = LobbyCode,
+            SenderId = member.PlayerId,
+            SenderUsername = member.Username,
+            SentAt = time.UtcDateTime,
+            TimelineOrder = NextTimelineOrder(),
+            MessageKey = messageKey
+        });
+        if (_participantHistory.Count > LobbyChatMessage.MaximumHistoryLength)
+        {
+            _participantHistory.Dequeue();
+        }
     }
 
     public bool CancelInvitation(Guid targetPlayerId)
@@ -260,7 +317,8 @@ public sealed class LobbyState
                 && _disconnectedPlayerIds.Count == _connections.Count,
             DisconnectedPlayerIds = _disconnectedPlayerIds.OrderBy(id => id).ToList(),
             MatchId = _matchId,
-            ReadyPlayerIds = _readyPlayerIds.ToList()
+            ReadyPlayerIds = _readyPlayerIds.ToList(),
+            ParticipantHistory = Status == LobbyStatus.Waiting ? _participantHistory.ToList() : null
         };
     }
 

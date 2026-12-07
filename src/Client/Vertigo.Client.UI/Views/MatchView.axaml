@@ -137,10 +137,6 @@
             <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
-        <Style Selector="TextBlock.chat-notice">
-            <Setter Property="Foreground" Value="{DynamicResource ColorError}"/>
-            <Setter Property="FontStyle" Value="Italic"/>
-        </Style>
         <Style Selector="StackPanel.match-notices.expulsion-open">
             <Setter Property="Margin" Value="{StaticResource ExpulsionPromptClearance}"/>
         </Style>

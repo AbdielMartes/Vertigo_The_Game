@@ -7,23 +7,23 @@ namespace Vertigo.Client.UI.ViewModels.Presentation;
 
 internal sealed class ChatTimeline
 {
-    private const int MaximumRetainedMessages = 100;
     private long _discardedSequence;
 
     internal ObservableCollection<MatchChatRow> Rows { get; } = new();
 
-    internal void Receive(LobbyChatMessage message)
+    internal void Receive(LobbyChatMessage message, string? notice = null)
     {
-        if (IsNewMessage(message))
+        long sequence = message.TimelineOrder > 0 ? message.TimelineOrder : message.Sequence;
+        if (IsNewMessage(message, sequence))
         {
-            Add(MatchChatRow.FromMessage(message));
+            Add(MatchChatRow.FromMessage(message, sequence, notice));
         }
     }
 
     internal void Add(MatchChatRow row)
     {
         Rows.Insert(FindInsertionIndex(row), row);
-        if (Rows.Count > MaximumRetainedMessages)
+        if (Rows.Count > LobbyChatMessage.MaximumHistoryLength)
         {
             _discardedSequence = Math.Max(_discardedSequence, Rows[0].Sequence);
             Rows.RemoveAt(0);
@@ -36,12 +36,12 @@ internal sealed class ChatTimeline
         Rows.Clear();
     }
 
-    private bool IsNewMessage(LobbyChatMessage message)
+    private bool IsNewMessage(LobbyChatMessage message, long sequence)
     {
         bool isNew;
-        if (message.Sequence > 0)
+        if (sequence > 0)
         {
-            isNew = message.Sequence > _discardedSequence && Rows.All(row => row.Sequence != message.Sequence);
+            isNew = sequence > _discardedSequence && Rows.All(row => row.Sequence != sequence);
         }
         else
         {
