@@ -18,20 +18,62 @@ public sealed class ClientNetTcpTransportTests
     [InlineData(null, null, "net.tcp://127.0.0.1:8081/AuthService")]
     [InlineData("::1", "18081", "net.tcp://[::1]:18081/AuthService")]
     [InlineData("::ffff:127.0.0.1", "65535", "net.tcp://127.0.0.1:65535/AuthService")]
-    public void ResolveTransport_WithEnvironmentSettings_UsesPinnedAddress(
+    public void ResolveTransport_WithEnvironmentSettings_MatchesEndpoint(
         string? host, string? port, string expectedEndpoint)
     {
+        Uri? endpoint = null;
+        bool sameTransport = false;
         WithEnvironment(host, port, () =>
         {
             ServiceCollection services = new();
             services.AddVertigoClientNetworking();
             using ServiceProvider provider = services.BuildServiceProvider();
             IClientNetTcpTransport transport = provider.GetRequiredService<IClientNetTcpTransport>();
-            Uri endpoint = transport.CreateEndpoint(ServiceEndpoints.AuthServicePath).Uri;
-
-            Assert.Equal(expectedEndpoint, endpoint.AbsoluteUri);
-            Assert.Same(transport, provider.GetRequiredService<IClientNetTcpTransport>());
+            endpoint = transport.CreateEndpoint(ServiceEndpoints.AuthServicePath).Uri;
+            sameTransport = ReferenceEquals(transport, provider.GetRequiredService<IClientNetTcpTransport>());
         });
+
+        Assert.Equal(expectedEndpoint, endpoint?.AbsoluteUri);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("::1", "18081")]
+    [InlineData("::ffff:127.0.0.1", "65535")]
+    public void ResolveTransport_WithEnvironmentSettings_ConfirmsSameTransport(
+        string? host, string? port)
+    {
+        Uri? endpoint = null;
+        bool sameTransport = false;
+        WithEnvironment(host, port, () =>
+        {
+            ServiceCollection services = new();
+            services.AddVertigoClientNetworking();
+            using ServiceProvider provider = services.BuildServiceProvider();
+            IClientNetTcpTransport transport = provider.GetRequiredService<IClientNetTcpTransport>();
+            endpoint = transport.CreateEndpoint(ServiceEndpoints.AuthServicePath).Uri;
+            sameTransport = ReferenceEquals(transport, provider.GetRequiredService<IClientNetTcpTransport>());
+        });
+
+        Assert.True(sameTransport);
+    }
+
+    [Theory]
+    [InlineData("", "8081")]
+    [InlineData("0.0.0.0", null)]
+    [InlineData("127.0.0.1", "")]
+    [InlineData("127.0.0.1", "+8081")]
+    [InlineData("127.0.0.1", " 8081")]
+    [InlineData("127.0.0.1", "65536")]
+    public void FromEnvironment_WithInvalidSetting_IsAssignableFromFailure(string host, string? port)
+    {
+        Exception? failure = null;
+        WithEnvironment(host, port, () =>
+        {
+            failure = Record.Exception(() => ClientNetTcpTransport.FromEnvironment());
+        });
+
+        Assert.IsAssignableFrom<InvalidOperationException>(failure);
     }
 
     [Theory]
@@ -41,15 +83,15 @@ public sealed class ClientNetTcpTransportTests
     [InlineData("127.0.0.1", "+8081", PortVariable)]
     [InlineData("127.0.0.1", " 8081", PortVariable)]
     [InlineData("127.0.0.1", "65536", PortVariable)]
-    public void FromEnvironment_WithInvalidSetting_IdentifiesVariable(string host, string? port, string variable)
+    public void FromEnvironment_WithInvalidSetting_IncludesVariable(string host, string? port, string variable)
     {
+        Exception? failure = null;
         WithEnvironment(host, port, () =>
         {
-            InvalidOperationException failure = Assert.ThrowsAny<InvalidOperationException>(
-                ClientNetTcpTransport.FromEnvironment);
-
-            Assert.Contains(variable, failure.Message);
+            failure = Record.Exception(() => ClientNetTcpTransport.FromEnvironment());
         });
+
+        Assert.Contains(variable, failure?.Message);
     }
 
     [Theory]
@@ -173,33 +215,148 @@ public sealed class ClientNetTcpTransportTests
     }
 
     [Fact]
-    public void CreateBinding_RepeatCall_PreservesTimeoutAndReturnsIndependentBindings()
+    public void CreateBinding_RepeatCall_MatchesMode()
     {
         ClientNetTcpTransport transport = new("127.0.0.1", 8081);
         NetTcpBinding first = transport.CreateBinding();
+
         Assert.Equal(SecurityMode.Transport, first.Security.Mode);
+    }
+
+    [Fact]
+    public void CreateBinding_RepeatCall_MatchesClientCredentialType()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+        NetTcpBinding first = transport.CreateBinding();
+
         Assert.Equal(TcpClientCredentialType.None, first.Security.Transport.ClientCredentialType);
+    }
+
+    [Fact]
+    public void CreateBinding_RepeatCall_MatchesProtectionLevel()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+        NetTcpBinding first = transport.CreateBinding();
+
         Assert.Equal(ProtectionLevel.EncryptAndSign, first.Security.Transport.ProtectionLevel);
+    }
+
+    [Fact]
+    public void CreateBinding_RepeatCall_MatchesSslProtocols()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+        NetTcpBinding first = transport.CreateBinding();
+
         Assert.Equal(SslProtocols.Tls12 | SslProtocols.Tls13, first.Security.Transport.SslProtocols);
+    }
+
+    [Fact]
+    public void CreateBinding_RepeatCall_MatchesOpenTimeout()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+        NetTcpBinding first = transport.CreateBinding();
+
         Assert.Equal(TimeSpan.FromSeconds(15), first.OpenTimeout);
+    }
+
+    [Fact]
+    public void CreateBinding_RepeatCall_MatchesSendTimeout()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+        NetTcpBinding first = transport.CreateBinding();
+        _ = TimeSpan.FromSeconds(15);
+
         Assert.Equal(TimeSpan.FromSeconds(15), first.SendTimeout);
+    }
+
+    [Fact]
+    public void CreateBinding_RepeatCall_SeparatesCreateBinding()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+        NetTcpBinding first = transport.CreateBinding();
+        _ = TimeSpan.FromSeconds(15);
+        _ = TimeSpan.FromSeconds(15);
+
         Assert.NotSame(first, transport.CreateBinding());
     }
 
     [Fact]
-    public void CreateBinding_WithDefaultLimits_AppliesReceiveQuotas()
+    public void CreateBinding_WithDefaultLimits_MatchesMaxReceivedMessageSize()
     {
         ClientNetTcpTransport transport = new("127.0.0.1", 8081);
 
         NetTcpBinding binding = transport.CreateBinding();
 
         Assert.Equal(NetTcpLimits.MaxReceivedMessageSize, binding.MaxReceivedMessageSize);
+    }
+
+    [Fact]
+    public void CreateBinding_WithDefaultLimits_MatchesMaxBufferSize()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+
+        NetTcpBinding binding = transport.CreateBinding();
+
         Assert.Equal(NetTcpLimits.MaxBufferSize, binding.MaxBufferSize);
+    }
+
+    [Fact]
+    public void CreateBinding_WithDefaultLimits_MatchesMaxBufferPoolSize()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+
+        NetTcpBinding binding = transport.CreateBinding();
+
         Assert.Equal(NetTcpLimits.MaxBufferPoolSize, binding.MaxBufferPoolSize);
+    }
+
+    [Fact]
+    public void CreateBinding_WithDefaultLimits_MatchesMaxStringContentLength()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+
+        NetTcpBinding binding = transport.CreateBinding();
+
         Assert.Equal(NetTcpLimits.MaxStringContentLength, binding.ReaderQuotas.MaxStringContentLength);
+    }
+
+    [Fact]
+    public void CreateBinding_WithDefaultLimits_MatchesMaxArrayLength()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+
+        NetTcpBinding binding = transport.CreateBinding();
+
         Assert.Equal(NetTcpLimits.MaxArrayLength, binding.ReaderQuotas.MaxArrayLength);
+    }
+
+    [Fact]
+    public void CreateBinding_WithDefaultLimits_MatchesMaxDepth()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+
+        NetTcpBinding binding = transport.CreateBinding();
+
         Assert.Equal(NetTcpLimits.MaxDepth, binding.ReaderQuotas.MaxDepth);
+    }
+
+    [Fact]
+    public void CreateBinding_WithDefaultLimits_MatchesMaxBytesPerRead()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+
+        NetTcpBinding binding = transport.CreateBinding();
+
         Assert.Equal(NetTcpLimits.MaxBytesPerRead, binding.ReaderQuotas.MaxBytesPerRead);
+    }
+
+    [Fact]
+    public void CreateBinding_WithDefaultLimits_MatchesMaxNameTableCharCount()
+    {
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081);
+
+        NetTcpBinding binding = transport.CreateBinding();
+
         Assert.Equal(NetTcpLimits.MaxNameTableCharCount, binding.ReaderQuotas.MaxNameTableCharCount);
     }
 

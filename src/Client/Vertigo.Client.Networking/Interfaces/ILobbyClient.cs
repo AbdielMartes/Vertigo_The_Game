@@ -26,6 +26,11 @@ public interface ILobbyClient : IDisposable
 
     LobbyAdmission JoinLobby(string lobbyCode, string sessionToken);
 
+    LobbyAdmission RecoverLobby(string lobbyCode, string sessionToken)
+    {
+        throw new NotSupportedException("Lobby recovery is not supported by this client.");
+    }
+
     bool LeaveLobby(string lobbyCode, string sessionToken);
 
     bool LeaveMatch(MatchLeaveRequest request);

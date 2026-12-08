@@ -14,22 +14,57 @@ public sealed class LimitedTextBoxTests
     [InlineData(RegistrationRules.EmailMaximumLength, false)]
     [InlineData(RegistrationRules.PasswordMaximumLength, true)]
     [InlineData(VerificationCodeRules.Length, true)]
-    public async Task TypingAndPaste_SelectionNearLimit_RespectLimitAndSelection(int maximum, bool strict)
+    public async Task TypingAndPaste_SelectionNearLimit_MatchesText(int maximum, bool strict)
     {
         LimitedTextBox editor = new() { MaxLength = maximum, IsOversizedPasteRejected = strict };
         string initial = new('a', maximum - 1);
         Type(editor, initial);
         Type(editor, "b");
         Type(editor, "c");
+
         Assert.Equal(initial + "b", editor.Text);
+    }
+
+    [Theory]
+    [InlineData(RegistrationRules.UsernameMaximumLength, false)]
+    [InlineData(RegistrationRules.EmailMaximumLength, false)]
+    [InlineData(RegistrationRules.PasswordMaximumLength, true)]
+    [InlineData(VerificationCodeRules.Length, true)]
+    public async Task TypingAndPaste_SelectionNearLimit_MatchesEditorText(int maximum, bool strict)
+    {
+        LimitedTextBox editor = new() { MaxLength = maximum, IsOversizedPasteRejected = strict };
+        string initial = new('a', maximum - 1);
+        Type(editor, initial);
+        Type(editor, "b");
+        Type(editor, "c");
 
         editor.SelectAll();
         string replacement = new('x', maximum);
         await PasteAsync(editor, replacement + "y");
+
         Assert.Equal(strict ? initial + "b" : replacement, editor.Text);
+    }
+
+    [Theory]
+    [InlineData(RegistrationRules.UsernameMaximumLength, false)]
+    [InlineData(RegistrationRules.EmailMaximumLength, false)]
+    [InlineData(RegistrationRules.PasswordMaximumLength, true)]
+    [InlineData(VerificationCodeRules.Length, true)]
+    public async Task TypingAndPaste_SelectionNearLimit_MatchesTextReplacement(int maximum, bool strict)
+    {
+        LimitedTextBox editor = new() { MaxLength = maximum, IsOversizedPasteRejected = strict };
+        string initial = new('a', maximum - 1);
+        Type(editor, initial);
+        Type(editor, "b");
+        Type(editor, "c");
+
+        editor.SelectAll();
+        string replacement = new('x', maximum);
+        await PasteAsync(editor, replacement + "y");
 
         editor.SelectAll();
         await PasteAsync(editor, replacement);
+
         Assert.Equal(replacement, editor.Text);
     }
 
@@ -49,28 +84,57 @@ public sealed class LimitedTextBoxTests
     }
 
     [Fact]
-    public async Task PasteInMiddle_Replacement_CanUndoAndRedo()
+    public async Task PasteInMiddle_Replacement_MatchesText()
     {
         LimitedTextBox editor = new() { MaxLength = 4, Text = "abcd", SelectionStart = 1, SelectionEnd = 3 };
         await PasteAsync(editor, "éX");
-        Assert.Equal("aéXd", editor.Text);
 
-        editor.Undo();
-        Assert.Equal("abcd", editor.Text);
-        editor.Redo();
         Assert.Equal("aéXd", editor.Text);
     }
 
     [Fact]
-    public async Task VerificationPaste_LeadingZeroesAndInvalidInputs_KeepsZeroesAndRejectsInvalidText()
+    public async Task PasteInMiddle_Replacement_MatchesEditorText()
+    {
+        LimitedTextBox editor = new() { MaxLength = 4, Text = "abcd", SelectionStart = 1, SelectionEnd = 3 };
+        await PasteAsync(editor, "éX");
+
+        editor.Undo();
+
+        Assert.Equal("abcd", editor.Text);
+    }
+
+    [Fact]
+    public async Task PasteInMiddle_Replacement_EditorMatchesText()
+    {
+        LimitedTextBox editor = new() { MaxLength = 4, Text = "abcd", SelectionStart = 1, SelectionEnd = 3 };
+        await PasteAsync(editor, "éX");
+
+        editor.Undo();
+        editor.Redo();
+
+        Assert.Equal("aéXd", editor.Text);
+    }
+
+    [Fact]
+    public async Task VerificationPaste_LeadingZeroesAndInvalidInputs_MatchesText()
     {
         LimitedTextBox editor = new() { MaxLength = VerificationCodeRules.Length, IsOversizedPasteRejected = true };
         await PasteAsync(editor, "00001");
         Type(editor, "2");
+
         Assert.Equal("000012", editor.Text);
+    }
+
+    [Fact]
+    public async Task VerificationPaste_LeadingZeroesAndInvalidInputs_MatchesEditorText()
+    {
+        LimitedTextBox editor = new() { MaxLength = VerificationCodeRules.Length, IsOversizedPasteRejected = true };
+        await PasteAsync(editor, "00001");
+        Type(editor, "2");
         editor.SelectAll();
         await PasteAsync(editor, "0000123");
         await PasteAsync(editor, "12\n34");
+
         Assert.Equal("000012", editor.Text);
     }
 

@@ -1,6 +1,8 @@
 using System.ServiceModel;
 using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Results;
+using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.Networking.Transport;
 
@@ -42,12 +44,18 @@ internal sealed class PersistentDuplexChannel<TService, TCallback>
 
     public TResult Invoke<TResult>(TransportOperation lease, Func<TService, TResult> operation, string name)
     {
+        lease.EnsureAvailable();
         TService? channel = null;
         TResult result;
         try
         {
             channel = GetChannel(lease);
             result = operation(channel);
+        }
+        catch (FaultException<ServiceFault> ex) when (ex.Detail.ErrorCode == ServiceErrorCodes.DependencyUnavailable)
+        {
+            lease.ObserveFailure(FailureKind.DependencyUnavailable, isDuplex: true);
+            throw;
         }
         catch (Exception ex) when (ex is not FaultException)
         {

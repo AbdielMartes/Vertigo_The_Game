@@ -382,8 +382,8 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
         (long Generation, ServerDestination? Destination) session, bool finalConfirmation)
     {
         bool completed = result.Value?.Stage == AccountSecurityStage.Completed;
-        if (!_session.IsCurrentOrEnded(session.Generation) || (!completed && !(finalConfirmation && IsUncertain(
-            result))))
+        if (!_session.IsCurrentOrEnded(session.Generation)
+            || (!completed && !(finalConfirmation && result.HasUnconfirmedOutcome)))
         {
             return false;
         }
@@ -391,11 +391,6 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
         _session.ForgetTrust(session.Destination);
         _ui.SessionGuard.Invalidate(session.Generation, completed ? "Security.Changed" : "Security.OutcomeUnknown");
         return true;
-    }
-
-    private static bool IsUncertain(ClientResult<AccountSecurityStep> result)
-    {
-        return !result.IsSuccess && result.Failure is not (FailureKind.Business or FailureKind.ConfigurationFailure);
     }
 
     private async Task CancelAsync()

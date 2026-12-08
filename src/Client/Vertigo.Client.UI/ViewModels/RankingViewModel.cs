@@ -23,10 +23,13 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
     private readonly IStatisticsClient _statistics;
     private readonly PlayerSession _session;
     private readonly UiNavigationContext _ui;
+    private readonly Dictionary<(long Session, RankingScope Scope), Task<ClientResult<List<RankingEntry>>>>
+        _pendingReads = new();
     private int _generation;
     private bool _active;
     private int _scopeIndex;
     private RankingScope _displayedScope;
+    private long? _displayedSession;
     private RankingRow? _selectedRow;
     private IReadOnlyList<RankingRow> _rows = Array.Empty<RankingRow>();
     private string _status = string.Empty;
@@ -193,9 +196,10 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
             int generation = ++_generation;
             CanRetry = false;
             RankingScope scope = _session.IsGuest ? RankingScope.Global : (RankingScope)ScopeIndex;
-            if (_displayedScope != scope)
+            if (_displayedScope != scope || _displayedSession != session)
             {
                 _displayedScope = scope;
+                _displayedSession = session;
                 Rows = Array.Empty<RankingRow>();
                 SelectedRow = null;
             }
@@ -209,13 +213,43 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
 
             FriendsPage.Reset();
             Status = _ui.Services.Text.Get("Ranking.Loading");
-            SelectedRow = null;
-            Rows = Array.Empty<RankingRow>();
-            ClientResult<List<RankingEntry>> result = await _session.RunAsync<List<RankingEntry>>(session,
-                scope == RankingScope.Country ? _statistics.GetCountryRanking : _statistics.GetRanking);
+            ClientResult<List<RankingEntry>> result = await ReadRankingAsync((session, scope));
             if (generation == _generation && _ui.Services.SessionGuard.IsCurrent(session))
             {
                 ApplyRankingResult(result, session);
+            }
+        }
+    }
+
+    private async Task<ClientResult<List<RankingEntry>>> ReadRankingAsync((long Session, RankingScope Scope) key)
+    {
+        Task<ClientResult<List<RankingEntry>>> work;
+        lock (_pendingReads)
+        {
+            if (_pendingReads.TryGetValue(key, out var pending) && !pending.IsCompleted)
+            {
+                work = pending;
+            }
+            else
+            {
+                work = _session.RunAsync<List<RankingEntry>>(key.Session,
+                    key.Scope == RankingScope.Country ? _statistics.GetCountryRanking : _statistics.GetRanking);
+                _pendingReads[key] = work;
+            }
+        }
+
+        try
+        {
+            return await work;
+        }
+        finally
+        {
+            lock (_pendingReads)
+            {
+                if (ReferenceEquals(_pendingReads.GetValueOrDefault(key), work))
+                {
+                    _pendingReads.Remove(key);
+                }
             }
         }
     }

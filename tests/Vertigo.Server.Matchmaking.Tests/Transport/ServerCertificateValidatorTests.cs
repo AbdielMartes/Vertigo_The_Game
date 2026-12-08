@@ -13,7 +13,7 @@ public sealed class ServerCertificateValidatorTests
         using TestCertificates material = new();
         X509CertificateValidator validator = CreateValidator(material.RootPath);
 
-        validator.Validate(material.ServerCertificate);
+        Assert.Null(Record.Exception(() => validator.Validate(material.ServerCertificate)));
     }
 
     [Theory]
@@ -33,7 +33,7 @@ public sealed class ServerCertificateValidatorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ValidateTrustConfiguration_WithUnavailableRoot_ReportsPublicFileName(bool invalidFile)
+    public void ValidateTrustConfiguration_WithUnavailableRoot_ThrowsInvalidOperationException(bool invalidFile)
     {
         using TestCertificates material = new();
         if (invalidFile)
@@ -48,8 +48,49 @@ public sealed class ServerCertificateValidatorTests
         ClientNetTcpTransport transport = new("127.0.0.1", 8081, material.RootPath);
         InvalidOperationException failure = Assert.ThrowsAny<InvalidOperationException>(
             transport.ValidateTrustConfiguration);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ValidateTrustConfiguration_WithUnavailableRoot_FailureReportsOutcome(bool invalidFile)
+    {
+        using TestCertificates material = new();
+        if (invalidFile)
+        {
+            File.WriteAllText(material.RootPath, "invalid certificate");
+        }
+        else
+        {
+            File.Delete(material.RootPath);
+        }
+
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081, material.RootPath);
+        InvalidOperationException failure =
+            (InvalidOperationException)(Record.Exception(transport.ValidateTrustConfiguration))!;
 
         Assert.Contains("vertigo-ca.crt", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ValidateTrustConfiguration_WithUnavailableRoot_ExcludesRootPath(bool invalidFile)
+    {
+        using TestCertificates material = new();
+        if (invalidFile)
+        {
+            File.WriteAllText(material.RootPath, "invalid certificate");
+        }
+        else
+        {
+            File.Delete(material.RootPath);
+        }
+
+        ClientNetTcpTransport transport = new("127.0.0.1", 8081, material.RootPath);
+        InvalidOperationException failure =
+            (InvalidOperationException)(Record.Exception(transport.ValidateTrustConfiguration))!;
+
         Assert.DoesNotContain(material.RootPath, failure.Message, StringComparison.Ordinal);
     }
 

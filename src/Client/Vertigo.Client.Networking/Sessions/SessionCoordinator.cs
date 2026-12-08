@@ -1,4 +1,5 @@
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
@@ -70,8 +71,7 @@ public sealed class SessionCoordinator : ISessionCoordinator
     public ClientResult<bool> Logout(long? generation = null)
     {
         using TransportOperation? reservation = _connection?.TryReserveLogout();
-        return _connection is not null && reservation is null
-            ? ClientResult<bool>.TechnicalFailure(FailureKind.ConfigurationFailure) : LogoutCore(generation);
+        return LogoutCore(generation, canReachServer: _connection is null || reservation is not null);
     }
 
     private ClientResult<SignInStep> RunVerifiedAccess(Func<ClientResult<SignInStep>> call)
@@ -114,7 +114,7 @@ public sealed class SessionCoordinator : ISessionCoordinator
         return result;
     }
 
-    private ClientResult<bool> LogoutCore(long? expected)
+    private ClientResult<bool> LogoutCore(long? expected, bool canReachServer)
     {
         long? generation;
         string token = string.Empty;
@@ -137,13 +137,18 @@ public sealed class SessionCoordinator : ISessionCoordinator
         {
             try
             {
-                result = _playerSession.RunWithToken(original, _authClient.Logout);
+                result = canReachServer ? _playerSession.RunWithToken(original, _authClient.Logout)
+                    : ClientResult<bool>.TechnicalFailure(FailureKind.ConfigurationFailure);
             }
             catch (OperationCanceledException)
             {
                 result = ClientResult<bool>.TechnicalFailure(FailureKind.ConfigurationFailure);
             }
-            if (result.IsSuccess && result.Value)
+            catch (Exception ex)
+            {
+                result = ClientResult<bool>.TechnicalFailure(ClientDiagnostics.Log.RecordFailure(nameof(Logout), ex));
+            }
+            finally
             {
                 _playerSession.Clear(original);
             }

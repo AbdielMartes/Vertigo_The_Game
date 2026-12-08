@@ -68,8 +68,12 @@ internal sealed class VerificationTestFixture : IDisposable
 
     internal static Guid SentId(EmailVerificationResult result)
     {
-        Assert.Equal(EmailVerificationOutcome.Sent, result.Outcome);
-        return Assert.IsType<Guid>(result.ChallengeId);
+        if (result.Outcome != EmailVerificationOutcome.Sent || result.ChallengeId is not Guid id)
+        {
+            throw new InvalidOperationException("The test fixture could not obtain a sent verification challenge.");
+        }
+
+        return id;
     }
 
     internal void Execute(string sql)

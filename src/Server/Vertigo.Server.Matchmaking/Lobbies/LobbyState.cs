@@ -302,6 +302,7 @@ public sealed class LobbyState
         return Status == LobbyStatus.Waiting
             && requesterId == HostPlayerId
             && _connections.Count >= 2
+            && _disconnectedPlayerIds.Count == 0
             && _connections.All(connection => _readyPlayerIds.Contains(connection.Member.PlayerId));
     }
 

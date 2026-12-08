@@ -6,7 +6,7 @@ namespace Vertigo.Client.UnitTests.Localization;
 public sealed class AccessLanguageSwitchTests
 {
     [Fact]
-    public void Get_AfterApplicationLanguageChanges_UsesSelectedCultureInsteadOfAmbientCulture()
+    public void Get_AfterApplicationLanguageChanges_MatchesSignInTitle()
     {
         CultureInfo previous = CultureInfo.CurrentUICulture;
         try
@@ -17,9 +17,30 @@ public sealed class AccessLanguageSwitchTests
 
             selected = CultureInfo.GetCultureInfo("es");
             string signInTitle = localizer.Get("Access.SignInTitle");
-            string checkConnection = localizer.Get("Connection.Check");
+            _ = localizer.Get("Connection.Check");
 
             Assert.Equal("Accede al juego", signInTitle);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [Fact]
+    public void Get_AfterApplicationLanguageChanges_MatchesCheckConnection()
+    {
+        CultureInfo previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en");
+            CultureInfo selected = CultureInfo.GetCultureInfo("en");
+            TextLocalizer localizer = new(() => selected);
+
+            selected = CultureInfo.GetCultureInfo("es");
+            _ = localizer.Get("Access.SignInTitle");
+            string checkConnection = localizer.Get("Connection.Check");
+
             Assert.Equal("Comprobar conexión", checkConnection);
         }
         finally
@@ -29,16 +50,36 @@ public sealed class AccessLanguageSwitchTests
     }
 
     [Theory]
-    [InlineData("es", "Bienvenidos", "Registrarse")]
-    [InlineData("en", "Welcome", "Register")]
-    public void Get_AccessLabels_ReturnsExpectedCulture(string cultureName, string title, string register)
+    [InlineData("es", "Bienvenidos")]
+    [InlineData("en", "Welcome")]
+    public void Get_AccessLabels_MatchesGet(string cultureName, string title)
     {
         CultureInfo previous = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultureName);
             TextLocalizer localizer = new();
+
             Assert.Equal(title, localizer.Get("Access.Title"));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [Theory]
+    [InlineData("es", "Registrarse")]
+    [InlineData("en", "Register")]
+    public void Get_AccessLabels_MatchesLocalizerGet(string cultureName, string register)
+    {
+        CultureInfo previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultureName);
+            TextLocalizer localizer = new();
+            _ = localizer.Get("Access.Title");
+
             Assert.Equal(register, localizer.Get("Access.Register"));
         }
         finally

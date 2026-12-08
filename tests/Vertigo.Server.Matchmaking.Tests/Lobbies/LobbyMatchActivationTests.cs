@@ -45,17 +45,57 @@ public sealed class LobbyMatchActivationTests
     }
 
     [Fact]
-    public void Activate_StarterFails_KeepsWaitingAndRevision()
+    public void Activate_StarterFails_ReportsFailure()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        LobbyMatchActivation activation = new(new FakeStarter(shouldThrow: true));
+
+        Assert.Throws<InvalidOperationException>(() => activation.Activate(lobby));
+    }
+
+    [Fact]
+    public void Activate_StarterFails_LeavesMatchIdentityUnset()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        LobbyMatchActivation activation = new(new FakeStarter(shouldThrow: true));
+
+        Record.Exception(() => activation.Activate(lobby));
+
+        Assert.Equal(Guid.Empty, lobby.MatchId);
+    }
+
+    [Fact]
+    public void Activate_StarterFails_KeepsLobbyWaiting()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        LobbyMatchActivation activation = new(new FakeStarter(shouldThrow: true));
+
+        Record.Exception(() => activation.Activate(lobby));
+
+        Assert.False(lobby.ToPreparation().IsInGame);
+    }
+
+    [Fact]
+    public void Activate_StarterFails_PreservesRevision()
     {
         LobbyState lobby = CreateReadyLobby();
         LobbyMatchActivation activation = new(new FakeStarter(shouldThrow: true));
         long revision = lobby.Revision;
 
-        Assert.Throws<InvalidOperationException>(() => activation.Activate(lobby));
+        Record.Exception(() => activation.Activate(lobby));
 
-        Assert.Equal(Guid.Empty, lobby.MatchId);
-        Assert.False(lobby.ToPreparation().IsInGame);
         Assert.Equal(revision, lobby.Revision);
+    }
+
+    [Fact]
+    public void Activate_DuplicateAttempt_RejectsDuplicate()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        FakeStarter starter = new();
+        LobbyMatchActivation activation = new(starter);
+        activation.Activate(lobby);
+
+        Assert.Throws<InvalidOperationException>(() => activation.Activate(lobby));
     }
 
     [Fact]
@@ -66,30 +106,135 @@ public sealed class LobbyMatchActivationTests
         LobbyMatchActivation activation = new(starter);
         activation.Activate(lobby);
 
-        Assert.Throws<InvalidOperationException>(() => activation.Activate(lobby));
+        Record.Exception(() => activation.Activate(lobby));
+
         Assert.Equal(1, starter.Count);
     }
 
     [Fact]
-    public void Activate_StarterCommitsThenThrows_RetryUsesSameMatchAndPreservesRevisionUntilSuccess()
+    public void Activate_StarterCommitsThenThrows_ThrowsInvalidOperationException()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        CommitThenThrowStarter starter = new();
+        LobbyMatchActivation activation = new(starter);
+
+        Assert.Throws<InvalidOperationException>(() => activation.Activate(lobby));
+    }
+
+    [Fact]
+    public void Activate_StarterCommitsThenThrows_MatchesMatchId()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        CommitThenThrowStarter starter = new();
+        LobbyMatchActivation activation = new(starter);
+
+        Record.Exception(() => activation.Activate(lobby));
+
+        Assert.Equal(Guid.Empty, lobby.MatchId);
+    }
+
+    [Fact]
+    public void Activate_StarterCommitsThenThrows_RejectsIsInGame()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        CommitThenThrowStarter starter = new();
+        LobbyMatchActivation activation = new(starter);
+
+        Record.Exception(() => activation.Activate(lobby));
+
+        Assert.False(lobby.ToPreparation().IsInGame);
+    }
+
+    [Fact]
+    public void Activate_StarterCommitsThenThrows_MatchesRevision()
     {
         LobbyState lobby = CreateReadyLobby();
         CommitThenThrowStarter starter = new();
         LobbyMatchActivation activation = new(starter);
         long before = lobby.Revision;
 
-        Assert.Throws<InvalidOperationException>(() => activation.Activate(lobby));
+        Record.Exception(() => activation.Activate(lobby));
+        _ = lobby.ToPreparation().IsInGame;
 
-        Assert.Equal(Guid.Empty, lobby.MatchId);
-        Assert.False(lobby.ToPreparation().IsInGame);
         Assert.Equal(before, lobby.Revision);
+    }
+
+    [Fact]
+    public void Activate_StarterCommitsThenThrows_MatchesLobbyMatchId()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        CommitThenThrowStarter starter = new();
+        LobbyMatchActivation activation = new(starter);
+
+        Record.Exception(() => activation.Activate(lobby));
+        _ = lobby.ToPreparation().IsInGame;
 
         activation.Activate(lobby);
 
         Assert.Equal(starter.CreatedMatchId, lobby.MatchId);
+    }
+
+    [Fact]
+    public void Activate_StarterCommitsThenThrows_ConfirmsIsInGame()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        CommitThenThrowStarter starter = new();
+        LobbyMatchActivation activation = new(starter);
+
+        Record.Exception(() => activation.Activate(lobby));
+        _ = lobby.ToPreparation().IsInGame;
+
+        activation.Activate(lobby);
+
         Assert.True(lobby.ToPreparation().IsInGame);
+    }
+
+    [Fact]
+    public void Activate_StarterCommitsThenThrows_MatchesLobbyRevision()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        CommitThenThrowStarter starter = new();
+        LobbyMatchActivation activation = new(starter);
+        long before = lobby.Revision;
+
+        Record.Exception(() => activation.Activate(lobby));
+        _ = lobby.ToPreparation().IsInGame;
+
+        activation.Activate(lobby);
+        _ = lobby.ToPreparation().IsInGame;
+
         Assert.Equal(before + 1, lobby.Revision);
+    }
+
+    [Fact]
+    public void Activate_StarterCommitsThenThrows_MatchesCallCount()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        CommitThenThrowStarter starter = new();
+        LobbyMatchActivation activation = new(starter);
+
+        Record.Exception(() => activation.Activate(lobby));
+        _ = lobby.ToPreparation().IsInGame;
+
+        activation.Activate(lobby);
+        _ = lobby.ToPreparation().IsInGame;
+
         Assert.Equal(2, starter.CallCount);
+    }
+
+    [Fact]
+    public void Activate_StarterCommitsThenThrows_MatchesCreatedCount()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        CommitThenThrowStarter starter = new();
+        LobbyMatchActivation activation = new(starter);
+
+        Record.Exception(() => activation.Activate(lobby));
+        _ = lobby.ToPreparation().IsInGame;
+
+        activation.Activate(lobby);
+        _ = lobby.ToPreparation().IsInGame;
+
         Assert.Equal(1, starter.CreatedCount);
     }
 
@@ -130,12 +275,22 @@ public sealed class LobbyMatchActivationTests
     }
 
     [Fact]
-    public void Activate_InconsistentGameResult_KeepsWaiting()
+    public void Activate_InconsistentGameResult_RejectsInconsistentResult()
     {
         LobbyState lobby = CreateReadyLobby();
         LobbyMatchActivation activation = new(new FakeStarter(wrongLobby: true));
 
         Assert.Throws<InvalidOperationException>(() => activation.Activate(lobby));
+    }
+
+    [Fact]
+    public void Activate_InconsistentGameResult_KeepsWaiting()
+    {
+        LobbyState lobby = CreateReadyLobby();
+        LobbyMatchActivation activation = new(new FakeStarter(wrongLobby: true));
+
+        Record.Exception(() => activation.Activate(lobby));
+
         Assert.False(lobby.ToPreparation().IsInGame);
     }
 

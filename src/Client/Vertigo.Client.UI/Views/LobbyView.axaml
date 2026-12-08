@@ -67,6 +67,9 @@
                         Foreground="{DynamicResource ColorError}"
                         TextWrapping="Wrap"
                         Text="{Binding ErrorMessage}"/>
+                    <Button Classes="vertigo-button neutral" IsVisible="{Binding IsRecoveryRequired}"
+                            IsEnabled="{Binding !IsBusy}" Command="{Binding RecoverLobbyCommand}"
+                            Content="{Binding RecoverLobbyText}"/>
                     <TextBlock
                         x:Name="txtClipboardStatus"
                         AutomationProperties.LiveSetting="Polite"

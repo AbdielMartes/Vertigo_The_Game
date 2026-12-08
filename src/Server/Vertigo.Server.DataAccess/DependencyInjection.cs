@@ -1,4 +1,6 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Server.CrossCutting.Configuration;
@@ -13,7 +15,8 @@ public static class DependencyInjection
     private const string ConnectionStringKey = "ConnectionStrings:VertigoDb";
 
     public static IServiceCollection AddVertigoDataAccess(
-        this IServiceCollection services, IConfiguration configuration)
+        this IServiceCollection services, IConfiguration configuration,
+        Func<IServiceProvider, IInterceptor>? connectionGuard = null)
     {
         string? connectionString = configuration[ConnectionStringKey];
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -21,8 +24,15 @@ public static class DependencyInjection
             throw StartupConfigurationError.Create($"Missing configuration key '{ConnectionStringKey}'.");
         }
 
-        services.AddDbContext<VertigoDatabaseContext>(options => options.UseSqlServer(connectionString,
-            sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "dbo")));
+        ValidateConnectionString(connectionString);
+        services.AddDbContext<VertigoDatabaseContext>((provider, options) =>
+        {
+            options.UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "dbo"));
+            if (connectionGuard is not null)
+            {
+                options.AddInterceptors(connectionGuard(provider));
+            }
+        });
         services.AddScoped<IPlayerRepository, PlayerRepository>();
         services.AddScoped<IFriendshipRepository, FriendshipRepository>();
         services.AddScoped<IBlockedPlayerRepository, BlockedPlayerRepository>();
@@ -30,5 +40,16 @@ public static class DependencyInjection
         services.AddScoped<IMatchStatisticsRepository, MatchStatisticsRepository>();
 
         return services;
+    }
+    private static void ValidateConnectionString(string value)
+    {
+        try
+        {
+            _ = new SqlConnectionStringBuilder(value);
+        }
+        catch (ArgumentException)
+        {
+            throw StartupConfigurationError.Create("ConnectionStrings:VertigoDb has an invalid SQL format.");
+        }
     }
 }

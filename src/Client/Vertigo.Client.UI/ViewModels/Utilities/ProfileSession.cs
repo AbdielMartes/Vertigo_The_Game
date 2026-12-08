@@ -67,11 +67,41 @@ public sealed class ProfileSession
                 AvatarId = change.Preferences is { } appearance ? appearance.Avatar : stored.AvatarId
             };
             ClientResult<bool> write = _account.UpdateProfile(update, token);
-            result = write.IsSuccess && write.Value
-                ? ClientResult<ProfileUpdate>.Success(update) : CopyFailure(write);
+            result = ResolveWrite(playerId, token, (change.Username is not null, update), write);
         }
 
         return result;
+    }
+
+    private ClientResult<ProfileUpdate> ResolveWrite(Guid playerId, string token,
+        (bool IsRename, ProfileUpdate Update) request, ClientResult<bool> result)
+    {
+        if (result.IsSuccess && result.Value)
+        {
+            return ClientResult<ProfileUpdate>.Success(request.Update);
+        }
+
+        if (result.HasUnconfirmedOutcome)
+        {
+            ClientResult<PublicPlayerProfile> read = _statistics.GetPlayerProfile(playerId, token);
+            if (read.IsSuccess && read.Value is { Record: { } record } current && MatchesChange(current, request))
+            {
+                return ClientResult<ProfileUpdate>.Success(new ProfileUpdate
+                {
+                    Username = current.Username, AvatarId = record.AvatarId, CountryCode = record.CountryCode
+                });
+            }
+        }
+
+        return CopyFailure(result);
+    }
+
+    private static bool MatchesChange(PublicPlayerProfile current, (bool IsRename, ProfileUpdate Update) request)
+    {
+        return request.IsRename
+            ? string.Equals(current.Username, request.Update.Username, StringComparison.Ordinal)
+            : current.Record.CountryCode == request.Update.CountryCode
+                && current.Record.AvatarId == request.Update.AvatarId;
     }
 
     private static ClientResult<ProfileUpdate> CopyFailure<T>(ClientResult<T> result)
@@ -79,7 +109,8 @@ public sealed class ProfileSession
         return result.Failure == FailureKind.Business
             ? ClientResult<ProfileUpdate>.BusinessFailure(result.ErrorCode, result.MessageKey)
             : ClientResult<ProfileUpdate>.TechnicalFailure(
-                result.Failure == FailureKind.None ? FailureKind.Unexpected : result.Failure);
+                result.Failure == FailureKind.None ? FailureKind.Unexpected : result.Failure,
+                result.WasRequestSuppressed);
     }
 
 }

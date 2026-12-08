@@ -235,11 +235,11 @@ public sealed partial class HomeViewModel : ViewModelBase, INavigationAware
                 ClientResult<bool> result = await Task.Run(() => _sessions.Logout(session));
                 ApplyLogoutResult(result, session);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                if (_playerSession.IsCurrent(session))
+                if (_playerSession.IsCurrent(session) || _playerSession.HasEnded(session))
                 {
-                    ErrorMessage = _errors.FromException(ex, "Home.LogoutFailed");
+                    _coordinator.Invalidate(session, "Access.RemoteLogoutUnconfirmed");
                 }
             }
             finally
@@ -254,14 +254,10 @@ public sealed partial class HomeViewModel : ViewModelBase, INavigationAware
 
     private void ApplyLogoutResult(ClientResult<bool> result, long session)
     {
-        if ((_playerSession.IsCurrent(session) || _playerSession.HasEnded(session))
-            && (_errors.IsUnauthorized(result) || (result.IsSuccess && result.Value)))
+        if (_playerSession.IsCurrent(session) || _playerSession.HasEnded(session))
         {
-            _coordinator.Invalidate(session);
-        }
-        else if (_playerSession.IsCurrent(session))
-        {
-            ErrorMessage = _errors.FromResult(result, "Home.LogoutFailed");
+            bool isConfirmed = _errors.IsUnauthorized(result) || (result.IsSuccess && result.Value);
+            _coordinator.Invalidate(session, isConfirmed ? null : "Access.RemoteLogoutUnconfirmed");
         }
     }
 

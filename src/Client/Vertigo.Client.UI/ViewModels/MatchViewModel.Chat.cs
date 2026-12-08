@@ -5,11 +5,10 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Callbacks;
-using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
-using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.ViewModels.Presentation;
+using Vertigo.Client.UI.ViewModels.Utilities;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 
@@ -96,9 +95,7 @@ public sealed partial class MatchViewModel
 
             if (!result.IsSuccess || !result.Value)
             {
-                ChatErrorMessage = result.ErrorCode == ServiceErrorCodes.LobbyChatNotAllowed
-                    ? _text.Get("Chat.MatchUnavailable")
-                    : _errors?.FromResult(result, ChatSendFailed) ?? _text.Get(ChatSendFailed);
+                ChatErrorMessage = GetChatSendError(result);
             }
             else if (_draftRevision == sent.Draft)
             {
@@ -106,6 +103,16 @@ public sealed partial class MatchViewModel
             }
         }
         RefreshChatComposer();
+    }
+
+    private string GetChatSendError(ClientResult<bool> result)
+    {
+        return result.ErrorCode switch
+        {
+            ServiceErrorCodes.LobbyChatNotAllowed => _text.Get("Chat.MatchUnavailable"),
+            _ when result.HasUnconfirmedOutcome => _text.Get("Lobby.ChatOutcomeUnknown"),
+            _ => _errors?.FromResult(result, ChatSendFailed) ?? _text.Get(ChatSendFailed)
+        };
     }
 
     internal void ApplyChatNotification(long? generation, LobbyChatMessage message)
@@ -158,20 +165,11 @@ public sealed partial class MatchViewModel
         };
         long revision = _draftRevision;
         BeginChatSend();
-        ClientResult<bool> result;
-        try
+        ClientResult<bool> result = await playerSession.RunAsync(session.Value, token =>
         {
-            result = await Task.Run(() => playerSession.RunWithToken(session, token =>
-            {
-                request.SessionToken = token;
-                return _chatClient.SendMatchMessage(request);
-            }));
-        }
-        catch (Exception ex)
-        {
-            ClientDiagnostics.Log.UnexpectedFailure(nameof(SendChatAsync), ex.GetType().Name, ex.HResult);
-            result = ClientResult<bool>.TechnicalFailure(CommunicationFailureClassifier.Classify(ex));
-        }
+            request.SessionToken = token;
+            return _chatClient.SendMatchMessage(request);
+        });
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {

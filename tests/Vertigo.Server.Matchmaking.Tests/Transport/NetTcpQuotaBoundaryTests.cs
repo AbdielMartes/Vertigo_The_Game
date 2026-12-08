@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -15,29 +16,74 @@ namespace Vertigo.Server.Matchmaking.Tests.Transport;
 public sealed class NetTcpQuotaBoundaryTests
 {
     [Fact]
-    public async Task ReadBytes_AboveReaderArrayLimit_OnlyStandardReceiverRejectsPayload()
+    public async Task ReadBytes_AboveReaderArrayLimit_MatchesReadBytes()
+    {
+        int limit = NetTcpLimits.MaxArrayLength;
+        byte[] allowed = new byte[limit];
+
+        Assert.Equal(limit, await ExchangeAsync(channels => channels.ReadBytes(allowed)));
+    }
+
+    [Fact]
+    public async Task ReadBytes_AboveReaderArrayLimit_ThrowsCommunicationException()
     {
         int limit = NetTcpLimits.MaxArrayLength;
         byte[] allowed = new byte[limit];
         byte[] excessive = new byte[limit + 1];
 
-        Assert.Equal(limit, await ExchangeAsync(channels => channels.ReadBytes(allowed)));
+        _ = await ExchangeAsync(channels => channels.ReadBytes(allowed));
         await Assert.ThrowsAnyAsync<CommunicationException>(() =>
             ExchangeAsync(channels => channels.ReadBytes(excessive)));
+    }
+
+    [Fact]
+    public async Task ReadBytes_AboveReaderArrayLimit_MatchesMaxArrayLengthReadBytes()
+    {
+        int limit = NetTcpLimits.MaxArrayLength;
+        byte[] allowed = new byte[limit];
+        byte[] excessive = new byte[limit + 1];
+
+        _ = await ExchangeAsync(channels => channels.ReadBytes(allowed));
+        await Record.ExceptionAsync(() =>
+            ExchangeAsync(channels => channels.ReadBytes(excessive)));
+
         Assert.Equal(limit + 1, await ExchangeAsync(channels => channels.ReadBytes(excessive),
             receiver => receiver.Binding.ReaderQuotas.MaxArrayLength = limit + 1));
     }
 
     [Fact]
-    public async Task ReadItems_AboveSerializerGraphLimit_OnlyStandardReceiverRejectsPayload()
+    public async Task ReadItems_AboveSerializerGraphLimit_MatchesReadItems()
+    {
+        int limit = NetTcpLimits.MaxItemsInObjectGraph;
+        List<string> allowed = Enumerable.Repeat(string.Empty, limit - 1).ToList();
+        _ = Enumerable.Repeat(string.Empty, limit).ToList();
+
+        Assert.Equal(limit - 1, await ExchangeAsync(channels => channels.ReadItems(allowed)));
+    }
+
+    [Fact]
+    public async Task ReadItems_AboveSerializerGraphLimit_ThrowsCommunicationException()
     {
         int limit = NetTcpLimits.MaxItemsInObjectGraph;
         List<string> allowed = Enumerable.Repeat(string.Empty, limit - 1).ToList();
         List<string> excessive = Enumerable.Repeat(string.Empty, limit).ToList();
 
-        Assert.Equal(limit - 1, await ExchangeAsync(channels => channels.ReadItems(allowed)));
+        _ = await ExchangeAsync(channels => channels.ReadItems(allowed));
         await Assert.ThrowsAnyAsync<CommunicationException>(() =>
             ExchangeAsync(channels => channels.ReadItems(excessive)));
+    }
+
+    [Fact]
+    public async Task ReadItems_AboveSerializerGraphLimit_MatchesMaxItemsInObjectGraphReadItems()
+    {
+        int limit = NetTcpLimits.MaxItemsInObjectGraph;
+        List<string> allowed = Enumerable.Repeat(string.Empty, limit - 1).ToList();
+        List<string> excessive = Enumerable.Repeat(string.Empty, limit).ToList();
+
+        _ = await ExchangeAsync(channels => channels.ReadItems(allowed));
+        await Record.ExceptionAsync(() =>
+            ExchangeAsync(channels => channels.ReadItems(excessive)));
+
         Assert.Equal(limit, await ExchangeAsync(channels => channels.ReadItems(excessive),
             receiver => receiver.Serializer.MaxItemsInObjectGraph = limit + 1));
     }
@@ -69,7 +115,7 @@ public sealed class NetTcpQuotaBoundaryTests
             {
                 DataContractSerializerOperationBehavior? serializer =
                     operation.Behaviors.Find<DataContractSerializerOperationBehavior>();
-                Assert.NotNull(serializer);
+                serializer = TestValue.Require(serializer);
                 serializer.MaxItemsInObjectGraph = NetTcpLimits.MaxItemsInObjectGraph + 1;
             }
 

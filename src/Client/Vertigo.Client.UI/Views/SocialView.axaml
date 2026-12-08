@@ -103,6 +103,12 @@
                                                 </DataTemplate>
                                             </ListBox.ItemTemplate>
                                         </ListBox>
+                                        <TextBlock Classes="vertigo-secondary"
+                                                   IsVisible="{Binding Friends.FriendsPage.IsLoading}"
+                                                   Text="{Binding DirectoryLoadingText}"/>
+                                        <TextBlock Classes="vertigo-secondary"
+                                                   IsVisible="{Binding Friends.FriendsPage.IsConfirmedEmpty}"
+                                                   Text="{Binding DirectoryEmptyText}"/>
                                         <Button Classes="vertigo-button neutral"
                                                 IsVisible="{Binding Friends.FriendsPage.HasMore}"
                                                 Command="{Binding Friends.FriendsPage.LoadMoreCommand}"
@@ -271,6 +277,12 @@
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
+                                    <TextBlock Classes="vertigo-secondary"
+                                               IsVisible="{Binding Friends.RequestsPage.IsLoading}"
+                                               Text="{Binding DirectoryLoadingText}"/>
+                                    <TextBlock Classes="vertigo-secondary"
+                                               IsVisible="{Binding Friends.RequestsPage.IsConfirmedEmpty}"
+                                               Text="{Binding DirectoryEmptyText}"/>
                                     <Button Classes="vertigo-button neutral"
                                             IsVisible="{Binding Friends.RequestsPage.HasMore}"
                                             Command="{Binding Friends.RequestsPage.LoadMoreCommand}"
@@ -344,6 +356,12 @@
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
+                                    <TextBlock Classes="vertigo-secondary"
+                                               IsVisible="{Binding Invitations.InvitationsPage.IsLoading}"
+                                               Text="{Binding DirectoryLoadingText}"/>
+                                    <TextBlock Classes="vertigo-secondary"
+                                               IsVisible="{Binding Invitations.InvitationsPage.IsConfirmedEmpty}"
+                                               Text="{Binding DirectoryEmptyText}"/>
                                     <Button Classes="vertigo-button neutral"
                                             IsVisible="{Binding Invitations.InvitationsPage.HasMore}"
                                             Command="{Binding Invitations.InvitationsPage.LoadMoreCommand}"
@@ -421,6 +439,12 @@
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
+                                    <TextBlock Classes="vertigo-secondary"
+                                               IsVisible="{Binding Blocked.PlayersPage.IsLoading}"
+                                               Text="{Binding DirectoryLoadingText}"/>
+                                    <TextBlock Classes="vertigo-secondary"
+                                               IsVisible="{Binding Blocked.PlayersPage.IsConfirmedEmpty}"
+                                               Text="{Binding DirectoryEmptyText}"/>
                                     <Button Classes="vertigo-button neutral"
                                             IsVisible="{Binding Blocked.PlayersPage.HasMore}"
                                             Command="{Binding Blocked.PlayersPage.LoadMoreCommand}"

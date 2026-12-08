@@ -53,14 +53,14 @@ public sealed partial class BlockedPlayersViewModel : SocialViewModelBase
         return Operation.GetRegisteredGeneration() is { } session
             ? PlayersPage.RefreshAsync(session) : Task.CompletedTask;
     }
-    internal Task BlockPlayerAsync(Guid playerId, Action<string> report)
+    internal Task BlockPlayerAsync(Guid playerId, Action<string> report, Func<Task> refreshRelations)
     {
-        return ChangeAsync(playerId, true, report);
+        return ChangeAsync(playerId, true, (report, refreshRelations));
     }
 
     public void Reset()
     {
-        IsBusy = false;
+        ResetMutation();
         SelectedPlayerId = Guid.Empty;
         PlayersPage.Reset();
         ClearError();
@@ -75,51 +75,25 @@ public sealed partial class BlockedPlayersViewModel : SocialViewModelBase
         return ChangeAsync(SelectedPlayerId, false);
     }
 
-    private async Task ChangeAsync(Guid playerId, bool block, Action<string>? report = null)
+    private Task ChangeAsync(Guid playerId, bool block, (Action<string> Report, Func<Task> Refresh)? context = null)
     {
         bool hasTarget = block || BlockedPlayers.Any(row => row.PlayerId == playerId);
-        if (!IsBusy && playerId != Guid.Empty && hasTarget && Operation.GetRegisteredGeneration() is { } session)
+        if (IsBusy || playerId == Guid.Empty || !hasTarget || Operation.GetRegisteredGeneration() is not { } session)
         {
-            report ??= message => ErrorMessage = message;
-            report(string.Empty);
-            IsBusy = true;
-            try
-            {
-                ClientResult<bool> result = await Operation.RunAsync(session,
-                    token => block ? _client.BlockPlayer(playerId, token) : _client.UnblockPlayer(playerId, token));
-                if (!CanApplyBlockChange(result, session, report))
-                {
-                    return;
-                }
-            }
-            catch (Exception ex)
-            {
-                SocialOperation.RecordUnexpected(ex, nameof(ChangeAsync));
-                if (Operation.IsCurrent(session))
-                {
-                    report(Text.Get("Social.BlockFailed"));
-                }
-            }
-            finally
-            {
-                CompleteOperation(session);
-            }
-            if (Operation.IsCurrent(session))
-            {
-                await RefreshAsync();
-            }
+            return Task.CompletedTask;
         }
+
+        return RunMutationAndRefreshAsync(session,
+            token => block ? _client.BlockPlayer(playerId, token) : _client.UnblockPlayer(playerId, token),
+            ("Social.BlockFailed", () => RefreshAfterChangeAsync(session, context?.Refresh), context?.Report));
     }
 
-    private bool CanApplyBlockChange(ClientResult<bool> result, long session, Action<string> report)
+    private async Task RefreshAfterChangeAsync(long session, Func<Task>? refreshRelations)
     {
-        bool canApply = Operation.Check(result, session);
-        if (canApply && (!result.IsSuccess || !result.Value))
+        await PlayersPage.RefreshAsync(session);
+        if (refreshRelations is not null && Operation.IsCurrent(session))
         {
-            report(Operation.Error(result, "Social.BlockFailed"));
-            canApply = false;
+            await refreshRelations();
         }
-
-        return canApply;
     }
 }

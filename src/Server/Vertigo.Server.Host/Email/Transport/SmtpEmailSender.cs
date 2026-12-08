@@ -15,6 +15,7 @@ namespace Vertigo.Server.Host.Email.Transport;
 internal sealed class SmtpEmailSender : IEmailSender
 {
     private const int DeliveryFailedEventId = 2401;
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
     private static readonly Action<ILogger, EmailDeliveryFailure, int?, string, Exception?> LogFailure =
         LoggerMessage.Define<EmailDeliveryFailure, int?, string>(
             LogLevel.Warning,
@@ -23,14 +24,18 @@ internal sealed class SmtpEmailSender : IEmailSender
 
     private readonly SmtpSettings _settings;
     private readonly ILogger<SmtpEmailSender> _logger;
+    private readonly TimeProvider _clock;
+    private ConnectionOutage? _outage;
 
-    public SmtpEmailSender(SmtpSettings settings, bool isDevelopment, ILogger<SmtpEmailSender> logger)
+    public SmtpEmailSender(SmtpSettings settings, bool isDevelopment, ILogger<SmtpEmailSender> logger,
+        TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(logger);
         settings.Validate(isDevelopment);
         _settings = settings;
         _logger = logger;
+        _clock = clock ?? TimeProvider.System;
     }
 
     public void Send(EmailMessage message, CancellationToken cancellationToken = default)
@@ -44,7 +49,18 @@ internal sealed class SmtpEmailSender : IEmailSender
         ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
 
-        MimeMessage mimeMessage = BuildMessage(message);
+        ConnectionOutage? outage = Volatile.Read(ref _outage);
+        if (outage is not null && _clock.GetUtcNow() < outage.RetryAt)
+        {
+            throw new EmailDeliveryException(outage.Failure);
+        }
+
+        SendWithDeadline(BuildMessage(message), reportAuthentication, cancellationToken);
+    }
+
+    private void SendWithDeadline(MimeMessage mimeMessage, Action<TimeSpan>? reportAuthentication,
+        CancellationToken cancellationToken)
+    {
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         TimeSpan timeout = TimeSpan.FromSeconds(_settings.TimeoutSeconds);
         deadline.CancelAfter(timeout);
@@ -67,6 +83,7 @@ internal sealed class SmtpEmailSender : IEmailSender
                 reportAuthentication?.Invoke(Stopwatch.GetElapsedTime(authStarted));
             }
 
+            Volatile.Write(ref _outage, null);
             phase = EmailDeliveryFailure.Send;
             client.Send(mimeMessage, deadline.Token);
         }
@@ -75,13 +92,13 @@ internal sealed class SmtpEmailSender : IEmailSender
                 or ArgumentException { ParamName: "socket" }))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw CreateFailure(EmailDeliveryFailure.Timeout, ex);
+            throw CreateFailure(phase, EmailDeliveryFailure.Timeout, ex);
         }
         catch (Exception ex) when (IsTransportFailure(ex))
         {
             cancellationToken.ThrowIfCancellationRequested();
             EmailDeliveryFailure failure = ClassifyFailure(phase, ex, deadline.IsCancellationRequested);
-            throw CreateFailure(failure, ex);
+            throw CreateFailure(phase, failure, ex);
         }
     }
 
@@ -138,7 +155,8 @@ internal sealed class SmtpEmailSender : IEmailSender
         return options;
     }
 
-    private EmailDeliveryException CreateFailure(EmailDeliveryFailure failure, Exception cause)
+    private EmailDeliveryException CreateFailure(EmailDeliveryFailure phase, EmailDeliveryFailure failure,
+        Exception cause)
     {
         int? statusCode = null;
         if (cause is SmtpCommandException command)
@@ -146,9 +164,16 @@ internal sealed class SmtpEmailSender : IEmailSender
             statusCode = (int)command.StatusCode;
         }
 
+        if (phase == EmailDeliveryFailure.Connection)
+        {
+            Volatile.Write(ref _outage, new ConnectionOutage(failure, _clock.GetUtcNow() + RetryInterval));
+        }
+
         LogFailure(_logger, failure, statusCode, cause.GetType().Name, null);
         return new EmailDeliveryException(failure, statusCode);
     }
+
+    private sealed record ConnectionOutage(EmailDeliveryFailure Failure, DateTimeOffset RetryAt);
 
     private static bool IsTransportFailure(Exception cause)
     {

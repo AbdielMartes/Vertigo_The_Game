@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using System.Reflection;
 using System.Runtime.Serialization;
 using System.ServiceModel;
@@ -30,7 +31,7 @@ public sealed class LobbyCallbackHandlerTests
     }
 
     [Fact]
-    public void Notify_SerializedNotifications_RaisesExpectedEventsInOrder()
+    public void Notify_SerializedNotifications_EmitsOneCallbackPerNotification()
     {
         Guid playerId = Guid.NewGuid();
         Guid matchId = Guid.NewGuid();
@@ -42,16 +43,171 @@ public sealed class LobbyCallbackHandlerTests
         }
 
         Assert.Equal(notifications.Length, _received.Count);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_EmitsJoinedMemberFirst()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
         LobbyMember joined = Assert.IsType<LobbyMember>(_received[0]);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_IsTypeGuid()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
         Guid leftPlayerId = Assert.IsType<Guid>(_received[1]);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_IsTypeLobbyChatMessage()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
         LobbyChatMessage chat = Assert.IsType<LobbyChatMessage>(_received[2]);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_IsTypeLobbyPreparation()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
         LobbyPreparation preparation = Assert.IsType<LobbyPreparation>(_received[3]);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_IsTypeMatchBoardChanged()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
         MatchBoardChanged boardChange = Assert.IsType<MatchBoardChanged>(_received[4]);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_MatchesPlayerId()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
+        LobbyMember joined = ((LobbyMember)_received[0]!);
+
         Assert.Equal(playerId, joined.PlayerId);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_MatchesLeftPlayerId()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
+        Guid leftPlayerId = ((Guid)_received[1]!);
+
         Assert.Equal(playerId, leftPlayerId);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_MatchesText()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
+        LobbyChatMessage chat = ((LobbyChatMessage)_received[2]!);
+
         Assert.Equal(ChatText, chat.Text);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_MatchesLobbyCode()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
+        LobbyPreparation preparation = ((LobbyPreparation)_received[3]!);
+
         Assert.Equal(LobbyCode, preparation.LobbyCode);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_MatchesMatchId()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
+        MatchBoardChanged boardChange = ((MatchBoardChanged)_received[4]!);
+
         Assert.Equal(matchId, boardChange.MatchId);
+    }
+
+    [Fact]
+    public void Notify_SerializedNotifications_MatchesRevision()
+    {
+        Guid playerId = Guid.NewGuid();
+        Guid matchId = Guid.NewGuid();
+        LobbyNotification[] notifications = CreateNotifications(playerId, matchId);
+
+        foreach (LobbyNotification notification in notifications)
+        {
+            _callback.Notify(RoundTrip(notification));
+        }
+        MatchBoardChanged boardChange = ((MatchBoardChanged)_received[4]!);
+
         Assert.Equal(BoardRevision, boardChange.Revision);
     }
 
@@ -70,14 +226,60 @@ public sealed class LobbyCallbackHandlerTests
     }
 
     [Fact]
-    public void LobbyCallback_Contract_DeclaresOneTypedOneWayOperation()
+    public void LobbyCallback_Contract_HasOneGetMethods()
     {
         MethodInfo method = Assert.Single(typeof(ILobbyCallback).GetMethods());
+    }
+
+    [Fact]
+    public void LobbyCallback_Contract_MatchesName()
+    {
+        MethodInfo method = typeof(ILobbyCallback).GetMethods().First();
 
         Assert.Equal(nameof(ILobbyCallback.Notify), method.Name);
+    }
+
+    [Fact]
+    public void LobbyCallback_Contract_ConfirmsGetCustomAttribute()
+    {
+        MethodInfo method = typeof(ILobbyCallback).GetMethods().First();
+
+        _ = nameof(ILobbyCallback.Notify);
+
         Assert.True(method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay);
+    }
+
+    [Fact]
+    public void LobbyCallback_Contract_MatchesReturnType()
+    {
+        MethodInfo method = typeof(ILobbyCallback).GetMethods().First();
+
+        _ = nameof(ILobbyCallback.Notify);
+        _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
+
         Assert.Equal(typeof(void), method.ReturnType);
-        Assert.Equal(typeof(LobbyNotification), Assert.Single(method.GetParameters()).ParameterType);
+    }
+
+    [Fact]
+    public void LobbyCallback_Contract_MatchesParameterType()
+    {
+        MethodInfo method = typeof(ILobbyCallback).GetMethods().First();
+
+        _ = nameof(ILobbyCallback.Notify);
+        _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
+
+        Assert.Equal(typeof(LobbyNotification), method.GetParameters().First().ParameterType);
+    }
+
+    [Fact]
+    public void LobbyCallback_Contract_HasOneGetParameters()
+    {
+        MethodInfo method = typeof(ILobbyCallback).GetMethods().First();
+
+        _ = nameof(ILobbyCallback.Notify);
+        _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
+
+        Assert.Single(method.GetParameters());
     }
 
     [Theory]
@@ -100,7 +302,7 @@ public sealed class LobbyCallbackHandlerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Notify_InvalidBoardChange_RaisesNoEvents(bool hasInvalidAction)
+    public void Notify_InvalidBoardChange_DiscardsBoardCallbacks(bool hasInvalidAction)
     {
         MatchBoardChanged change = new()
         {
@@ -119,6 +321,29 @@ public sealed class LobbyCallbackHandlerTests
         _callback.Notify(notification);
 
         Assert.Empty(_received);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Notify_InvalidBoardChange_ReportsInvalidBoardOnce(bool hasInvalidAction)
+    {
+        MatchBoardChanged change = new()
+        {
+            LobbyCode = LobbyCode,
+            MatchId = hasInvalidAction ? Guid.NewGuid() : Guid.Empty,
+            PlayerUsername = "player",
+            Revision = BoardRevision,
+            ActionKind = hasInvalidAction ? (MatchBoardActionKind)999 : MatchBoardActionKind.Placement
+        };
+        LobbyNotification notification = new()
+        {
+            Kind = LobbyNotificationKind.MatchBoardUpdated,
+            BoardChange = change
+        };
+
+        _callback.Notify(notification);
+
         Assert.Equal(1, _invalidations);
     }
 
@@ -185,6 +410,6 @@ public sealed class LobbyCallbackHandlerTests
         serializer.WriteObject(stream, notification);
         stream.Position = 0;
 
-        return Assert.IsType<LobbyNotification>(serializer.ReadObject(stream));
+        return TestValue.Require(serializer.ReadObject(stream) as LobbyNotification);
     }
 }

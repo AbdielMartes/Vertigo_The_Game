@@ -4,6 +4,8 @@ public sealed class TransportOperation : IDisposable
 {
     private Action? _release;
 
+    internal ActiveServerConnection? Owner { get; init; }
+
     internal long? SessionGeneration { get; }
 
     public IClientNetTcpTransport Transport { get; }
@@ -13,6 +15,16 @@ public sealed class TransportOperation : IDisposable
         Transport = transport;
         _release = release;
         SessionGeneration = sessionGeneration;
+    }
+
+    internal void EnsureAvailable(bool requiresDatabase = true)
+    {
+        Owner?.EnsureAvailable(this, requiresDatabase);
+    }
+
+    internal void ObserveFailure(Results.FailureKind failure, bool isDuplex)
+    {
+        Owner?.ObserveFailure(this, failure, isDuplex);
     }
 
     public void Dispose()

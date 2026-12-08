@@ -10,7 +10,7 @@ namespace Vertigo.Client.UnitTests.Sessions;
 public sealed class SessionGuardTests
 {
     [Fact]
-    public void Invalidate_CurrentSession_ClosesChannelsAndNavigatesToAccess()
+    public void Invalidate_CurrentSession_RejectsIsAuthenticated()
     {
         PlayerSession sessions = new(TimeProvider.System);
         UserSession current = PlayerSessionTests.CreateSession("token-1");
@@ -23,9 +23,70 @@ public sealed class SessionGuardTests
         guard.Invalidate(sessions.Generation, ServiceMessageKeys.Unauthorized);
 
         Assert.False(sessions.IsAuthenticated);
+    }
+
+    [Fact]
+    public void Invalidate_CurrentSession_MatchesCurrentPage()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        UserSession current = PlayerSessionTests.CreateSession("token-1");
+        sessions.SetSession(current);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new();
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(sessions.Generation, ServiceMessageKeys.Unauthorized);
+
         Assert.Equal(NavigationPage.Access, navigator.CurrentPage);
+    }
+
+    [Fact]
+    public void Invalidate_CurrentSession_MatchesDisconnectCount()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        UserSession current = PlayerSessionTests.CreateSession("token-1");
+        sessions.SetSession(current);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new();
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(sessions.Generation, ServiceMessageKeys.Unauthorized);
+
         Assert.Equal(1, transport.DisconnectCount);
+    }
+
+    [Fact]
+    public void Invalidate_CurrentSession_MatchesTakeInvalidationMessage()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        UserSession current = PlayerSessionTests.CreateSession("token-1");
+        sessions.SetSession(current);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new();
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(sessions.Generation, ServiceMessageKeys.Unauthorized);
+
         Assert.Equal(ServiceMessageKeys.Unauthorized, guard.TakeInvalidationMessage());
+    }
+
+    [Fact]
+    public void Invalidate_CurrentSession_LeavesUnsetTakeInvalidationMessage()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        UserSession current = PlayerSessionTests.CreateSession("token-1");
+        sessions.SetSession(current);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        FakeTransportCleaner transport = new();
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(sessions.Generation, ServiceMessageKeys.Unauthorized);
+        _ = guard.TakeInvalidationMessage();
+
         Assert.Null(guard.TakeInvalidationMessage());
     }
 
@@ -148,7 +209,7 @@ public sealed class SessionGuardTests
     }
 
     [Fact]
-    public void Invalidate_WhileDisconnecting_RejectsReplacementUntilCleanupCompletes()
+    public void Invalidate_WhileDisconnecting_RejectsAcceptedDuringDisconnect()
     {
         PlayerSession sessions = new(TimeProvider.System);
         sessions.SetSession(PlayerSessionTests.CreateSession("token-1"));
@@ -156,18 +217,107 @@ public sealed class SessionGuardTests
         UserSession replacement = PlayerSessionTests.CreateSession("token-2");
         Navigator navigator = new();
         navigator.NavigateTo(NavigationPage.Home);
+        bool? acceptedDuringDisconnect = null;
         FakeTransportCleaner transport = new()
         {
-            Disconnecting = () => Assert.False(sessions.TrySetSession(replacement))
+            Disconnecting = () => acceptedDuringDisconnect = sessions.TrySetSession(replacement)
         };
         SessionGuard guard = new(sessions, navigator, transport);
 
         guard.Invalidate(generation);
         guard.Invalidate(generation);
+
+        Assert.False(acceptedDuringDisconnect);
+    }
+
+    [Fact]
+    public void Invalidate_WhileDisconnecting_ConfirmsTrySetSession()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        sessions.SetSession(PlayerSessionTests.CreateSession("token-1"));
+        long? generation = sessions.Generation;
+        UserSession replacement = PlayerSessionTests.CreateSession("token-2");
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        bool? acceptedDuringDisconnect = null;
+        FakeTransportCleaner transport = new()
+        {
+            Disconnecting = () => acceptedDuringDisconnect = sessions.TrySetSession(replacement)
+        };
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(generation);
+        guard.Invalidate(generation);
+
         Assert.True(sessions.TrySetSession(replacement));
+    }
+
+    [Fact]
+    public void Invalidate_WhileDisconnecting_MatchesCurrentPage()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        sessions.SetSession(PlayerSessionTests.CreateSession("token-1"));
+        long? generation = sessions.Generation;
+        UserSession replacement = PlayerSessionTests.CreateSession("token-2");
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        bool? acceptedDuringDisconnect = null;
+        FakeTransportCleaner transport = new()
+        {
+            Disconnecting = () => acceptedDuringDisconnect = sessions.TrySetSession(replacement)
+        };
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(generation);
+        guard.Invalidate(generation);
+        _ = sessions.TrySetSession(replacement);
 
         Assert.Equal(NavigationPage.Access, navigator.CurrentPage);
+    }
+
+    [Fact]
+    public void Invalidate_WhileDisconnecting_MatchesDisconnectCount()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        sessions.SetSession(PlayerSessionTests.CreateSession("token-1"));
+        long? generation = sessions.Generation;
+        UserSession replacement = PlayerSessionTests.CreateSession("token-2");
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        bool? acceptedDuringDisconnect = null;
+        FakeTransportCleaner transport = new()
+        {
+            Disconnecting = () => acceptedDuringDisconnect = sessions.TrySetSession(replacement)
+        };
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(generation);
+        guard.Invalidate(generation);
+        _ = sessions.TrySetSession(replacement);
+
         Assert.Equal(1, transport.DisconnectCount);
+    }
+
+    [Fact]
+    public void Invalidate_WhileDisconnecting_MatchesPlayerId()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        sessions.SetSession(PlayerSessionTests.CreateSession("token-1"));
+        long? generation = sessions.Generation;
+        UserSession replacement = PlayerSessionTests.CreateSession("token-2");
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Home);
+        bool? acceptedDuringDisconnect = null;
+        FakeTransportCleaner transport = new()
+        {
+            Disconnecting = () => acceptedDuringDisconnect = sessions.TrySetSession(replacement)
+        };
+        SessionGuard guard = new(sessions, navigator, transport);
+
+        guard.Invalidate(generation);
+        guard.Invalidate(generation);
+        _ = sessions.TrySetSession(replacement);
+
         Assert.Equal(replacement.PlayerId, sessions.PlayerId);
     }
 

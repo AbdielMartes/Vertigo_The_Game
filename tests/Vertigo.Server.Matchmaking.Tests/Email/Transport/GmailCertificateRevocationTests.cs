@@ -59,7 +59,7 @@ public sealed class GmailCertificateRevocationTests
     }
 
     [Fact]
-    public void MatchesPeer_NameAndChainLeaf_RequiresBothToMatch()
+    public void MatchesPeer_NameAndChainLeaf_ConfirmsIsMatchingPeer()
     {
         using CertificateFixture fixture = new();
         using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
@@ -69,21 +69,102 @@ public sealed class GmailCertificateRevocationTests
         using X509Chain renewedChain = fixture.BuildChain(renewed);
 
         Assert.True(GmailCertificateRevocation.IsMatchingPeer(fixture.Leaf, actual));
+    }
+
+    [Fact]
+    public void MatchesPeer_NameAndChainLeaf_RejectsIsMatchingPeer()
+    {
+        using CertificateFixture fixture = new();
+        using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
+        using X509Certificate2 wrongName = fixture.IssueLeaf("other.example.test");
+        using X509Chain actual = fixture.BuildChain(fixture.Leaf);
+        using X509Chain wrong = fixture.BuildChain(wrongName);
+        using X509Chain renewedChain = fixture.BuildChain(renewed);
+
+        _ = GmailCertificateRevocation.IsMatchingPeer(fixture.Leaf, actual);
+
         Assert.False(GmailCertificateRevocation.IsMatchingPeer(renewed, actual));
+    }
+
+    [Fact]
+    public void MatchesPeer_NameAndChainLeaf_RejectsGmailCertificateRevocationIsMatchingPeer()
+    {
+        using CertificateFixture fixture = new();
+        using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
+        using X509Certificate2 wrongName = fixture.IssueLeaf("other.example.test");
+        using X509Chain actual = fixture.BuildChain(fixture.Leaf);
+        using X509Chain wrong = fixture.BuildChain(wrongName);
+        using X509Chain renewedChain = fixture.BuildChain(renewed);
+
+        _ = GmailCertificateRevocation.IsMatchingPeer(fixture.Leaf, actual);
+        _ = GmailCertificateRevocation.IsMatchingPeer(renewed, actual);
+
         Assert.False(GmailCertificateRevocation.IsMatchingPeer(wrongName, wrong));
+    }
+
+    [Fact]
+    public void MatchesPeer_NameAndChainLeaf_ConfirmsGmailCertificateRevocationIsMatchingPeer()
+    {
+        using CertificateFixture fixture = new();
+        using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
+        using X509Certificate2 wrongName = fixture.IssueLeaf("other.example.test");
+        using X509Chain actual = fixture.BuildChain(fixture.Leaf);
+        using X509Chain wrong = fixture.BuildChain(wrongName);
+        using X509Chain renewedChain = fixture.BuildChain(renewed);
+
+        _ = GmailCertificateRevocation.IsMatchingPeer(fixture.Leaf, actual);
+        _ = GmailCertificateRevocation.IsMatchingPeer(renewed, actual);
+        _ = GmailCertificateRevocation.IsMatchingPeer(wrongName, wrong);
+
         Assert.True(GmailCertificateRevocation.IsMatchingPeer(renewed, renewedChain));
     }
 
     [Fact]
-    public void VerifyPath_ScopedEvidenceAndNormalRenewal_ReturnsTrue()
+    public void VerifyPath_ScopedEvidenceAndNormalRenewal_ConfirmsVerifyPath()
     {
         using CertificateFixture fixture = new();
         using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
         X509Crl[] evidence = [fixture.PartitionedList(LeafCrl), MakeList(fixture.Root)];
 
         Assert.True(GmailCertificateRevocation.VerifyPath(fixture.Path(), evidence, Now.UtcDateTime));
+    }
+
+    [Fact]
+    public void VerifyPath_ScopedEvidenceAndNormalRenewal_ConfirmsPathVerifyPath()
+    {
+        using CertificateFixture fixture = new();
+        using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
+        X509Crl[] evidence = [fixture.PartitionedList(LeafCrl), MakeList(fixture.Root)];
+
+        _ = GmailCertificateRevocation.VerifyPath(fixture.Path(), evidence, Now.UtcDateTime);
+
         Assert.True(GmailCertificateRevocation.VerifyPath(fixture.Path(renewed), evidence, Now.UtcDateTime));
-        Assert.Equal(new Uri(LeafCrl), Assert.Single(GmailCertificateRevocation.DistributionPoints(fixture.Path()[0])));
+    }
+
+    [Fact]
+    public void VerifyPath_ScopedEvidenceAndNormalRenewal_MatchesSingle()
+    {
+        using CertificateFixture fixture = new();
+        using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
+        X509Crl[] evidence = [fixture.PartitionedList(LeafCrl), MakeList(fixture.Root)];
+
+        _ = GmailCertificateRevocation.VerifyPath(fixture.Path(), evidence, Now.UtcDateTime);
+        _ = GmailCertificateRevocation.VerifyPath(fixture.Path(renewed), evidence, Now.UtcDateTime);
+
+        Assert.Equal(new Uri(LeafCrl), GmailCertificateRevocation.DistributionPoints(fixture.Path()[0]).First());
+    }
+
+    [Fact]
+    public void VerifyPath_ScopedEvidenceAndNormalRenewal_HasOneDistributionPoints()
+    {
+        using CertificateFixture fixture = new();
+        using X509Certificate2 renewed = fixture.IssueLeaf("smtp.gmail.com");
+        X509Crl[] evidence = [fixture.PartitionedList(LeafCrl), MakeList(fixture.Root)];
+
+        _ = GmailCertificateRevocation.VerifyPath(fixture.Path(), evidence, Now.UtcDateTime);
+        _ = GmailCertificateRevocation.VerifyPath(fixture.Path(renewed), evidence, Now.UtcDateTime);
+
+        Assert.Single(GmailCertificateRevocation.DistributionPoints(fixture.Path()[0]));
     }
 
     [Theory]
@@ -165,7 +246,7 @@ public sealed class GmailCertificateRevocationTests
     }
 
     [Fact]
-    public async Task ReadAsync_NetworkFailureAndTimeout_RejectsEvidence()
+    public async Task ReadAsync_NetworkFailureAndTimeout_ThrowsHttpRequestException()
     {
         using HttpClient failure = new(new Handler(_ => throw new HttpRequestException()));
         using HttpClient slow = new(new Handler(async token =>
@@ -177,6 +258,21 @@ public sealed class GmailCertificateRevocationTests
 
         await Assert.ThrowsAsync<HttpRequestException>(
             () => GoogleCrlDownload.ReadAsync(failure, new Uri(LeafCrl), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReadAsync_NetworkFailureAndTimeout_ThrowsOperationCanceledException()
+    {
+        using HttpClient failure = new(new Handler(_ => throw new HttpRequestException()));
+        using HttpClient slow = new(new Handler(async token =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }));
+        using CancellationTokenSource deadline = new(TimeSpan.FromMilliseconds(80));
+
+        await Record.ExceptionAsync(() => GoogleCrlDownload.ReadAsync(failure, new Uri(LeafCrl),
+            CancellationToken.None));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => GoogleCrlDownload.ReadAsync(slow, new Uri(LeafCrl), deadline.Token));
     }

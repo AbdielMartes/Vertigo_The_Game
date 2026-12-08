@@ -33,7 +33,7 @@ public sealed class AuthClient : IAuthClient
 
     public ClientResult<UserSession> CreateGuestSession()
     {
-        return _serviceCaller.Call<IAuthService, object?, UserSession>(
+        return _serviceCaller.CallWithoutDatabase<IAuthService, object?, UserSession>(
             ServiceEndpoints.AuthServicePath,
             CreateGuestSessionOperation,
             null);

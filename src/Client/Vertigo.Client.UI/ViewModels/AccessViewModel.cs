@@ -258,6 +258,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
             _accessRevision++;
             _sessions.InvalidatePendingAccess();
             IsBusy = false;
+            ErrorMessage = string.Empty;
             ClearVerification();
             ClearAccessSecrets();
         };

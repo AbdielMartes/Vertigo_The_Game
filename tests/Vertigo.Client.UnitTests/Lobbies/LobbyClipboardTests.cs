@@ -31,9 +31,14 @@ public sealed class LobbyClipboardTests
     }
 
     [Fact]
-    public async Task TryCopy_ClipboardUnavailableOrFails_ReportsFailure()
+    public async Task TryCopy_ClipboardUnavailableOrFails_ReportsUnavailableClipboard()
     {
         Assert.False(await LobbyView.TryCopyAsync("ABC234", null));
+    }
+
+    [Fact]
+    public async Task TryCopy_ClipboardUnavailableOrFails_ReportsClipboardFailure()
+    {
         Assert.False(await LobbyView.TryCopyAsync("ABC234", _ => Task.FromException(new InvalidOperationException())));
     }
 }

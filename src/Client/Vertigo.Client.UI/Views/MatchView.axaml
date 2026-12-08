@@ -654,7 +654,13 @@
                                            FontWeight="Bold"
                                            FontSize="17"
                                            VerticalAlignment="Center"
+                                           IsVisible="{Binding !HasTurnError}"
                                            Text="{Binding HandText}"/>
+                                <ContentControl Classes="vertigo-message compact"
+                                                AutomationProperties.LiveSetting="Polite"
+                                                IsVisible="{Binding HasTurnError}">
+                                    <TextBlock Classes="vertigo-message-text" Text="{Binding TurnError}"/>
+                                </ContentControl>
                                 <Button Grid.Column="1" Classes="vertigo-button neutral match-compact" TabIndex="8"
                                         Command="{Binding DismantleTowerCommand}"
                                         Content="{Binding DismantleTowerText}"/>

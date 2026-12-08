@@ -16,9 +16,9 @@ public sealed class LobbyInvitationCooldownNetTcpTests
 {
     [Theory]
     [InlineData(0, 0)]
-    [InlineData(29, 0)]
-    [InlineData(30, 1)]
-    [InlineData(31, 1)]
+    [InlineData(19, 0)]
+    [InlineData(20, 1)]
+    [InlineData(21, 1)]
     public async Task SendInvitation_RepeatedWhilePending_UsesUtcBoundary(int seconds, int expected)
     {
         InvitationClock clock = new();
@@ -55,7 +55,7 @@ public sealed class LobbyInvitationCooldownNetTcpTests
             server.Channel.JoinLobby(setup.Code, setup.Target.Token);
             server.Channel.LeaveLobby(setup.Code, setup.Target.Token);
         }
-        clock.Advance(30);
+        clock.Advance(20);
 
         invitations.SendLobbyInvitations(setup.Code, [setup.Target.PlayerId], setup.Host.Token);
 

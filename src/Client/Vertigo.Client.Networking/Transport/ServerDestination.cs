@@ -95,6 +95,7 @@ public sealed record ServerDestination
         }
         catch (ArgumentException)
         {
+            return null;
         }
 
         return host;

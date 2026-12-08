@@ -25,6 +25,9 @@
   <data name="Access.MissingCredentials" xml:space="preserve"><value>Ingresa usuario y contraseña.</value></data>
   <data name="Access.LoginFailed" xml:space="preserve"><value>No se pudo iniciar sesión.</value></data>
   <data name="Access.GuestFailed" xml:space="preserve"><value>No se pudo ingresar como invitado.</value></data>
+  <data name="Access.RemoteLogoutUnconfirmed" xml:space="preserve">
+    <value>La sesión local se cerró. No se pudo confirmar el cierre en el servidor.</value>
+  </data>
   <data name="Home.LogoutFailed" xml:space="preserve"><value>No se pudo cerrar sesión.</value></data>
   <data name="Lobby.SessionRequired" xml:space="preserve"><value>Tu sesión caducó. Inicia sesión nuevamente.</value></data>
   <data name="Lobby.CodeRequired" xml:space="preserve"><value>Ingresa el código de sala.</value></data>
@@ -889,6 +892,12 @@
   <data name="Match.Expulsion.Hide" xml:space="preserve">
     <value>Ocultar</value>
   </data>
+  <data name="Directory.Loading" xml:space="preserve">
+    <value>Cargando…</value>
+  </data>
+  <data name="Directory.Empty" xml:space="preserve">
+    <value>No hay registros.</value>
+  </data>
   <data name="Directory.LoadMore" xml:space="preserve">
     <value>Cargar más</value>
   </data>
@@ -1265,7 +1274,7 @@
   <data name="Access.Verification.AttemptsExhausted" xml:space="preserve"><value>Agotaste los intentos. Inténtalo más tarde.</value></data>
   <data name="Access.Verification.TooSoon" xml:space="preserve"><value>Espera antes de pedir otro código.</value></data>
   <data name="Access.Verification.SendLimit" xml:space="preserve"><value>Alcanzaste el límite de envíos. Inténtalo más tarde.</value></data>
-  <data name="Access.Verification.DeliveryFailed" xml:space="preserve"><value>El servidor de correo no aceptó el envío. Inténtalo de nuevo más tarde.</value></data>
+  <data name="Access.Verification.DeliveryFailed" xml:space="preserve"><value>No se pudo enviar el correo. Inténtalo de nuevo más tarde.</value></data>
   <data name="Access.Verification.StorageUnavailable" xml:space="preserve"><value>El servicio no pudo completar la solicitud. Inténtalo más tarde.</value></data>
   <data name="Access.Verification.InvalidContext" xml:space="preserve"><value>La solicitud caducó o cambió. Vuelve a iniciar el proceso.</value></data>
   <data name="Access.Verification.NotFound" xml:space="preserve"><value>El código ya no está disponible.</value></data>
@@ -1300,6 +1309,21 @@
   <data name="Security.SamePassword" xml:space="preserve"><value>Elige una contraseña diferente de la actual.</value></data>
   <data name="Security.InvalidEmail" xml:space="preserve"><value>Introduce una dirección de correo válida de hasta 70 caracteres.</value></data>
   <data name="Security.EmailUnavailable" xml:space="preserve"><value>Esa dirección no se puede usar para el cambio.</value></data>
+  <data name="Lobby.ConnectionLost" xml:space="preserve">
+    <value>Se perdió la conexión con la sala. Intenta recuperarla.</value>
+  </data>
+  <data name="Lobby.RecoveryUnavailable" xml:space="preserve">
+    <value>La plaza ya no está disponible.</value>
+  </data>
+  <data name="Lobby.ParticipantDisconnected" xml:space="preserve">
+    <value>En reconexión</value>
+  </data>
+  <data name="Match.Action.OutcomeUnknown" xml:space="preserve">
+    <value>No se pudo confirmar la jugada. Se está recuperando el estado de la partida.</value>
+  </data>
+  <data name="Lobby.ChatOutcomeUnknown" xml:space="preserve">
+    <value>No se pudo confirmar la entrega del mensaje. Se conservó el borrador.</value>
+  </data>
   <data name="Lobby.WaitingRoomClosed" xml:space="preserve"><value>La sala se cerró porque no quedan jugadores registrados que puedan ser anfitriones</value></data>
   <data name="Lobby.RegisteredHostRequired" xml:space="preserve"><value>Solo una cuenta registrada puede crear una sala.</value></data>
 </root>

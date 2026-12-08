@@ -109,6 +109,21 @@ public static class DatabaseSchemaManager
         }
     }
 
+    public static async Task VerifyRuntimeAsync(SqlConnection connection, TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        if (!await RuntimeDatabasePrincipal.IsRestrictedAsync(connection, timeout, cancellationToken))
+        {
+            throw StartupConfigurationError.Create("The SQL connection requires a dedicated restricted account.");
+        }
+
+        if (!await HasRuntimeSchemaAsync(connection, timeout, cancellationToken))
+        {
+            throw StartupConfigurationError.Create(
+                "The database schema, grants or migration history are incompatible. Run prepare-database.");
+        }
+    }
+
     public static async Task<bool> HasRuntimeSchemaAsync(SqlConnection connection, TimeSpan timeout,
         CancellationToken cancellationToken)
     {

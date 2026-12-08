@@ -16,6 +16,7 @@ public sealed partial class LobbyInvitationsViewModel : SocialViewModelBase
     private readonly LobbyViewModel _lobby;
     private string _declinedCode = string.Empty;
     private string _acceptedCode = string.Empty;
+    private long _navigationRevision;
 
     public PagedDirectory<LobbyInvitationEntry, LobbyInvitationCursor> InvitationsPage { get; }
     public IAsyncRelayCommand RefreshCommand { get; }
@@ -72,68 +73,70 @@ public sealed partial class LobbyInvitationsViewModel : SocialViewModelBase
 
     public async Task<bool> AcceptInvitationAsync(string code)
     {
-        bool accepted = false;
-        long? session = null;
         string normalizedCode = code?.Trim() ?? string.Empty;
-
-        if (!IsBusy && !string.IsNullOrWhiteSpace(normalizedCode))
+        if (IsBusy || string.IsNullOrWhiteSpace(normalizedCode)
+            || Operation.GetRegisteredGeneration() is not long session)
         {
-            session = Operation.GetRegisteredGeneration();
-            if (session is long active)
-            {
-                bool isPending = PendingInvitations.Any(invitation =>
-                    string.Equals(invitation.LobbyCode, normalizedCode, StringComparison.OrdinalIgnoreCase));
-
-                if (!isPending)
-                {
-                    ErrorMessage = Text.Get("Social.InvitationUnavailable");
-                }
-                else
-                {
-                    IsBusy = true;
-                    ClearError();
-                    try
-                    {
-                        if (Operation.IsCurrent(active))
-                        {
-                            bool joined = await _lobby.JoinAsync(normalizedCode, active);
-                            if (Operation.IsCurrent(active))
-                            {
-                                if (joined)
-                                {
-                                    LobbyInvitationEntry? acceptedInvitation =
-                                        PendingInvitations.FirstOrDefault(invitation =>
-                                        string.Equals(
-                                            invitation.LobbyCode,
-                                            normalizedCode,
-                                            StringComparison.OrdinalIgnoreCase));
-                                    if (acceptedInvitation is not null)
-                                    {
-                                        PendingInvitations.Remove(acceptedInvitation);
-                                    }
-                                    accepted = true;
-                                }
-                                else
-                                {
-                                    ErrorMessage = _lobby.ErrorMessage;
-                                }
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        CompleteOperation(active);
-                    }
-                }
-            }
+            return false;
         }
 
-        return accepted;
+        if (!PendingInvitations.Any(invitation => MatchesCode(invitation, normalizedCode)))
+        {
+            ErrorMessage = Text.Get("Social.InvitationUnavailable");
+            return false;
+        }
+
+        return await JoinInvitationAsync(normalizedCode, (session, _navigationRevision));
+    }
+
+    private async Task<bool> JoinInvitationAsync(string code, (long Session, long Revision) context)
+    {
+        IsBusy = true;
+        ClearError();
+        try
+        {
+            bool isJoined = await _lobby.JoinAsync(code, context.Session,
+                () => context.Revision == _navigationRevision);
+            if (context.Revision == _navigationRevision && Operation.IsCurrent(context.Session))
+            {
+                ApplyJoinResult(code, isJoined);
+            }
+
+            return isJoined && Operation.IsCurrent(context.Session);
+        }
+        finally
+        {
+            if (context.Revision == _navigationRevision)
+            {
+                CompleteOperation(context.Session);
+            }
+        }
+    }
+
+    private void ApplyJoinResult(string code, bool isJoined)
+    {
+        if (isJoined)
+        {
+            if (PendingInvitations.FirstOrDefault(invitation => MatchesCode(invitation, code)) is { } accepted)
+            {
+                PendingInvitations.Remove(accepted);
+            }
+        }
+        else
+        {
+            ErrorMessage = _lobby.ErrorMessage;
+        }
+    }
+
+    private static bool MatchesCode(LobbyInvitationEntry invitation, string code)
+    {
+        return string.Equals(invitation.LobbyCode, code, StringComparison.OrdinalIgnoreCase);
     }
 
     public void Reset()
     {
-        IsBusy = false;
+        _navigationRevision++;
+        ResetMutation();
         InvitationsPage.Reset();
         DeclinedCode = string.Empty;
         AcceptedCode = string.Empty;

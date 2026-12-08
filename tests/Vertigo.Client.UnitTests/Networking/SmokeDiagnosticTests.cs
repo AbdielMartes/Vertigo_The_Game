@@ -28,7 +28,7 @@ public sealed class SmokeDiagnosticTests
     }
 
     [Fact]
-    public void Describe_KnownFault_ReportsOnlyPublishedIdentifiers()
+    public void Describe_KnownFault_ClassifiesAsBusiness()
     {
         ServiceFault detail = new()
         {
@@ -40,7 +40,35 @@ public sealed class SmokeDiagnosticTests
         string diagnostic = SmokeDiagnostic.Describe("Private hand", exception);
 
         Assert.Contains("Business", diagnostic);
+    }
+
+    [Fact]
+    public void Describe_KnownFault_IncludesPublishedIdentifiers()
+    {
+        ServiceFault detail = new()
+        {
+            ErrorCode = ServiceErrorCodes.MatchNotActive,
+            MessageKey = ServiceMessageKeys.MatchNotActive
+        };
+        FaultException<ServiceFault> exception = new(detail, FictionalSensitiveDetails);
+
+        string diagnostic = SmokeDiagnostic.Describe("Private hand", exception);
+
         Assert.Contains($"Code={ServiceErrorCodes.MatchNotActive} Key={ServiceMessageKeys.MatchNotActive}", diagnostic);
+    }
+
+    [Fact]
+    public void Describe_KnownFault_OmitsInternalDetails()
+    {
+        ServiceFault detail = new()
+        {
+            ErrorCode = ServiceErrorCodes.MatchNotActive,
+            MessageKey = ServiceMessageKeys.MatchNotActive
+        };
+        FaultException<ServiceFault> exception = new(detail, FictionalSensitiveDetails);
+
+        string diagnostic = SmokeDiagnostic.Describe("Private hand", exception);
+
         Assert.DoesNotContain(FictionalSensitiveDetails, diagnostic);
     }
 

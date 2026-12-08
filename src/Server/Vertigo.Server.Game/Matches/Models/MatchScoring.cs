@@ -5,7 +5,7 @@ namespace Vertigo.Server.Game.Matches.Models;
 
 internal sealed class MatchScoring
 {
-    private const int HighestTowerBonus = 10;
+    private const int HandExhaustionBonus = 10;
     private readonly List<RoundScore> _rounds = new();
 
     public int RoundCount => _rounds.Count;
@@ -42,6 +42,12 @@ internal sealed class MatchScoring
     public int GetGlobalFloors(Guid playerId)
     {
         return _rounds.Sum(round => round.Floors[playerId] + GetBonus(round, playerId));
+    }
+
+    // Recovery must keep the opening order used when historical commands were recorded.
+    public int GetRoundOpeningPriority(Guid playerId)
+    {
+        return _rounds.Sum(round => GetRoundOpeningValue(round, playerId));
     }
 
     public List<MatchRoundSummary> ToRoundSummaries()
@@ -113,10 +119,14 @@ internal sealed class MatchScoring
 
     private static int GetBonus(RoundScore round, Guid playerId)
     {
-        int floors = round.Floors[playerId];
-        int bonus = floors > 0 && floors == round.Highest ? HighestTowerBonus : 0;
+        return round.ClosedBy == playerId ? HandExhaustionBonus : 0;
+    }
 
-        return bonus;
+    private static int GetRoundOpeningValue(RoundScore round, Guid playerId)
+    {
+        const int TallestTowerPriority = 10;
+        int floors = round.Floors[playerId];
+        return floors > 0 && floors == round.Highest ? floors + TallestTowerPriority : floors;
     }
 
     private sealed record RoundScore(IReadOnlyDictionary<Guid, int> Floors, Guid? ClosedBy, int Highest)

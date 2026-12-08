@@ -15,7 +15,6 @@ using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.CrossCutting.Security.Implementations;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.DataAccess;
-using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.DataAccess.Sql;
 using Vertigo.Server.Game.Matches.DependencyInjection;
@@ -103,8 +102,6 @@ static async Task RunHostAsync(string[] args)
         {
             startupStage = "initializing server dependencies";
             await using WebApplication app = BuildApplication(builder);
-            startupStage = "validating the database schema";
-            VerifyDatabaseSchema(app.Services);
             startupStage = "opening recovery storage (MatchRecovery:Directory)";
             app.Services.GetRequiredService<RecoveryDirectory>();
             startupStage = "registering CoreWCF endpoints";
@@ -166,19 +163,18 @@ static WebApplication BuildApplication(WebApplicationBuilder builder)
     return builder.Build();
 }
 
-static void VerifyDatabaseSchema(IServiceProvider services)
-{
-    using IServiceScope scope = services.CreateScope();
-    VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
-    DatabaseSchemaManager.VerifyReady(database);
-}
-
 static bool TryRegisterPersistence(WebApplicationBuilder builder, Serilog.ILogger logger)
 {
     bool registered = false;
     try
     {
-        builder.Services.AddVertigoDataAccess(builder.Configuration);
+        builder.Services.AddSingleton<DatabaseAvailability>();
+        builder.Services.AddSingleton<IDatabaseAvailability>(services =>
+            services.GetRequiredService<DatabaseAvailability>());
+        builder.Services.AddHostedService(services => services.GetRequiredService<DatabaseAvailability>());
+        builder.Services.AddSingleton<DatabaseAvailability.ConnectionGuard>();
+        builder.Services.AddVertigoDataAccess(builder.Configuration, services =>
+            services.GetRequiredService<DatabaseAvailability.ConnectionGuard>());
         registered = true;
     }
     catch (InvalidOperationException ex)

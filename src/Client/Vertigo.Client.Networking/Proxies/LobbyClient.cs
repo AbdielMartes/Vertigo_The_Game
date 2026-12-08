@@ -4,8 +4,12 @@ using System.ServiceModel.Channels;
 using Vertigo.Client.Networking.Callbacks;
 using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Interfaces;
+using Vertigo.Client.Networking.Results;
+
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Endpoints;
+using Vertigo.Contracts.Faults;
+
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
 using Vertigo.Contracts.Synchronization;
@@ -139,6 +143,7 @@ public sealed class LobbyClient : ILobbyClient
         ArgumentNullException.ThrowIfNull(request);
         string token = request.SessionToken ?? string.Empty;
         using TransportOperation lease = _transport.Acquire(token);
+        lease.EnsureAvailable();
         DisconnectGeneration(lease.SessionGeneration);
         LobbyAdmission result = CallOnPersistentChannel(channel => channel.ReconnectMatch(request), token);
         ClientDiagnostics.Log.ChannelChanged(nameof(ILobbyService), "Reconnected");
@@ -169,12 +174,30 @@ public sealed class LobbyClient : ILobbyClient
 
     public LobbyAdmission JoinLobby(string lobbyCode, string sessionToken)
     {
+        return JoinRoom(lobbyCode, sessionToken, requiresMembership: false);
+    }
+
+    public LobbyAdmission RecoverLobby(string lobbyCode, string sessionToken)
+    {
+        return JoinRoom(lobbyCode, sessionToken, requiresMembership: true);
+    }
+
+    private LobbyAdmission JoinRoom(string lobbyCode, string sessionToken, bool requiresMembership)
+    {
         ArgumentNullException.ThrowIfNull(sessionToken);
-        return CallOnPersistentChannel(Join, sessionToken);
+        return CallOnPersistentChannel(Join, sessionToken,
+            requiresMembership ? nameof(RecoverLobby) : nameof(JoinLobby));
 
         LobbyAdmission Join(ILobbyService channel)
         {
             ClearPendingEventsForToken(sessionToken);
+            using OperationContextScope operation = new((IClientChannel)channel);
+            if (requiresMembership)
+            {
+                OperationContext.Current.OutgoingMessageHeaders.Add(
+                    MessageHeader.CreateHeader(SessionHeader.RecoverLobby, SessionHeader.Namespace, true));
+            }
+
             return channel.JoinLobby(lobbyCode, sessionToken);
         }
     }
@@ -328,6 +351,7 @@ public sealed class LobbyClient : ILobbyClient
         [CallerMemberName] string operation = "")
     {
         using TransportOperation lease = _transport.Acquire(sessionToken);
+        lease.EnsureAvailable();
         IClientNetTcpTransport transport = lease.Transport;
         DuplexChannelFactory<ILobbyService>? factory = null;
         ICommunicationObject? communication = null;
@@ -342,6 +366,11 @@ public sealed class LobbyClient : ILobbyClient
             ILobbyService channel = factory.CreateChannel();
             communication = (ICommunicationObject)channel;
             result = call(channel);
+        }
+        catch (FaultException<ServiceFault> ex) when (ex.Detail.ErrorCode == ServiceErrorCodes.DependencyUnavailable)
+        {
+            lease.ObserveFailure(FailureKind.DependencyUnavailable, isDuplex: true);
+            throw;
         }
         catch (Exception ex) when (ex is not FaultException)
         {

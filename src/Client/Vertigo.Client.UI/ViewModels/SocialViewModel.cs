@@ -52,6 +52,8 @@ public sealed partial class SocialViewModel : ViewModelBase, INavigationAware, I
     public string BackText => _text.Get("Navigation.Back");
     public string LoadMoreText => _text.Get("Directory.LoadMore");
     public string RefreshText => _text.Get("Community.Retry");
+    public string DirectoryLoadingText => _text.Get("Directory.Loading");
+    public string DirectoryEmptyText => _text.Get("Directory.Empty");
     public string SearchHintText => _text.Get("SocialUi.SearchHint");
     public string BlockText => _text.Get("SocialUi.Block");
     public string UnblockConfirmationText => _text.Get("SocialUi.ConfirmUnblock");
@@ -197,7 +199,7 @@ public sealed partial class SocialViewModel : ViewModelBase, INavigationAware, I
             if (SetProperty(ref _selectedTabIndex, value) && _active)
             {
                 ClearTabError(previous);
-                if (value == 1)
+                if (value == 1 && !Friends.RequestsPage.IsLoading)
                 {
                     _ = Friends.RefreshRequestsAsync();
                 }
@@ -267,14 +269,12 @@ public sealed partial class SocialViewModel : ViewModelBase, INavigationAware, I
         IsConfirmingUnblock = false;
         ErrorMessage = string.Empty;
         BlockError = string.Empty;
-        Blocked.ClearError();
-        Invitations.ClearError();
         _generation++;
         _isRefreshing = false;
         ResetSubscription();
         Friends.ResetPages();
-        Blocked.PlayersPage.Reset();
-        Invitations.InvitationsPage.Reset();
+        Blocked.Reset();
+        Invitations.Reset();
     }
 
     public async Task RefreshAsync()
@@ -298,8 +298,8 @@ public sealed partial class SocialViewModel : ViewModelBase, INavigationAware, I
             }
             else
             {
-                await EnsureSubscribedAsync(session.Value, generation);
-                await RefreshSectionsAsync(session.Value, generation);
+                await Task.WhenAll(EnsureSubscribedAsync(session.Value, generation),
+                    RefreshSectionsAsync(session.Value, generation));
             }
         }
         finally
@@ -340,6 +340,8 @@ public sealed partial class SocialViewModel : ViewModelBase, INavigationAware, I
         OnPropertyChanged(nameof(HeadingText));
         OnPropertyChanged(nameof(BackText));
         OnPropertyChanged(nameof(RefreshText));
+        OnPropertyChanged(nameof(DirectoryLoadingText));
+        OnPropertyChanged(nameof(DirectoryEmptyText));
         OnPropertyChanged(nameof(LoadMoreText));
         OnPropertyChanged(nameof(FriendsTabText));
         OnPropertyChanged(nameof(RequestsTabText));
@@ -394,22 +396,11 @@ public sealed partial class SocialViewModel : ViewModelBase, INavigationAware, I
 
     }
 
-    private async Task RefreshSectionsAsync(long session, int generation)
+    private Task RefreshSectionsAsync(long session, int generation)
     {
-        if (!IsActive(session, generation))
-        {
-            return;
-        }
-
-        await Friends.RefreshAsync();
-        if (IsActive(session, generation))
-        {
-            await Blocked.RefreshAsync();
-            if (IsActive(session, generation))
-            {
-                await Invitations.RefreshAsync();
-            }
-        }
+        return IsActive(session, generation)
+            ? Task.WhenAll(Friends.RefreshAsync(), Blocked.RefreshAsync(), Invitations.RefreshAsync())
+            : Task.CompletedTask;
     }
 
     private bool IsActive(long session, int generation)
@@ -446,14 +437,14 @@ public sealed partial class SocialViewModel : ViewModelBase, INavigationAware, I
             && _session.RegisteredGeneration is long session)
         {
             int generation = _generation;
-            await Blocked.BlockPlayerAsync(target, error => ApplyBlockError(session, generation, error));
-            await RefreshAfterBlockAsync(session, generation);
+            await Blocked.BlockPlayerAsync(target, error => ApplyBlockError(session, generation, error),
+                () => RefreshAfterBlockAsync(session, generation));
         }
     }
 
     private async Task RefreshAfterBlockAsync(long session, int generation)
     {
-        if (IsActive(session, generation) && BlockError.Length == 0)
+        if (IsActive(session, generation))
         {
             await Friends.RefreshAsync();
             if (IsActive(session, generation) && SelectedTabIndex == 0 && Friends.SearchTerm.Trim().Length >= 3)

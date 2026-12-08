@@ -20,6 +20,17 @@ public sealed class ServerAvailabilityProbe : IServerAvailabilityProbe
 
     public ClientResult<bool> Check(IClientNetTcpTransport candidate, CancellationToken cancellation)
     {
+        return Check(candidate, cancellation, isDatabaseCheck: false);
+    }
+
+    internal static ClientResult<bool> CheckDatabase(IClientNetTcpTransport candidate)
+    {
+        return Check(candidate, CancellationToken.None, isDatabaseCheck: true);
+    }
+
+    private static ClientResult<bool> Check(IClientNetTcpTransport candidate, CancellationToken cancellation,
+        bool isDatabaseCheck)
+    {
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         long started = Stopwatch.GetTimestamp();
         deadline.CancelAfter(ProbeTimeout);
@@ -33,8 +44,8 @@ public sealed class ServerAvailabilityProbe : IServerAvailabilityProbe
             if (remaining > TimeSpan.Zero)
             {
                 ServiceCaller caller = new(new AvailabilityTransport(candidate, remaining));
-                result = caller.CallWithCancellation<IAuthService, object?, bool>(ServiceEndpoints.AuthServicePath,
-                    CheckOperation, (null, deadline.Token));
+                result = caller.CallWithCancellation<IAuthService, bool, bool>(ServiceEndpoints.AuthServicePath,
+                    ReadAvailability, (isDatabaseCheck, deadline.Token));
             }
             else
             {
@@ -72,8 +83,8 @@ public sealed class ServerAvailabilityProbe : IServerAvailabilityProbe
         socket.ConnectAsync(endpoint.IdnHost, endpoint.Port, cancellation).AsTask().GetAwaiter().GetResult();
     }
 
-    private static bool CheckOperation(IAuthService channel, object? unused)
+    private static bool ReadAvailability(IAuthService channel, bool isDatabaseCheck)
     {
-        return channel.CheckAvailability();
+        return isDatabaseCheck ? channel.CheckDatabaseAvailability() : channel.CheckAvailability();
     }
 }

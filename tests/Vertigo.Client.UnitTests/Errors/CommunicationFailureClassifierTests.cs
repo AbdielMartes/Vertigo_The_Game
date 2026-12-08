@@ -166,7 +166,7 @@ public sealed class CommunicationFailureClassifierTests
     [InlineData(FailureKind.SerializationFailure)]
     [InlineData(FailureKind.ChannelFaulted)]
     [InlineData(FailureKind.ChannelClosed)]
-    public void Classify_WrappedCommunicationCause_DistinguishesRecoveryPolicy(FailureKind expected)
+    public void Classify_WrappedCommunicationCause_MatchesActual(FailureKind expected)
     {
         Exception cause = expected switch
         {
@@ -179,6 +179,24 @@ public sealed class CommunicationFailureClassifierTests
         FailureKind actual = CommunicationFailureClassifier.Classify(wrapper);
 
         Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(FailureKind.SerializationFailure)]
+    [InlineData(FailureKind.ChannelFaulted)]
+    [InlineData(FailureKind.ChannelClosed)]
+    public void Classify_WrappedCommunicationCause_MatchesCanReconnect(FailureKind expected)
+    {
+        Exception cause = expected switch
+        {
+            FailureKind.SerializationFailure => new SerializationException("Test serialization."),
+            FailureKind.ChannelFaulted => new CommunicationObjectFaultedException("Test faulted channel."),
+            _ => new CommunicationObjectAbortedException("Test aborted channel.")
+        };
+
+        CommunicationException wrapper = new("Test wrapper.", cause);
+        FailureKind actual = CommunicationFailureClassifier.Classify(wrapper);
+
         Assert.Equal(expected != FailureKind.SerializationFailure, CommunicationFailureClassifier.CanReconnect(actual));
     }
 }

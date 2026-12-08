@@ -50,19 +50,33 @@ public sealed class ServerCertificateLoaderTests
     [InlineData(TestCertificates.Expired)]
     [InlineData(TestCertificates.Future)]
     [InlineData(TestCertificates.WrongUsage)]
-    public void Load_WithInvalidLeaf_RejectsStartup(string certificateCase)
+    public void Load_WithInvalidLeaf_ThrowsInvalidOperationException(string certificateCase)
     {
         using TestCertificates material = new(certificateCase);
         IConfiguration configuration = Configure(material.SavePfx(TestPassword), TestPassword);
 
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => ServerCertificateLoader.Load(configuration));
+    }
+
+    [Theory]
+    [InlineData(TestCertificates.WrongName)]
+    [InlineData(TestCertificates.Expired)]
+    [InlineData(TestCertificates.Future)]
+    [InlineData(TestCertificates.WrongUsage)]
+    public void Load_WithInvalidLeaf_FailureReportsOutcome(string certificateCase)
+    {
+        using TestCertificates material = new(certificateCase);
+        IConfiguration configuration = Configure(material.SavePfx(TestPassword), TestPassword);
+
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            ServerCertificateLoader.Load(configuration)))!;
 
         Assert.Contains("invalid identity, purpose or validity period", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Load_WithoutPrivateKey_RejectsStartup()
+    public void Load_WithoutPrivateKey_ThrowsInvalidOperationException()
     {
         using TestCertificates material = new();
         string pfx = material.SavePfx(TestPassword, includePrivateKey: false);
@@ -70,25 +84,47 @@ public sealed class ServerCertificateLoaderTests
 
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => ServerCertificateLoader.Load(configuration));
+    }
+
+    [Fact]
+    public void Load_WithoutPrivateKey_FailureReportsOutcome()
+    {
+        using TestCertificates material = new();
+        string pfx = material.SavePfx(TestPassword, includePrivateKey: false);
+        IConfiguration configuration = Configure(pfx, TestPassword);
+
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            ServerCertificateLoader.Load(configuration)))!;
 
         Assert.Contains("private key", failure.Message, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData(null, TestPassword, CertificatePathKey)]
-    [InlineData("unused.pfx", "", CertificatePasswordKey)]
-    public void Load_WithMissingConfiguration_IdentifiesKey(string? path, string? password, string expectedKey)
+    [InlineData(null, TestPassword)]
+    [InlineData("unused.pfx", "")]
+    public void Load_WithMissingConfiguration_ThrowsInvalidOperationException(string? path, string? password)
     {
         IConfiguration configuration = Configure(path, password);
 
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => ServerCertificateLoader.Load(configuration));
+    }
+
+    [Theory]
+    [InlineData(null, TestPassword, CertificatePathKey)]
+    [InlineData("unused.pfx", "", CertificatePasswordKey)]
+    public void Load_WithMissingConfiguration_IncludesExpectedKey(string? path, string? password, string expectedKey)
+    {
+        IConfiguration configuration = Configure(path, password);
+
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            ServerCertificateLoader.Load(configuration)))!;
 
         Assert.Contains(expectedKey, failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Load_WithMissingFile_IdentifiesCertificateSetting()
+    public void Load_WithMissingFile_ThrowsInvalidOperationException()
     {
         using TestCertificates material = new();
         string missing = Path.ChangeExtension(material.RootPath, ".pfx");
@@ -96,15 +132,38 @@ public sealed class ServerCertificateLoaderTests
 
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => ServerCertificateLoader.Load(configuration));
+    }
+
+    [Fact]
+    public void Load_WithMissingFile_IncludesCertificatePathKey()
+    {
+        using TestCertificates material = new();
+        string missing = Path.ChangeExtension(material.RootPath, ".pfx");
+        IConfiguration configuration = Configure(missing, TestPassword);
+
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            ServerCertificateLoader.Load(configuration)))!;
 
         Assert.Contains(CertificatePathKey, failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Load_WithMissingFile_ExcludesMissing()
+    {
+        using TestCertificates material = new();
+        string missing = Path.ChangeExtension(material.RootPath, ".pfx");
+        IConfiguration configuration = Configure(missing, TestPassword);
+
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            ServerCertificateLoader.Load(configuration)))!;
+
         Assert.DoesNotContain(missing, failure.Message, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Load_WithUnreadablePfx_ReportsSettingsWithoutSensitiveValues(bool corruptFile)
+    public void Load_WithUnreadablePfx_ThrowsInvalidOperationException(bool corruptFile)
     {
         using TestCertificates material = new();
         string pfx = material.SavePfx(TestPassword);
@@ -117,9 +176,65 @@ public sealed class ServerCertificateLoaderTests
         IConfiguration configuration = Configure(pfx, WrongPassword);
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => ServerCertificateLoader.Load(configuration));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Load_WithUnreadablePfx_IncludesCertificatePasswordKey(bool corruptFile)
+    {
+        using TestCertificates material = new();
+        string pfx = material.SavePfx(TestPassword);
+        const string WrongPassword = "wrong-test-password";
+        if (corruptFile)
+        {
+            File.WriteAllText(pfx, "test corrupt PFX");
+        }
+
+        IConfiguration configuration = Configure(pfx, WrongPassword);
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            ServerCertificateLoader.Load(configuration)))!;
 
         Assert.Contains(CertificatePasswordKey, failure.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Load_WithUnreadablePfx_ExcludesWrongPassword(bool corruptFile)
+    {
+        using TestCertificates material = new();
+        string pfx = material.SavePfx(TestPassword);
+        const string WrongPassword = "wrong-test-password";
+        if (corruptFile)
+        {
+            File.WriteAllText(pfx, "test corrupt PFX");
+        }
+
+        IConfiguration configuration = Configure(pfx, WrongPassword);
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            ServerCertificateLoader.Load(configuration)))!;
+
         Assert.DoesNotContain(WrongPassword, failure.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Load_WithUnreadablePfx_ExcludesPfx(bool corruptFile)
+    {
+        using TestCertificates material = new();
+        string pfx = material.SavePfx(TestPassword);
+        const string WrongPassword = "wrong-test-password";
+        if (corruptFile)
+        {
+            File.WriteAllText(pfx, "test corrupt PFX");
+        }
+
+        IConfiguration configuration = Configure(pfx, WrongPassword);
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            ServerCertificateLoader.Load(configuration)))!;
+
         Assert.DoesNotContain(pfx, failure.Message, StringComparison.Ordinal);
     }
 

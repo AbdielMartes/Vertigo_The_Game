@@ -4,11 +4,8 @@ namespace Vertigo.Client.UnitTests.Matches;
 
 public sealed class MatchReadDemandTests
 {
-    [Theory]
-    [InlineData(7, true)]
-    [InlineData(8, false)]
-    [InlineData(9, false)]
-    public void Complete_ReceiptAndOutOfOrderNoticesDuringRead_CoalescesFollowUp(long applied, bool expected)
+    [Fact]
+    public void Complete_ReceiptAndOutOfOrderNoticesDuringRead_MatchesRequiredRevision()
     {
         MatchReadDemand demand = new();
 
@@ -20,7 +17,42 @@ public sealed class MatchReadDemandTests
         demand.Defer();
 
         Assert.Equal(8, demand.RequiredRevision);
+    }
+
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(8, false)]
+    [InlineData(9, false)]
+    public void Complete_ReceiptAndOutOfOrderNoticesDuringRead_MatchesComplete(long applied, bool expected)
+    {
+        MatchReadDemand demand = new();
+
+        demand.Require(8);
+        demand.Defer();
+        demand.Require(7);
+        demand.Defer();
+        demand.Require(8);
+        demand.Defer();
+
         Assert.Equal(expected, demand.Complete(applied, hasCurrentHand: true));
+    }
+
+    [Theory]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    public void Complete_ReceiptAndOutOfOrderNoticesDuringRead_RejectsComplete(long applied)
+    {
+        MatchReadDemand demand = new();
+
+        demand.Require(8);
+        demand.Defer();
+        demand.Require(7);
+        demand.Defer();
+        demand.Require(8);
+        demand.Defer();
+        _ = demand.Complete(applied, hasCurrentHand: true);
+
         Assert.False(demand.Complete(applied, hasCurrentHand: true));
     }
 

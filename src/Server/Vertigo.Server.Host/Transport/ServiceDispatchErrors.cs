@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Host.Logging;
+using Vertigo.Server.Host.Storage;
 
 namespace Vertigo.Server.Host.Transport;
 
@@ -183,6 +184,19 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
     }
 
     private void DescribeOperationFailure(Exception error, (string Operation, string Contract) request,
+        ServiceFault detail)
+    {
+        if (HasCause<DatabaseAvailability.UnavailableException>(error))
+        {
+            detail.ErrorCode = ServiceErrorCodes.DependencyUnavailable;
+            detail.MessageKey = ServiceMessageKeys.DependencyUnavailable;
+            return;
+        }
+
+        DescribeServiceFailure(error, request, detail);
+    }
+
+    private void DescribeServiceFailure(Exception error, (string Operation, string Contract) request,
         ServiceFault detail)
     {
         SqlException? sql = FindCause<SqlException>(error);

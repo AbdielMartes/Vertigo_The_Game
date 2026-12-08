@@ -10,8 +10,8 @@ namespace Vertigo.Client.UnitTests.Errors;
 public sealed class ClientErrorTextTests
 {
     [Theory]
-    [InlineData("es", "El servidor de correo no aceptó el envío. Inténtalo de nuevo más tarde.")]
-    [InlineData("en", "The mail server did not accept delivery. Try again later.")]
+    [InlineData("es", "No se pudo enviar el correo. Inténtalo de nuevo más tarde.")]
+    [InlineData("en", "The email could not be sent. Try again later.")]
     public void FromResult_MailDeliveryFailed_ShowsLocalizedRetryMessage(string language, string expected)
     {
         ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));

@@ -5,7 +5,7 @@ namespace Vertigo.Contracts.Models;
 [DataContract]
 public class LobbyInvitationEntry
 {
-    public static readonly TimeSpan ResendInterval = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan ResendInterval = TimeSpan.FromSeconds(20);
 
     [DataMember]
     public string LobbyCode { get; set; } = string.Empty;

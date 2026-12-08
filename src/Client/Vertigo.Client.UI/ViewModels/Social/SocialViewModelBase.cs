@@ -10,6 +10,7 @@ public abstract partial class SocialViewModelBase : ViewModelBase
 {
     private string _errorMessage = string.Empty;
     private bool _isBusy;
+    private long _mutationRevision;
 
     protected SocialOperation Operation { get; }
     protected ITextLocalizer Text { get; }
@@ -57,40 +58,52 @@ public abstract partial class SocialViewModelBase : ViewModelBase
         }
     }
 
+    protected void ResetMutation()
+    {
+        _mutationRevision++;
+        IsBusy = false;
+    }
+
     protected async Task RunMutationAndRefreshAsync(long generation, Func<string, ClientResult<bool>> mutation,
         (string ErrorKey, Func<Task> Refresh, Action<string>? Report) presentation)
     {
         Action<string> report = presentation.Report ?? (message => ErrorMessage = message);
         report(string.Empty);
         IsBusy = true;
+        long revision = ++_mutationRevision;
         bool refresh;
         try
         {
             ClientResult<bool> result = await Operation.RunAsync(generation, mutation);
-            bool isCurrent = Operation.Check(result, generation);
-            refresh = isCurrent && result.IsSuccess && result.Value;
-            if (isCurrent && !refresh)
-            {
-                report(Operation.Error(result, presentation.ErrorKey));
-            }
-        }
-        catch (Exception ex)
-        {
-            SocialOperation.RecordUnexpected(ex, nameof(RunMutationAndRefreshAsync));
-            refresh = Operation.IsCurrent(generation);
-            if (refresh)
-            {
-                report(Text.Get(presentation.ErrorKey));
-            }
+            refresh = ShouldRefresh(result, (generation, revision), (report, presentation.ErrorKey));
         }
         finally
         {
-            CompleteOperation(generation);
+            if (revision == _mutationRevision)
+            {
+                CompleteOperation(generation);
+            }
         }
 
-        if (refresh && Operation.IsCurrent(generation))
+        if (refresh && revision == _mutationRevision && Operation.IsCurrent(generation))
         {
             await presentation.Refresh();
         }
+    }
+    private bool ShouldRefresh(ClientResult<bool> result, (long Session, long Revision) request,
+        (Action<string> Report, string ErrorKey) feedback)
+    {
+        if (request.Revision != _mutationRevision || !Operation.Check(result, request.Session))
+        {
+            return false;
+        }
+
+        bool isConfirmed = result.IsSuccess && result.Value;
+        if (!isConfirmed)
+        {
+            feedback.Report(Operation.Error(result, feedback.ErrorKey));
+        }
+
+        return isConfirmed || result.HasUnconfirmedOutcome;
     }
 }

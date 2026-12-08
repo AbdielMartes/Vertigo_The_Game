@@ -998,7 +998,7 @@ internal sealed partial class MatchRecord
         }
         else
         {
-            Guid opener = GetActivePlayersAfter(_roundOpenerId).MinBy(_scoring.GetGlobalFloors);
+            Guid opener = GetActivePlayersAfter(_roundOpenerId).MinBy(_scoring.GetRoundOpeningPriority);
             _roundNumber++;
             if (_upgradeNextRound)
             {

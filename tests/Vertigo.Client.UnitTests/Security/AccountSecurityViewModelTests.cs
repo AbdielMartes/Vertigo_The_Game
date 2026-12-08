@@ -18,59 +18,345 @@ public sealed class AccountSecurityViewModelTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public async Task Open_GuestAndRegisteredAccounts_ShowsOnlyAllowedSecurityActions()
+    public async Task Open_GuestAndRegisteredAccounts_RejectsIsVisible()
     {
         Fixture guest = new(guest: true);
         await guest.OpenAsync();
+
         Assert.False(guest.View.IsVisible);
+    }
+
+    [Fact]
+    public async Task Open_GuestAndRegisteredAccounts_RejectsCanStart()
+    {
+        Fixture guest = new(guest: true);
+        await guest.OpenAsync();
+
         Assert.False(guest.View.CanStart);
+    }
+
+    [Fact]
+    public async Task Open_GuestAndRegisteredAccounts_MatchesStatusReads()
+    {
+        Fixture guest = new(guest: true);
+        await guest.OpenAsync();
+
         Assert.Equal(0, guest.Client.StatusReads);
+    }
+
+    [Fact]
+    public async Task Open_GuestAndRegisteredAccounts_ConfirmsIsVisible()
+    {
+        Fixture guest = new(guest: true);
+        await guest.OpenAsync();
 
         Fixture player = new();
         await player.OpenAsync();
+
         Assert.True(player.View.IsVisible);
+    }
+
+    [Fact]
+    public async Task Open_GuestAndRegisteredAccounts_ConfirmsCanStart()
+    {
+        Fixture guest = new(guest: true);
+        await guest.OpenAsync();
+
+        Fixture player = new();
+        await player.OpenAsync();
+
         Assert.True(player.View.CanStart);
+    }
+
+    [Fact]
+    public async Task Open_GuestAndRegisteredAccounts_MatchesMaskedEmail()
+    {
+        Fixture guest = new(guest: true);
+        await guest.OpenAsync();
+
+        Fixture player = new();
+        await player.OpenAsync();
+
         Assert.Equal("••••@example.test", player.View.MaskedEmail);
+    }
+
+    [Fact]
+    public async Task Open_GuestAndRegisteredAccounts_RetainsEmailStatus()
+    {
+        Fixture guest = new(guest: true);
+        await guest.OpenAsync();
+
+        Fixture player = new();
+        await player.OpenAsync();
+
         Assert.NotEmpty(player.View.EmailStatus);
+    }
+
+    [Fact]
+    public async Task Open_GuestAndRegisteredAccounts_RetainsHeading()
+    {
+        Fixture guest = new(guest: true);
+        await guest.OpenAsync();
+
+        Fixture player = new();
+        await player.OpenAsync();
+
         Assert.NotEmpty(player.View.Heading);
     }
 
     [Fact]
-    public async Task Password_InvalidFieldsThenChallenge_ValidatesAndClearsSecrets()
+    public async Task Password_InvalidFieldsThenChallenge_RetainsError()
     {
         Fixture fixture = new();
         await fixture.OpenAsync();
         fixture.View.OpenPasswordCommand.Execute(null);
         await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.NotEmpty(fixture.View.Error);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_MatchesBeginCalls()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.Equal(0, fixture.Client.BeginCalls);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_RetainsViewError()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
         fixture.View.CurrentPassword = fixture.Password;
         fixture.View.NewPassword = "short";
         await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.NotEmpty(fixture.View.Error);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_RetainsFixtureError()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
         fixture.View.NewPassword = NewPassword();
         fixture.View.PasswordConfirmation = "different";
         await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.NotEmpty(fixture.View.Error);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_MatchesClientBeginCalls()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.Equal(0, fixture.Client.BeginCalls);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_ConfirmsShowVerification()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
 
         fixture.View.PasswordConfirmation = fixture.View.NewPassword;
         await fixture.View.ContinueCommand.ExecuteAsync(null);
 
         Assert.True(fixture.View.ShowVerification);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_RejectsCanOfferTrust()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
+        fixture.View.PasswordConfirmation = fixture.View.NewPassword;
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.False(fixture.View.CanOfferTrust);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_LeavesEmptyCurrentPassword()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
+        fixture.View.PasswordConfirmation = fixture.View.NewPassword;
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.Empty(fixture.View.CurrentPassword);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_LeavesEmptyNewPassword()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
+        fixture.View.PasswordConfirmation = fixture.View.NewPassword;
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.Empty(fixture.View.NewPassword);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_LeavesEmptyPasswordConfirmation()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
+        fixture.View.PasswordConfirmation = fixture.View.NewPassword;
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.Empty(fixture.View.PasswordConfirmation);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_MatchesFixtureBeginCalls()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
+        fixture.View.PasswordConfirmation = fixture.View.NewPassword;
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.Equal(1, fixture.Client.BeginCalls);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_RetainsVerificationAddress()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
+        fixture.View.PasswordConfirmation = fixture.View.NewPassword;
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.NotEmpty(fixture.View.VerificationAddress);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_RetainsExpiryText()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
+        fixture.View.PasswordConfirmation = fixture.View.NewPassword;
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.NotEmpty(fixture.View.ExpiryText);
+    }
+
+    [Fact]
+    public async Task Password_InvalidFieldsThenChallenge_MatchesCancelled()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenPasswordCommand.Execute(null);
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewPassword = "short";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        fixture.View.NewPassword = NewPassword();
+        fixture.View.PasswordConfirmation = "different";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+
+        fixture.View.PasswordConfirmation = fixture.View.NewPassword;
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
         await fixture.View.CancelVerificationCommand.ExecuteAsync(null);
+
         Assert.Equal(fixture.Client.Operation, fixture.Client.Cancelled);
     }
 
     [Fact]
-    public async Task Email_TwoVerificationStages_TransitionsAndClearsOldCode()
+    public async Task Email_TwoVerificationStages_MatchesBeginCalls()
     {
         Fixture fixture = new();
         await fixture.OpenAsync();
@@ -78,32 +364,200 @@ public sealed class AccountSecurityViewModelTests
         fixture.View.CurrentPassword = fixture.Password;
         fixture.View.NewEmail = "invalid";
         await fixture.View.ContinueCommand.ExecuteAsync(null);
+
         Assert.Equal(0, fixture.Client.BeginCalls);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_RejectsCanVerifyCode()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
         await fixture.BeginEmailAsync();
-        string firstTitle = fixture.View.VerificationTitle;
 
         fixture.View.VerificationCode = "１２３４５６";
+
         Assert.False(fixture.View.CanVerifyCode);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_MatchesLastProof()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        await fixture.BeginEmailAsync();
+
+        fixture.View.VerificationCode = "１２３４５６";
         fixture.View.VerificationCode = "012345";
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
 
         Assert.Equal("012345", fixture.Client.LastProof?.Code);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_ChangesVerificationTitle()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        await fixture.BeginEmailAsync();
+        string firstTitle = fixture.View.VerificationTitle;
+
+        fixture.View.VerificationCode = "１２３４５６";
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.NotEqual(firstTitle, fixture.View.VerificationTitle);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_LeavesEmptyVerificationCode()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        await fixture.BeginEmailAsync();
+
+        fixture.View.VerificationCode = "１２３４５６";
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.Empty(fixture.View.VerificationCode);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_ConfirmsShowVerification()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        await fixture.BeginEmailAsync();
+
+        fixture.View.VerificationCode = "１２３４５６";
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.True(fixture.View.ShowVerification);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_RejectsCanOfferTrust()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        await fixture.BeginEmailAsync();
+
+        fixture.View.VerificationCode = "１２３４５６";
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.False(fixture.View.CanOfferTrust);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_ConfirmsCanResendCode()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        await fixture.BeginEmailAsync();
+
+        fixture.View.VerificationCode = "１２３４５６";
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.True(fixture.View.CanResendCode);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_MatchesResends()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        await fixture.BeginEmailAsync();
+
+        fixture.View.VerificationCode = "１２３４５６";
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
         await fixture.View.ResendCodeCommand.ExecuteAsync(null);
+
         Assert.Equal(1, fixture.Client.Resends);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_MatchesKey()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        await fixture.BeginEmailAsync();
+
+        fixture.View.VerificationCode = "１２３４５６";
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+        await fixture.View.ResendCodeCommand.ExecuteAsync(null);
 
         fixture.View.VerificationCode = "002345";
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.Equal("Security.Changed", fixture.Guard.Key);
+    }
+
+    [Fact]
+    public async Task Email_TwoVerificationStages_RejectsIsAuthenticated()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenEmailCommand.Execute(null);
+        fixture.View.CurrentPassword = fixture.Password;
+        fixture.View.NewEmail = "invalid";
+        await fixture.View.ContinueCommand.ExecuteAsync(null);
+        await fixture.BeginEmailAsync();
+
+        fixture.View.VerificationCode = "１２３４５６";
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+        await fixture.View.ResendCodeCommand.ExecuteAsync(null);
+
+        fixture.View.VerificationCode = "002345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.False(fixture.Session.IsAuthenticated);
     }
 
     [Fact]
-    public async Task Email_SecondDeliveryFails_AllowsExplicitResend()
+    public async Task Email_SecondDeliveryFails_ConfirmsShowVerification()
     {
         Fixture fixture = new();
         fixture.Client.HasSecondDeliveryFailure = true;
@@ -113,13 +567,77 @@ public sealed class AccountSecurityViewModelTests
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
 
         Assert.True(fixture.View.ShowVerification);
+    }
+
+    [Fact]
+    public async Task Email_SecondDeliveryFails_RetainsError()
+    {
+        Fixture fixture = new();
+        fixture.Client.HasSecondDeliveryFailure = true;
+        await fixture.OpenAsync();
+        await fixture.BeginEmailAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.NotEmpty(fixture.View.Error);
+    }
+
+    [Fact]
+    public async Task Email_SecondDeliveryFails_RejectsCanVerifyCode()
+    {
+        Fixture fixture = new();
+        fixture.Client.HasSecondDeliveryFailure = true;
+        await fixture.OpenAsync();
+        await fixture.BeginEmailAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
         fixture.View.VerificationCode = "123456";
+
         Assert.False(fixture.View.CanVerifyCode);
+    }
+
+    [Fact]
+    public async Task Email_SecondDeliveryFails_ConfirmsCanResendCode()
+    {
+        Fixture fixture = new();
+        fixture.Client.HasSecondDeliveryFailure = true;
+        await fixture.OpenAsync();
+        await fixture.BeginEmailAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+        fixture.View.VerificationCode = "123456";
+
         Assert.True(fixture.View.CanResendCode);
+    }
+
+    [Fact]
+    public async Task Email_SecondDeliveryFails_MatchesResends()
+    {
+        Fixture fixture = new();
+        fixture.Client.HasSecondDeliveryFailure = true;
+        await fixture.OpenAsync();
+        await fixture.BeginEmailAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+        fixture.View.VerificationCode = "123456";
         await fixture.View.ResendCodeCommand.ExecuteAsync(null);
+
         Assert.Equal(1, fixture.Client.Resends);
+    }
+
+    [Fact]
+    public async Task Email_SecondDeliveryFails_ConfirmsCanVerifyCode()
+    {
+        Fixture fixture = new();
+        fixture.Client.HasSecondDeliveryFailure = true;
+        await fixture.OpenAsync();
+        await fixture.BeginEmailAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+        fixture.View.VerificationCode = "123456";
+        await fixture.View.ResendCodeCommand.ExecuteAsync(null);
         fixture.View.VerificationCode = "010203";
+
         Assert.True(fixture.View.CanVerifyCode);
     }
 
@@ -135,6 +653,88 @@ public sealed class AccountSecurityViewModelTests
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
 
         Assert.Equal("Security.OutcomeUnknown", fixture.Guard.Key);
+    }
+
+    [Fact]
+    public async Task Confirm_SuppressedDuringKnownSqlOutage_MatchesIsAuthenticated()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.TechnicalFailure(
+            FailureKind.DependencyUnavailable, wasRequestSuppressed: true);
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
+        Assert.True(fixture.Session.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task Confirm_SuppressedDuringKnownSqlOutage_MatchesShowVerification()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.TechnicalFailure(
+            FailureKind.DependencyUnavailable, wasRequestSuppressed: true);
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
+        Assert.True(fixture.View.ShowVerification);
+    }
+
+    [Fact]
+    public async Task Confirm_SuppressedDuringKnownSqlOutage_MatchesCanAct()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.TechnicalFailure(
+            FailureKind.DependencyUnavailable, wasRequestSuppressed: true);
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
+        Assert.True(fixture.View.CanAct);
+    }
+
+    [Fact]
+    public async Task Confirm_SuppressedDuringKnownSqlOutage_MatchesVerificationCode()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.TechnicalFailure(
+            FailureKind.DependencyUnavailable, wasRequestSuppressed: true);
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
+        Assert.Equal(string.Empty, fixture.View.VerificationCode);
+    }
+
+    [Fact]
+    public async Task Refresh_UnexpectedLocalFailure_MatchesCanRefresh()
+    {
+        Fixture fixture = new();
+        fixture.Client.BeforeStatusRead = () => throw new InvalidOperationException();
+
+        await fixture.OpenAsync();
+
+        Assert.True(fixture.View.CanRefresh);
+    }
+
+    [Fact]
+    public async Task Refresh_UnexpectedLocalFailure_MatchesError()
+    {
+        Fixture fixture = new();
+        fixture.Client.BeforeStatusRead = () => throw new InvalidOperationException();
+
+        await fixture.OpenAsync();
+
+        Assert.True(fixture.View.Error.Length > 0);
     }
 
     [Fact]
@@ -166,7 +766,7 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task Confirm_IncorrectCode_KeepsSessionAndAllowsAnotherCode()
+    public async Task Confirm_IncorrectCode_LeavesUnsetKey()
     {
         Fixture fixture = new();
         fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.BusinessFailure(
@@ -177,15 +777,67 @@ public sealed class AccountSecurityViewModelTests
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
 
         Assert.Null(fixture.Guard.Key);
+    }
+
+    [Fact]
+    public async Task Confirm_IncorrectCode_RetainsError()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.BusinessFailure(
+            "AccessVerification.InvalidCode", "Access.Verification.InvalidCode");
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.NotEmpty(fixture.View.Error);
+    }
+
+    [Fact]
+    public async Task Confirm_IncorrectCode_ConfirmsIsAuthenticated()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.BusinessFailure(
+            "AccessVerification.InvalidCode", "Access.Verification.InvalidCode");
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.True(fixture.Session.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task Confirm_IncorrectCode_ConfirmsShowVerification()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.BusinessFailure(
+            "AccessVerification.InvalidCode", "Access.Verification.InvalidCode");
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+
         Assert.True(fixture.View.ShowVerification);
+    }
+
+    [Fact]
+    public async Task Confirm_IncorrectCode_ConfirmsCanVerifyCode()
+    {
+        Fixture fixture = new();
+        fixture.Client.ConfirmOverride = _ => ClientResult<AccountSecurityStep>.BusinessFailure(
+            "AccessVerification.InvalidCode", "Access.Verification.InvalidCode");
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
         fixture.View.VerificationCode = "123456";
+
         Assert.True(fixture.View.CanVerifyCode);
     }
 
     [Fact]
-    public async Task Cancel_InitialSendInProgress_DiscardsLateChallenge()
+    public async Task Cancel_InitialSendInProgress_ConfirmsShowSummary()
     {
         Fixture fixture = new();
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -193,7 +845,10 @@ public sealed class AccountSecurityViewModelTests
         fixture.Client.BeforeBegin = () =>
         {
             started.SetResult();
-            Assert.True(release.Wait(Timeout));
+            if (!release.Wait(Timeout))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
         };
         await fixture.OpenAsync();
         Task begin = fixture.BeginEmailAsync();
@@ -209,12 +864,70 @@ public sealed class AccountSecurityViewModelTests
         await begin;
 
         Assert.True(fixture.View.ShowSummary);
+    }
+
+    [Fact]
+    public async Task Cancel_InitialSendInProgress_RejectsShowVerification()
+    {
+        Fixture fixture = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new(false);
+        fixture.Client.BeforeBegin = () =>
+        {
+            started.SetResult();
+            if (!release.Wait(Timeout))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+        };
+        await fixture.OpenAsync();
+        Task begin = fixture.BeginEmailAsync();
+        try
+        {
+            await started.Task.WaitAsync(Timeout);
+            await fixture.View.CancelVerificationCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await begin;
+
         Assert.False(fixture.View.ShowVerification);
+    }
+
+    [Fact]
+    public async Task Cancel_InitialSendInProgress_MatchesCancelled()
+    {
+        Fixture fixture = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new(false);
+        fixture.Client.BeforeBegin = () =>
+        {
+            started.SetResult();
+            if (!release.Wait(Timeout))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+        };
+        await fixture.OpenAsync();
+        Task begin = fixture.BeginEmailAsync();
+        try
+        {
+            await started.Task.WaitAsync(Timeout);
+            await fixture.View.CancelVerificationCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await begin;
+
         Assert.Equal(fixture.Client.Operation, fixture.Client.Cancelled);
     }
 
     [Fact]
-    public async Task Confirm_LateCompletion_KeepsReplacementSession()
+    public async Task Confirm_LateCompletion_MatchesPlayerId()
     {
         Fixture fixture = new();
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -222,7 +935,10 @@ public sealed class AccountSecurityViewModelTests
         fixture.Client.ConfirmOverride = _ =>
         {
             started.SetResult();
-            Assert.True(release.Wait(Timeout));
+            if (!release.Wait(Timeout))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
             return ClientResult<AccountSecurityStep>.Success(
                 new AccountSecurityStep { Stage = AccountSecurityStage.Completed });
         };
@@ -244,22 +960,105 @@ public sealed class AccountSecurityViewModelTests
         await pending;
 
         Assert.Equal(replacement.PlayerId, fixture.Session.PlayerId);
+    }
+
+    [Fact]
+    public async Task Confirm_LateCompletion_LeavesUnsetKey()
+    {
+        Fixture fixture = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new(false);
+        fixture.Client.ConfirmOverride = _ =>
+        {
+            started.SetResult();
+            if (!release.Wait(Timeout))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+            return ClientResult<AccountSecurityStep>.Success(
+                new AccountSecurityStep { Stage = AccountSecurityStage.Completed });
+        };
+        await fixture.OpenAsync();
+        await fixture.BeginPasswordAsync();
+        fixture.View.VerificationCode = "012345";
+        Task pending = fixture.View.VerifyCodeCommand.ExecuteAsync(null);
+        UserSession replacement = NewSession(guest: false);
+        try
+        {
+            await started.Task.WaitAsync(Timeout);
+            fixture.View.Close();
+            fixture.Session.SetSession(replacement);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await pending;
+
         Assert.Null(fixture.Guard.Key);
     }
 
     [Fact]
-    public async Task RevokeTrust_Confirmed_KeepsSessionActive()
+    public async Task RevokeTrust_Confirmed_ConfirmsShowRevoke()
     {
         Fixture fixture = new();
         await fixture.OpenAsync();
         fixture.View.OpenRevokeCommand.Execute(null);
+
         Assert.True(fixture.View.ShowRevoke);
+    }
+
+    [Fact]
+    public async Task RevokeTrust_Confirmed_RetainsRevokeConfirmation()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenRevokeCommand.Execute(null);
+
         Assert.NotEmpty(fixture.View.RevokeConfirmation);
+    }
+
+    [Fact]
+    public async Task RevokeTrust_Confirmed_MatchesRevokedTrust()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenRevokeCommand.Execute(null);
         await fixture.View.RevokeCommand.ExecuteAsync(null);
 
         Assert.Equal(1, fixture.Client.RevokedTrust);
+    }
+
+    [Fact]
+    public async Task RevokeTrust_Confirmed_ConfirmsShowSummary()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenRevokeCommand.Execute(null);
+        await fixture.View.RevokeCommand.ExecuteAsync(null);
+
         Assert.True(fixture.View.ShowSummary);
+    }
+
+    [Fact]
+    public async Task RevokeTrust_Confirmed_ConfirmsIsAuthenticated()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenRevokeCommand.Execute(null);
+        await fixture.View.RevokeCommand.ExecuteAsync(null);
+
         Assert.True(fixture.Session.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task RevokeTrust_Confirmed_RetainsError()
+    {
+        Fixture fixture = new();
+        await fixture.OpenAsync();
+        fixture.View.OpenRevokeCommand.Execute(null);
+        await fixture.View.RevokeCommand.ExecuteAsync(null);
+
         Assert.NotEmpty(fixture.View.Error);
     }
 
@@ -390,6 +1189,7 @@ public sealed class AccountSecurityViewModelTests
         internal AccessConfirmation? LastProof { get; private set; }
         internal bool HasSecondDeliveryFailure { get; set; }
         internal Action? BeforeBegin { get; set; }
+        internal Action? BeforeStatusRead { get; set; }
         internal Func<AccessConfirmation, ClientResult<AccountSecurityStep>>? ConfirmOverride { get; set; }
         internal ClientResult<AccountSecurityStatus> Status { get; set; } =
             ClientResult<AccountSecurityStatus>.Success(new AccountSecurityStatus
@@ -400,6 +1200,7 @@ public sealed class AccountSecurityViewModelTests
         public ClientResult<AccountSecurityStatus> GetAccountSecurity(string token)
         {
             StatusReads++;
+            BeforeStatusRead?.Invoke();
             return Status;
         }
 

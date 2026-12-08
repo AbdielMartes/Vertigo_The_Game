@@ -12,7 +12,7 @@ namespace Vertigo.Client.UnitTests.Social;
 public sealed class FriendsSearchTests
 {
     [Fact]
-    public async Task Search_NewTermSupersedesPendingResult_AndDuplicateSearchIsSuppressed()
+    public async Task Search_NewTermSupersedesPendingResult_MatchesUsername()
     {
         using ManualResetEventSlim release = new(false);
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -22,7 +22,10 @@ public sealed class FriendsSearchTests
             if (term == "First")
             {
                 entered.SetResult();
-                Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
             }
 
             return ClientResult<List<PlayerSearchEntry>>.Success([Player(term)]);
@@ -44,7 +47,84 @@ public sealed class FriendsSearchTests
 
         await older.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Equal("Second", Assert.Single(model.SearchResults).Username);
+        Assert.Equal("Second", model.SearchResults.First().Username);
+    }
+
+    [Fact]
+    public async Task Search_NewTermSupersedesPendingResult_HasOneSearchResults()
+    {
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FriendshipClient client = new();
+        client.Search = term =>
+        {
+            if (term == "First")
+            {
+                entered.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+            }
+
+            return ClientResult<List<PlayerSearchEntry>>.Success([Player(term)]);
+        };
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = " First ";
+        Task older = model.SearchCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await model.SearchCommand.ExecuteAsync(null);
+            model.SearchTerm = "Second";
+            await model.SearchCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await older.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Single(model.SearchResults);
+    }
+
+    [Fact]
+    public async Task Search_NewTermSupersedesPendingResult_MatchesSearches()
+    {
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        FriendshipClient client = new();
+        client.Search = term =>
+        {
+            if (term == "First")
+            {
+                entered.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+            }
+
+            return ClientResult<List<PlayerSearchEntry>>.Success([Player(term)]);
+        };
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = " First ";
+        Task older = model.SearchCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await model.SearchCommand.ExecuteAsync(null);
+            model.SearchTerm = "Second";
+            await model.SearchCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await older.WaitAsync(TimeSpan.FromSeconds(5));
+
         Assert.Equal(2, client.Searches);
     }
 
@@ -97,6 +177,75 @@ public sealed class FriendsSearchTests
         await model.SendRequestCommand.ExecuteAsync(null);
 
         Assert.False(model.CanSendRequest);
+    }
+
+    [Fact]
+    public async Task SendRequest_LostReply_MatchesRelation()
+    {
+        Guid target = Guid.NewGuid();
+        FriendshipClient client = new()
+        {
+            SendResult = ClientResult<PlayerRelation>.TechnicalFailure(FailureKind.Timeout)
+        };
+        client.Search = _ => ClientResult<List<PlayerSearchEntry>>.Success([new PlayerSearchEntry
+        {
+            PlayerId = target, Username = "Builder",
+            Relation = client.Sends == 0 ? PlayerRelation.None : PlayerRelation.RequestSent
+        }]);
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = "Builder";
+        await model.SearchCommand.ExecuteAsync(null);
+        model.SelectedSearchPlayerId = target;
+
+        await model.SendRequestCommand.ExecuteAsync(null);
+
+        Assert.Equal(PlayerRelation.RequestSent, model.SearchResults.Single().Relation);
+    }
+
+    [Fact]
+    public async Task SendRequest_LostReply_MatchesSends()
+    {
+        Guid target = Guid.NewGuid();
+        FriendshipClient client = new()
+        {
+            SendResult = ClientResult<PlayerRelation>.TechnicalFailure(FailureKind.Timeout)
+        };
+        client.Search = _ => ClientResult<List<PlayerSearchEntry>>.Success([new PlayerSearchEntry
+        {
+            PlayerId = target, Username = "Builder",
+            Relation = client.Sends == 0 ? PlayerRelation.None : PlayerRelation.RequestSent
+        }]);
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = "Builder";
+        await model.SearchCommand.ExecuteAsync(null);
+        model.SelectedSearchPlayerId = target;
+
+        await model.SendRequestCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, client.Sends);
+    }
+
+    [Fact]
+    public async Task SendRequest_LostReply_MatchesSearches()
+    {
+        Guid target = Guid.NewGuid();
+        FriendshipClient client = new()
+        {
+            SendResult = ClientResult<PlayerRelation>.TechnicalFailure(FailureKind.Timeout)
+        };
+        client.Search = _ => ClientResult<List<PlayerSearchEntry>>.Success([new PlayerSearchEntry
+        {
+            PlayerId = target, Username = "Builder",
+            Relation = client.Sends == 0 ? PlayerRelation.None : PlayerRelation.RequestSent
+        }]);
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = "Builder";
+        await model.SearchCommand.ExecuteAsync(null);
+        model.SelectedSearchPlayerId = target;
+
+        await model.SendRequestCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, client.Searches);
     }
 
     [Fact]
@@ -184,6 +333,8 @@ public sealed class FriendsSearchTests
         private int _searches;
         internal int Searches => _searches;
         internal int Sends { get; private set; }
+        internal ClientResult<PlayerRelation> SendResult { get; set; } =
+            ClientResult<PlayerRelation>.Success(PlayerRelation.RequestSent);
         internal Func<string, ClientResult<List<PlayerSearchEntry>>> Search { get; set; } =
             _ => ClientResult<List<PlayerSearchEntry>>.Success([]);
 
@@ -196,7 +347,7 @@ public sealed class FriendsSearchTests
         public ClientResult<PlayerRelation> SendFriendRequest(Guid targetPlayerId, string sessionToken)
         {
             Sends++;
-            return ClientResult<PlayerRelation>.Success(PlayerRelation.RequestSent);
+            return SendResult;
         }
 
         public ClientResult<bool> RespondToFriendship(Guid senderPlayerId, bool accept, string sessionToken)

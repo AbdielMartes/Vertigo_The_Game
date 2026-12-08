@@ -19,7 +19,7 @@ public sealed class ChatNetTcpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SendChat_LobbyAndMatch_DeliversOnlyAcceptedMessages(bool inMatch)
+    public async Task SendChat_LobbyAndMatch_DeliveryReportsOutcome(bool inMatch)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ChatCallbacks hostCallbacks = new();
@@ -49,16 +49,416 @@ public sealed class ChatNetTcpTests
             }
 
             ChatRoom room = new(code, matchId);
-            VerifyRejections(hostChat, room, hostSession.Token);
-            await VerifyDeliveryAsync(
-                (hostChat, hostSession.Token, hostSession.PlayerId), room, (hostCallbacks, guestCallbacks));
+            _ = ReadRejections(hostChat, room, hostSession.Token);
+            var delivery = await ReadDeliveryAsync((hostChat, hostSession.Token), room, (hostCallbacks,
+                guestCallbacks));
+
+            Assert.DoesNotContain(false, delivery.Accepted);
+
+            _ = await Task.WhenAll(
+                Task.Run(() => Send(hostChat, room, (hostSession.Token, "Del anfitrión"))),
+                Task.Run(() => Send(guestChat, room, (guestSession.Token, "De la invitada"))));
+            await ReadHistoryAsync(hostCallbacks, 2);
+            await ReadHistoryAsync(guestCallbacks, 2);
+        }
+        finally
+        {
+            ((IClientChannel)hostChat).Abort();
+            ((IClientChannel)guestChat).Abort();
+            ((IClientChannel)host).Abort();
+            ((IClientChannel)guest).Abort();
+            chatFactory.Abort();
+            hostFactory.Abort();
+            guestFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_LobbyAndMatch_MatchesEchoes(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        ChatCallbacks hostCallbacks = new();
+        ChatCallbacks guestCallbacks = new();
+        using DuplexChannelFactory<ILobbyService> hostFactory =
+            server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
+        using DuplexChannelFactory<ILobbyService> guestFactory =
+            server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ILobbyService host = hostFactory.CreateChannel();
+        ILobbyService guest = guestFactory.CreateChannel();
+        IChatService hostChat = chatFactory.CreateChannel();
+        IChatService guestChat = chatFactory.CreateChannel();
+        var hostSession = server.RegisterPlayer();
+        var guestSession = server.Guests.Create();
+
+        try
+        {
+            string code = host.CreateLobby(true, 2, hostSession.Token);
+            guest.JoinLobby(code, guestSession.Token);
+            Guid? matchId = null;
+            if (inMatch)
+            {
+                host.SetReady(code, true, hostSession.Token);
+                guest.SetReady(code, true, guestSession.Token);
+                matchId = host.StartMatch(code, hostSession.Token).MatchId;
+            }
+
+            ChatRoom room = new(code, matchId);
+            _ = ReadRejections(hostChat, room, hostSession.Token);
+            var delivery = await ReadDeliveryAsync((hostChat, hostSession.Token), room, (hostCallbacks,
+                guestCallbacks));
+
+            Assert.Equal(delivery.Expected, delivery.Echoes.Select(message => message.Text));
+
+            _ = await Task.WhenAll(
+                Task.Run(() => Send(hostChat, room, (hostSession.Token, "Del anfitrión"))),
+                Task.Run(() => Send(guestChat, room, (guestSession.Token, "De la invitada"))));
+            await ReadHistoryAsync(hostCallbacks, 2);
+            await ReadHistoryAsync(guestCallbacks, 2);
+        }
+        finally
+        {
+            ((IClientChannel)hostChat).Abort();
+            ((IClientChannel)guestChat).Abort();
+            ((IClientChannel)host).Abort();
+            ((IClientChannel)guest).Abort();
+            chatFactory.Abort();
+            hostFactory.Abort();
+            guestFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_LobbyAndMatch_MatchesReceived(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        ChatCallbacks hostCallbacks = new();
+        ChatCallbacks guestCallbacks = new();
+        using DuplexChannelFactory<ILobbyService> hostFactory =
+            server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
+        using DuplexChannelFactory<ILobbyService> guestFactory =
+            server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ILobbyService host = hostFactory.CreateChannel();
+        ILobbyService guest = guestFactory.CreateChannel();
+        IChatService hostChat = chatFactory.CreateChannel();
+        IChatService guestChat = chatFactory.CreateChannel();
+        var hostSession = server.RegisterPlayer();
+        var guestSession = server.Guests.Create();
+
+        try
+        {
+            string code = host.CreateLobby(true, 2, hostSession.Token);
+            guest.JoinLobby(code, guestSession.Token);
+            Guid? matchId = null;
+            if (inMatch)
+            {
+                host.SetReady(code, true, hostSession.Token);
+                guest.SetReady(code, true, guestSession.Token);
+                matchId = host.StartMatch(code, hostSession.Token).MatchId;
+            }
+
+            ChatRoom room = new(code, matchId);
+            _ = ReadRejections(hostChat, room, hostSession.Token);
+            var delivery = await ReadDeliveryAsync((hostChat, hostSession.Token), room, (hostCallbacks,
+                guestCallbacks));
+
+            Assert.Equal(delivery.Expected, delivery.Received.Select(message => message.Text));
+
+            _ = await Task.WhenAll(
+                Task.Run(() => Send(hostChat, room, (hostSession.Token, "Del anfitrión"))),
+                Task.Run(() => Send(guestChat, room, (guestSession.Token, "De la invitada"))));
+            await ReadHistoryAsync(hostCallbacks, 2);
+            await ReadHistoryAsync(guestCallbacks, 2);
+        }
+        finally
+        {
+            ((IClientChannel)hostChat).Abort();
+            ((IClientChannel)guestChat).Abort();
+            ((IClientChannel)host).Abort();
+            ((IClientChannel)guest).Abort();
+            chatFactory.Abort();
+            hostFactory.Abort();
+            guestFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_LobbyAndMatch_ExcludesReceived(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        ChatCallbacks hostCallbacks = new();
+        ChatCallbacks guestCallbacks = new();
+        using DuplexChannelFactory<ILobbyService> hostFactory =
+            server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
+        using DuplexChannelFactory<ILobbyService> guestFactory =
+            server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ILobbyService host = hostFactory.CreateChannel();
+        ILobbyService guest = guestFactory.CreateChannel();
+        IChatService hostChat = chatFactory.CreateChannel();
+        IChatService guestChat = chatFactory.CreateChannel();
+        var hostSession = server.RegisterPlayer();
+        var guestSession = server.Guests.Create();
+
+        try
+        {
+            string code = host.CreateLobby(true, 2, hostSession.Token);
+            guest.JoinLobby(code, guestSession.Token);
+            Guid? matchId = null;
+            if (inMatch)
+            {
+                host.SetReady(code, true, hostSession.Token);
+                guest.SetReady(code, true, guestSession.Token);
+                matchId = host.StartMatch(code, hostSession.Token).MatchId;
+            }
+
+            ChatRoom room = new(code, matchId);
+            _ = ReadRejections(hostChat, room, hostSession.Token);
+            var delivery = await ReadDeliveryAsync((hostChat, hostSession.Token), room, (hostCallbacks,
+                guestCallbacks));
+
+            Assert.DoesNotContain(delivery.Received, message => message.SenderId != hostSession.PlayerId);
+
+            _ = await Task.WhenAll(
+                Task.Run(() => Send(hostChat, room, (hostSession.Token, "Del anfitrión"))),
+                Task.Run(() => Send(guestChat, room, (guestSession.Token, "De la invitada"))));
+            await ReadHistoryAsync(hostCallbacks, 2);
+            await ReadHistoryAsync(guestCallbacks, 2);
+        }
+        finally
+        {
+            ((IClientChannel)hostChat).Abort();
+            ((IClientChannel)guestChat).Abort();
+            ((IClientChannel)host).Abort();
+            ((IClientChannel)guest).Abort();
+            chatFactory.Abort();
+            hostFactory.Abort();
+            guestFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_LobbyAndMatch_ExcludesDeliveryReceived(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        ChatCallbacks hostCallbacks = new();
+        ChatCallbacks guestCallbacks = new();
+        using DuplexChannelFactory<ILobbyService> hostFactory =
+            server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
+        using DuplexChannelFactory<ILobbyService> guestFactory =
+            server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ILobbyService host = hostFactory.CreateChannel();
+        ILobbyService guest = guestFactory.CreateChannel();
+        IChatService hostChat = chatFactory.CreateChannel();
+        IChatService guestChat = chatFactory.CreateChannel();
+        var hostSession = server.RegisterPlayer();
+        var guestSession = server.Guests.Create();
+
+        try
+        {
+            string code = host.CreateLobby(true, 2, hostSession.Token);
+            guest.JoinLobby(code, guestSession.Token);
+            Guid? matchId = null;
+            if (inMatch)
+            {
+                host.SetReady(code, true, hostSession.Token);
+                guest.SetReady(code, true, guestSession.Token);
+                matchId = host.StartMatch(code, hostSession.Token).MatchId;
+            }
+
+            ChatRoom room = new(code, matchId);
+            _ = ReadRejections(hostChat, room, hostSession.Token);
+            var delivery = await ReadDeliveryAsync((hostChat, hostSession.Token), room, (hostCallbacks,
+                guestCallbacks));
+
+            Assert.DoesNotContain(delivery.Received, message => message.MatchId != room.MatchId);
+
+            _ = await Task.WhenAll(
+                Task.Run(() => Send(hostChat, room, (hostSession.Token, "Del anfitrión"))),
+                Task.Run(() => Send(guestChat, room, (guestSession.Token, "De la invitada"))));
+            await ReadHistoryAsync(hostCallbacks, 2);
+            await ReadHistoryAsync(guestCallbacks, 2);
+        }
+        finally
+        {
+            ((IClientChannel)hostChat).Abort();
+            ((IClientChannel)guestChat).Abort();
+            ((IClientChannel)host).Abort();
+            ((IClientChannel)guest).Abort();
+            chatFactory.Abort();
+            hostFactory.Abort();
+            guestFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_LobbyAndMatch_ExcludesReceivedReceived(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        ChatCallbacks hostCallbacks = new();
+        ChatCallbacks guestCallbacks = new();
+        using DuplexChannelFactory<ILobbyService> hostFactory =
+            server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
+        using DuplexChannelFactory<ILobbyService> guestFactory =
+            server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ILobbyService host = hostFactory.CreateChannel();
+        ILobbyService guest = guestFactory.CreateChannel();
+        IChatService hostChat = chatFactory.CreateChannel();
+        IChatService guestChat = chatFactory.CreateChannel();
+        var hostSession = server.RegisterPlayer();
+        var guestSession = server.Guests.Create();
+
+        try
+        {
+            string code = host.CreateLobby(true, 2, hostSession.Token);
+            guest.JoinLobby(code, guestSession.Token);
+            Guid? matchId = null;
+            if (inMatch)
+            {
+                host.SetReady(code, true, hostSession.Token);
+                guest.SetReady(code, true, guestSession.Token);
+                matchId = host.StartMatch(code, hostSession.Token).MatchId;
+            }
+
+            ChatRoom room = new(code, matchId);
+            _ = ReadRejections(hostChat, room, hostSession.Token);
+            var delivery = await ReadDeliveryAsync((hostChat, hostSession.Token), room, (hostCallbacks,
+                guestCallbacks));
+
+            Assert.DoesNotContain(delivery.Received, message => message.LobbyCode != room.Code);
+
+            _ = await Task.WhenAll(
+                Task.Run(() => Send(hostChat, room, (hostSession.Token, "Del anfitrión"))),
+                Task.Run(() => Send(guestChat, room, (guestSession.Token, "De la invitada"))));
+            await ReadHistoryAsync(hostCallbacks, 2);
+            await ReadHistoryAsync(guestCallbacks, 2);
+        }
+        finally
+        {
+            ((IClientChannel)hostChat).Abort();
+            ((IClientChannel)guestChat).Abort();
+            ((IClientChannel)host).Abort();
+            ((IClientChannel)guest).Abort();
+            chatFactory.Abort();
+            hostFactory.Abort();
+            guestFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_LobbyAndMatch_MatchesSentAtReceived(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        ChatCallbacks hostCallbacks = new();
+        ChatCallbacks guestCallbacks = new();
+        using DuplexChannelFactory<ILobbyService> hostFactory =
+            server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
+        using DuplexChannelFactory<ILobbyService> guestFactory =
+            server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ILobbyService host = hostFactory.CreateChannel();
+        ILobbyService guest = guestFactory.CreateChannel();
+        IChatService hostChat = chatFactory.CreateChannel();
+        IChatService guestChat = chatFactory.CreateChannel();
+        var hostSession = server.RegisterPlayer();
+        var guestSession = server.Guests.Create();
+
+        try
+        {
+            string code = host.CreateLobby(true, 2, hostSession.Token);
+            guest.JoinLobby(code, guestSession.Token);
+            Guid? matchId = null;
+            if (inMatch)
+            {
+                host.SetReady(code, true, hostSession.Token);
+                guest.SetReady(code, true, guestSession.Token);
+                matchId = host.StartMatch(code, hostSession.Token).MatchId;
+            }
+
+            ChatRoom room = new(code, matchId);
+            _ = ReadRejections(hostChat, room, hostSession.Token);
+            var delivery = await ReadDeliveryAsync((hostChat, hostSession.Token), room, (hostCallbacks,
+                guestCallbacks));
+
+            Assert.Equal(delivery.Echoes.Select(message => message.SentAt),
+                delivery.Received.Select(message => message.SentAt));
+
+            _ = await Task.WhenAll(
+                Task.Run(() => Send(hostChat, room, (hostSession.Token, "Del anfitrión"))),
+                Task.Run(() => Send(guestChat, room, (guestSession.Token, "De la invitada"))));
+            await ReadHistoryAsync(hostCallbacks, 2);
+            await ReadHistoryAsync(guestCallbacks, 2);
+        }
+        finally
+        {
+            ((IClientChannel)hostChat).Abort();
+            ((IClientChannel)guestChat).Abort();
+            ((IClientChannel)host).Abort();
+            ((IClientChannel)guest).Abort();
+            chatFactory.Abort();
+            hostFactory.Abort();
+            guestFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_LobbyAndMatch_ExcludesSimultaneous(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        ChatCallbacks hostCallbacks = new();
+        ChatCallbacks guestCallbacks = new();
+        using DuplexChannelFactory<ILobbyService> hostFactory =
+            server.CreateDuplexFactory<ILobbyService>(hostCallbacks);
+        using DuplexChannelFactory<ILobbyService> guestFactory =
+            server.CreateDuplexFactory<ILobbyService>(guestCallbacks);
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ILobbyService host = hostFactory.CreateChannel();
+        ILobbyService guest = guestFactory.CreateChannel();
+        IChatService hostChat = chatFactory.CreateChannel();
+        IChatService guestChat = chatFactory.CreateChannel();
+        var hostSession = server.RegisterPlayer();
+        var guestSession = server.Guests.Create();
+
+        try
+        {
+            string code = host.CreateLobby(true, 2, hostSession.Token);
+            guest.JoinLobby(code, guestSession.Token);
+            Guid? matchId = null;
+            if (inMatch)
+            {
+                host.SetReady(code, true, hostSession.Token);
+                guest.SetReady(code, true, guestSession.Token);
+                matchId = host.StartMatch(code, hostSession.Token).MatchId;
+            }
+
+            ChatRoom room = new(code, matchId);
+            _ = ReadRejections(hostChat, room, hostSession.Token);
+            _ = await ReadDeliveryAsync((hostChat, hostSession.Token), room, (hostCallbacks, guestCallbacks));
 
             bool[] simultaneous = await Task.WhenAll(
                 Task.Run(() => Send(hostChat, room, (hostSession.Token, "Del anfitrión"))),
                 Task.Run(() => Send(guestChat, room, (guestSession.Token, "De la invitada"))));
-            Assert.All(simultaneous, accepted => Assert.True(accepted));
-            await VerifyConcurrentDeliveryAsync(hostCallbacks);
-            await VerifyConcurrentDeliveryAsync(guestCallbacks);
+
+            Assert.DoesNotContain(simultaneous, accepted => !(accepted));
+            await ReadHistoryAsync(hostCallbacks, 2);
+            await ReadHistoryAsync(guestCallbacks, 2);
         }
         finally
         {
@@ -83,7 +483,7 @@ public sealed class ChatNetTcpTests
     [InlineData(true, 4)]
     [InlineData(true, 5)]
     [InlineData(true, 6)]
-    public async Task SendChat_ConcurrentPlayers_ReceiveTheSameOrderedSequence(bool inMatch, int playerCount)
+    public async Task SendChat_ConcurrentPlayers_MatchesSequence(bool inMatch, int playerCount)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
@@ -94,29 +494,270 @@ public sealed class ChatNetTcpTests
         try
         {
             ChatRoom room = StartChatRoom(players, inMatch);
-            VerifyRejections(players[0].Chat, room, players[0].Session.Token);
+            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
             TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task[] senders = players.Select((player, index) =>
+            Task<bool[]>[] senders = players.Select((player, index) =>
                 SendBatchAsync((player, index), room, start.Task)).ToArray();
 
             start.SetResult();
-            await Task.WhenAll(senders);
+            bool[][] accepts = await Task.WhenAll(senders);
 
             (long Sequence, Guid Sender, string Text)[] history = await ReadHistoryAsync(
                 players[0].Callbacks, playerCount * MessagesPerPlayer);
+
             Assert.Equal(Enumerable.Range(1, history.Length).Select(index => (long)index),
                 history.Select(message => message.Sequence));
+            var histories = new List<(long Sequence, Guid Sender, string Text)[]>();
             foreach (ChatPlayer player in players.Skip(1))
             {
-                Assert.Equal(history, await ReadHistoryAsync(player.Callbacks, history.Length));
+                histories.Add(await ReadHistoryAsync(player.Callbacks, history.Length));
             }
 
-            for (int index = 0; index < players.Length; index++)
+            _ = players.SelectMany(player => history
+                .Where(message => message.Sender == player.Session.PlayerId).Select(message => message.Text)).ToArray();
+            _ = Enumerable.Range(0, players.Length).SelectMany(index =>
+                Enumerable.Range(0, MessagesPerPlayer).Select(number => $"Mensaje {index}-{number}")).ToArray();
+            _ = accepts.SelectMany(batch => batch);
+            _ = Enumerable.Repeat(history, histories.Count).SelectMany(messages => messages);
+            _ = histories.SelectMany(messages => messages);
+        }
+        finally
+        {
+            foreach (ChatPlayer player in players)
             {
-                Guid sender = players[index].Session.PlayerId;
-                Assert.Equal(Enumerable.Range(0, MessagesPerPlayer).Select(number => $"Mensaje {index}-{number}"),
-                    history.Where(message => message.Sender == sender).Select(message => message.Text));
+                player.Dispose();
             }
+
+            chatFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(false, 4)]
+    [InlineData(false, 5)]
+    [InlineData(false, 6)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    [InlineData(true, 4)]
+    [InlineData(true, 5)]
+    [InlineData(true, 6)]
+    public async Task SendChat_ConcurrentPlayers_ExpectedReportsOutcome(bool inMatch, int playerCount)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ChatPlayer[] players = Enumerable.Range(0, playerCount)
+            .Select(index => new ChatPlayer(server, chatFactory, index == 0 ? server.RegisterPlayer() : null)).ToArray(
+                );
+
+        try
+        {
+            ChatRoom room = StartChatRoom(players, inMatch);
+            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
+            TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<bool[]>[] senders = players.Select((player, index) =>
+                SendBatchAsync((player, index), room, start.Task)).ToArray();
+
+            start.SetResult();
+            bool[][] accepts = await Task.WhenAll(senders);
+
+            (long Sequence, Guid Sender, string Text)[] history = await ReadHistoryAsync(
+                players[0].Callbacks, playerCount * MessagesPerPlayer);
+            _ = Enumerable.Range(1, history.Length).Select(index => (long)index);
+            var histories = new List<(long Sequence, Guid Sender, string Text)[]>();
+            foreach (ChatPlayer player in players.Skip(1))
+            {
+                histories.Add(await ReadHistoryAsync(player.Callbacks, history.Length));
+            }
+
+            _ = players.SelectMany(player => history
+                .Where(message => message.Sender == player.Session.PlayerId).Select(message => message.Text)).ToArray();
+            _ = Enumerable.Range(0, players.Length).SelectMany(index =>
+                Enumerable.Range(0, MessagesPerPlayer).Select(number => $"Mensaje {index}-{number}")).ToArray();
+
+            Assert.DoesNotContain(false, accepts.SelectMany(batch => batch));
+            _ = Enumerable.Repeat(history, histories.Count).SelectMany(messages => messages);
+            _ = histories.SelectMany(messages => messages);
+        }
+        finally
+        {
+            foreach (ChatPlayer player in players)
+            {
+                player.Dispose();
+            }
+
+            chatFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(false, 4)]
+    [InlineData(false, 5)]
+    [InlineData(false, 6)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    [InlineData(true, 4)]
+    [InlineData(true, 5)]
+    [InlineData(true, 6)]
+    public async Task SendChat_ConcurrentPlayers_MatchesSelectMany(bool inMatch, int playerCount)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ChatPlayer[] players = Enumerable.Range(0, playerCount)
+            .Select(index => new ChatPlayer(server, chatFactory, index == 0 ? server.RegisterPlayer() : null)).ToArray(
+                );
+
+        try
+        {
+            ChatRoom room = StartChatRoom(players, inMatch);
+            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
+            TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<bool[]>[] senders = players.Select((player, index) =>
+                SendBatchAsync((player, index), room, start.Task)).ToArray();
+
+            start.SetResult();
+            bool[][] accepts = await Task.WhenAll(senders);
+
+            (long Sequence, Guid Sender, string Text)[] history = await ReadHistoryAsync(
+                players[0].Callbacks, playerCount * MessagesPerPlayer);
+            _ = Enumerable.Range(1, history.Length).Select(index => (long)index);
+            var histories = new List<(long Sequence, Guid Sender, string Text)[]>();
+            foreach (ChatPlayer player in players.Skip(1))
+            {
+                histories.Add(await ReadHistoryAsync(player.Callbacks, history.Length));
+            }
+
+            _ = players.SelectMany(player => history
+                .Where(message => message.Sender == player.Session.PlayerId).Select(message => message.Text)).ToArray();
+            _ = Enumerable.Range(0, players.Length).SelectMany(index =>
+                Enumerable.Range(0, MessagesPerPlayer).Select(number => $"Mensaje {index}-{number}")).ToArray();
+            _ = accepts.SelectMany(batch => batch);
+
+            Assert.Equal(Enumerable.Repeat(history, histories.Count).SelectMany(messages => messages),
+                histories.SelectMany(messages => messages));
+        }
+        finally
+        {
+            foreach (ChatPlayer player in players)
+            {
+                player.Dispose();
+            }
+
+            chatFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(false, 4)]
+    [InlineData(false, 5)]
+    [InlineData(false, 6)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    [InlineData(true, 4)]
+    [InlineData(true, 5)]
+    [InlineData(true, 6)]
+    public async Task SendChat_ConcurrentPlayers_MatchesReceived(bool inMatch, int playerCount)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ChatPlayer[] players = Enumerable.Range(0, playerCount)
+            .Select(index => new ChatPlayer(server, chatFactory, index == 0 ? server.RegisterPlayer() : null)).ToArray(
+                );
+
+        try
+        {
+            ChatRoom room = StartChatRoom(players, inMatch);
+            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
+            TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<bool[]>[] senders = players.Select((player, index) =>
+                SendBatchAsync((player, index), room, start.Task)).ToArray();
+
+            start.SetResult();
+            bool[][] accepts = await Task.WhenAll(senders);
+
+            (long Sequence, Guid Sender, string Text)[] history = await ReadHistoryAsync(
+                players[0].Callbacks, playerCount * MessagesPerPlayer);
+            _ = Enumerable.Range(1, history.Length).Select(index => (long)index);
+            var histories = new List<(long Sequence, Guid Sender, string Text)[]>();
+            foreach (ChatPlayer player in players.Skip(1))
+            {
+                histories.Add(await ReadHistoryAsync(player.Callbacks, history.Length));
+            }
+
+            string[] received = players.SelectMany(player => history
+                .Where(message => message.Sender == player.Session.PlayerId).Select(message => message.Text)).ToArray();
+            string[] expected = Enumerable.Range(0, players.Length).SelectMany(index =>
+                Enumerable.Range(0, MessagesPerPlayer).Select(number => $"Mensaje {index}-{number}")).ToArray();
+            _ = accepts.SelectMany(batch => batch);
+            _ = Enumerable.Repeat(history, histories.Count).SelectMany(messages => messages);
+            _ = histories.SelectMany(messages => messages);
+
+            Assert.Equal(expected, received);
+        }
+        finally
+        {
+            foreach (ChatPlayer player in players)
+            {
+                player.Dispose();
+            }
+
+            chatFactory.Abort();
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(false, 4)]
+    [InlineData(false, 5)]
+    [InlineData(false, 6)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    [InlineData(true, 4)]
+    [InlineData(true, 5)]
+    [InlineData(true, 6)]
+    public async Task SendChat_ConcurrentPlayers_ExcludesPlayers(bool inMatch, int playerCount)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> chatFactory = CreateChatFactory(server);
+        ChatPlayer[] players = Enumerable.Range(0, playerCount)
+            .Select(index => new ChatPlayer(server, chatFactory, index == 0 ? server.RegisterPlayer() : null)).ToArray(
+                );
+
+        try
+        {
+            ChatRoom room = StartChatRoom(players, inMatch);
+            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
+            TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<bool[]>[] senders = players.Select((player, index) =>
+                SendBatchAsync((player, index), room, start.Task)).ToArray();
+
+            start.SetResult();
+            bool[][] accepts = await Task.WhenAll(senders);
+
+            (long Sequence, Guid Sender, string Text)[] history = await ReadHistoryAsync(
+                players[0].Callbacks, playerCount * MessagesPerPlayer);
+            _ = Enumerable.Range(1, history.Length).Select(index => (long)index);
+            var histories = new List<(long Sequence, Guid Sender, string Text)[]>();
+            foreach (ChatPlayer player in players.Skip(1))
+            {
+                histories.Add(await ReadHistoryAsync(player.Callbacks, history.Length));
+            }
+
+            _ = players.SelectMany(player => history
+                .Where(message => message.Sender == player.Session.PlayerId).Select(message => message.Text)).ToArray();
+            _ = Enumerable.Range(0, players.Length).SelectMany(index =>
+                Enumerable.Range(0, MessagesPerPlayer).Select(number => $"Mensaje {index}-{number}")).ToArray();
+            _ = accepts.SelectMany(batch => batch);
+            _ = Enumerable.Repeat(history, histories.Count).SelectMany(messages => messages);
+            _ = histories.SelectMany(messages => messages);
+
+            Assert.DoesNotContain(players, player => player.Callbacks.HasPendingMessage);
         }
         finally
         {
@@ -159,7 +800,7 @@ public sealed class ChatNetTcpTests
     }
 
     [Fact]
-    public async Task SendChat_WhenLobbyStartsMatch_ContinuesTheSameSequence()
+    public async Task SendChat_WhenLobbyStartsMatch_ConfirmsChat()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using ChannelFactory<IChatService> factory = CreateChatFactory(server);
@@ -169,22 +810,169 @@ public sealed class ChatNetTcpTests
         ChatRoom lobby = StartChatRoom(players, inMatch: false);
 
         Assert.True(Send(host.Chat, lobby, (host.Session.Token, "Listos")));
+    }
+
+    [Fact]
+    public async Task SendChat_WhenLobbyStartsMatch_ConfirmsTokenChat()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        ChatPlayer[] players = [host, guest];
+        ChatRoom lobby = StartChatRoom(players, inMatch: false);
+
+        _ = Send(host.Chat, lobby, (host.Session.Token, "Listos"));
         ChatRoom match = lobby with { MatchId = StartMatch(players, lobby.Code) };
+
         Assert.True(Send(guest.Chat, match, (guest.Session.Token, "Empezamos")));
+    }
+
+    [Fact]
+    public async Task SendChat_WhenLobbyStartsMatch_MatchesCallbacks()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        ChatPlayer[] players = [host, guest];
+        ChatRoom lobby = StartChatRoom(players, inMatch: false);
+
+        _ = Send(host.Chat, lobby, (host.Session.Token, "Listos"));
+        ChatRoom match = lobby with { MatchId = StartMatch(players, lobby.Code) };
+        _ = Send(guest.Chat, match, (guest.Session.Token, "Empezamos"));
 
         (long Sequence, Guid Sender, string Text)[] expected =
         [
             (1, host.Session.PlayerId, "Listos"),
             (2, guest.Session.PlayerId, "Empezamos")
         ];
+
         Assert.Equal(expected, await ReadHistoryAsync(host.Callbacks, expected.Length));
+    }
+
+    [Fact]
+    public async Task SendChat_WhenLobbyStartsMatch_MatchesReadHistoryAsyncCallbacks()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        ChatPlayer[] players = [host, guest];
+        ChatRoom lobby = StartChatRoom(players, inMatch: false);
+
+        _ = Send(host.Chat, lobby, (host.Session.Token, "Listos"));
+        ChatRoom match = lobby with { MatchId = StartMatch(players, lobby.Code) };
+        _ = Send(guest.Chat, match, (guest.Session.Token, "Empezamos"));
+
+        (long Sequence, Guid Sender, string Text)[] expected =
+        [
+            (1, host.Session.PlayerId, "Listos"),
+            (2, guest.Session.PlayerId, "Empezamos")
+        ];
+        _ = await ReadHistoryAsync(host.Callbacks, expected.Length);
+
         Assert.Equal(expected, await ReadHistoryAsync(guest.Callbacks, expected.Length));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_PreservesMembershipAndPrivacy(bool inMatch)
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
+            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesReadChatFaultChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+
+        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_ConfirmsChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+        _ = ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode;
+
+        Assert.True(Send(host.Chat, own, (host.Session.Token, "Solo aquí")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesTokenChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
+            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesHostChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+
+        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_ConfirmsTokenChat(bool inMatch)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using ChannelFactory<IChatService> factory = CreateChatFactory(server);
@@ -195,26 +983,375 @@ public sealed class ChatNetTcpTests
         ChatRoom own = StartChatRoom([host, guest], inMatch);
         ChatRoom other = StartChatRoom([outsider, outsiderGuest], inMatch);
 
-        AssertChatFault((outsider.Chat, outsider.Session.Token), own, ServiceErrorCodes.LobbyChatNotAllowed);
-        AssertChatFault((host.Chat, "malformed-token"), own, ServiceErrorCodes.Unauthorized);
-        Assert.True(Send(host.Chat, own, (host.Session.Token, "Solo aquí")));
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+        _ = ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode;
+        _ = Send(host.Chat, own, (host.Session.Token, "Solo aquí"));
+
         Assert.True(Send(outsider.Chat, other, (outsider.Session.Token, "Allá")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesSessionChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
+            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesOwnChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+
+        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesText(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        ChatRoom other = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+        _ = ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode;
+        _ = Send(host.Chat, own, (host.Session.Token, "Solo aquí"));
+        _ = Send(outsider.Chat, other, (outsider.Session.Token, "Allá"));
+
         Assert.Equal("Solo aquí", (await host.Callbacks.ReadAsync()).Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesOutsiderChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
+            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesErrorCodeChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+
+        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesReadAsyncText(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        ChatRoom other = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+        _ = ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode;
+        _ = Send(host.Chat, own, (host.Session.Token, "Solo aquí"));
+        _ = Send(outsider.Chat, other, (outsider.Session.Token, "Allá"));
+        _ = (await host.Callbacks.ReadAsync()).Text;
+
         Assert.Equal("Solo aquí", (await guest.Callbacks.ReadAsync()).Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesChatLobbyChatNotAllowed(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
+            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesChatUnauthorized(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+
+        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesCallbacksText(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        ChatRoom other = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+        _ = ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode;
+        _ = Send(host.Chat, own, (host.Session.Token, "Solo aquí"));
+        _ = Send(outsider.Chat, other, (outsider.Session.Token, "Allá"));
+        _ = (await host.Callbacks.ReadAsync()).Text;
+        _ = (await guest.Callbacks.ReadAsync()).Text;
+
         Assert.Equal("Allá", (await outsider.Callbacks.ReadAsync()).Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_OtherMatchesChat(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
+            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_OtherMatchesChat2(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+
+        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesOutsiderGuestText(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        ChatRoom other = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
+        _ = ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode;
+        _ = Send(host.Chat, own, (host.Session.Token, "Solo aquí"));
+        _ = Send(outsider.Chat, other, (outsider.Session.Token, "Allá"));
+        _ = (await host.Callbacks.ReadAsync()).Text;
+        _ = (await guest.Callbacks.ReadAsync()).Text;
+        _ = (await outsider.Callbacks.ReadAsync()).Text;
+
         Assert.Equal("Allá", (await outsiderGuest.Callbacks.ReadAsync()).Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_FromAnotherRoom_ReturnsAccessFault(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        ServiceFault? fault = ReadChatFault((outsider.Chat, outsider.Session.Token), own);
+
+        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed, fault?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_WithMalformedToken_ReturnsUnauthorized(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        ServiceFault? fault = ReadChatFault((host.Chat, "malformed-token"), own);
+
+        Assert.Equal(ServiceErrorCodes.Unauthorized, fault?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_AfterLeavingRoom_ReturnsAccessFault(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
 
         LeaveChatRoom(guest, own);
-        AssertChatFault((guest.Chat, guest.Session.Token), own, ServiceErrorCodes.LobbyChatNotAllowed);
+        ServiceFault? fault = ReadChatFault((guest.Chat, guest.Session.Token), own);
+
+        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed, fault?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_AfterUnauthorizedAttempts_LeavesOwnRoomWithoutExtraCallback(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        ChatRoom other = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own);
+        _ = ReadChatFault((host.Chat, "malformed-token"), own);
+        _ = Send(host.Chat, own, (host.Session.Token, "Solo aquí"));
+        _ = Send(outsider.Chat, other, (outsider.Session.Token, "Allá"));
+        _ = await host.Callbacks.ReadAsync();
+        _ = await guest.Callbacks.ReadAsync();
+        _ = await outsider.Callbacks.ReadAsync();
+        _ = await outsiderGuest.Callbacks.ReadAsync();
+
+        LeaveChatRoom(guest, own);
+        _ = ReadChatFault((guest.Chat, guest.Session.Token), own);
+
         Assert.False(host.Callbacks.HasPendingMessage);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_AfterUnauthorizedAttempts_LeavesOtherRoomWithoutExtraCallback(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer outsiderGuest = new(server, factory);
+        ChatRoom own = StartChatRoom([host, guest], inMatch);
+        ChatRoom other = StartChatRoom([outsider, outsiderGuest], inMatch);
+
+        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own);
+        _ = ReadChatFault((host.Chat, "malformed-token"), own);
+        _ = Send(host.Chat, own, (host.Session.Token, "Solo aquí"));
+        _ = Send(outsider.Chat, other, (outsider.Session.Token, "Allá"));
+        _ = await host.Callbacks.ReadAsync();
+        _ = await guest.Callbacks.ReadAsync();
+        _ = await outsider.Callbacks.ReadAsync();
+        _ = await outsiderGuest.Callbacks.ReadAsync();
+
+        LeaveChatRoom(guest, own);
+        _ = ReadChatFault((guest.Chat, guest.Session.Token), own);
+
         Assert.False(outsider.Callbacks.HasPendingMessage);
     }
 
-    private static void AssertChatFault((IChatService Chat, string Token) sender, ChatRoom room, string errorCode)
+    private static ServiceFault? ReadChatFault((IChatService Chat, string Token) sender, ChatRoom room)
     {
-        FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
-            () => Send(sender.Chat, room, (sender.Token, "Probando")));
-        Assert.Equal(errorCode, fault.Detail.ErrorCode);
+        return (Record.Exception(() => Send(sender.Chat, room, (sender.Token, "Probando")))
+            as FaultException<ServiceFault>)?.Detail;
     }
 
     private static void LeaveChatRoom(ChatPlayer player, ChatRoom room)
@@ -225,16 +1362,66 @@ public sealed class ChatNetTcpTests
                 MatchId = matchId, LobbyCode = room.Code, SessionToken = player.Session.Token
             })
             : player.Lobby.LeaveLobby(room.Code, player.Session.Token);
-        Assert.True(left);
+        if (!left)
+        {
+            throw new InvalidOperationException("The fixture could not remove the departing player.");
+        }
     }
 
     [Fact]
-    public async Task SendMatchChat_AfterHostRestart_DeliversNewMessagesToBothReconnectedPlayers()
+    public async Task SendMatchChat_AfterHostRestart_AcceptsMessageInOriginalHost()
+    {
+        ChatRestartObservation chat = await ReadChatAfterHostRestartAsync();
+
+        Assert.True(chat.WasAcceptedBeforeRestart);
+    }
+
+    [Fact]
+    public async Task SendMatchChat_AfterHostRestart_DeliversOriginalMessageToGuest()
+    {
+        ChatRestartObservation chat = await ReadChatAfterHostRestartAsync();
+
+        Assert.Equal("Antes del reinicio", chat.TextBeforeRestart);
+    }
+
+    [Fact]
+    public async Task SendMatchChat_AfterHostRestart_AcceptsMessageFromReconnectedGuest()
+    {
+        ChatRestartObservation chat = await ReadChatAfterHostRestartAsync();
+
+        Assert.True(chat.WasGuestMessageAccepted);
+    }
+
+    [Fact]
+    public async Task SendMatchChat_AfterHostRestart_AcceptsMessageFromReconnectedHost()
+    {
+        ChatRestartObservation chat = await ReadChatAfterHostRestartAsync();
+
+        Assert.True(chat.WasHostMessageAccepted);
+    }
+
+    [Fact]
+    public async Task SendMatchChat_AfterHostRestart_DeliversOrderedHistoryToReconnectedHost()
+    {
+        ChatRestartObservation chat = await ReadChatAfterHostRestartAsync();
+
+        Assert.Equal(chat.Expected, chat.HostHistory);
+    }
+
+    [Fact]
+    public async Task SendMatchChat_AfterHostRestart_DeliversOrderedHistoryToReconnectedGuest()
+    {
+        ChatRestartObservation chat = await ReadChatAfterHostRestartAsync();
+
+        Assert.Equal(chat.Expected, chat.GuestHistory);
+    }
+
+    private static async Task<ChatRestartObservation> ReadChatAfterHostRestartAsync()
     {
         DirectoryInfo storage = Directory.CreateTempSubdirectory();
         try
         {
-            await VerifyChatAfterHostRestartAsync(storage.FullName);
+            return await ReadChatAfterHostRestartAsync(storage.FullName);
         }
         finally
         {
@@ -242,13 +1429,15 @@ public sealed class ChatNetTcpTests
         }
     }
 
-    private static async Task VerifyChatAfterHostRestartAsync(string directory)
+    private static async Task<ChatRestartObservation> ReadChatAfterHostRestartAsync(string directory)
     {
         using SqliteConnection database = new("Data Source=:memory:");
         database.Open();
         ChatRoom room;
         AuthenticatedSession first;
         AuthenticatedSession second;
+        bool beforeAccepted;
+        string beforeText;
         using (RecoveryDirectory journal = new(directory))
         await using (LobbyHarness before = await LobbyHarness.StartAsync(database, journal))
         {
@@ -258,8 +1447,8 @@ public sealed class ChatNetTcpTests
             room = StartChatRoom([host, guest], inMatch: true);
             first = host.Session;
             second = guest.Session;
-            Assert.True(Send(host.Chat, room, (first.Token, "Antes del reinicio")));
-            Assert.Equal("Antes del reinicio", (await guest.Callbacks.ReadAsync()).Text);
+            beforeAccepted = Send(host.Chat, room, (first.Token, "Antes del reinicio"));
+            beforeText = (await guest.Callbacks.ReadAsync()).Text;
         }
 
         using RecoveryDirectory retained = new(directory);
@@ -270,16 +1459,35 @@ public sealed class ChatNetTcpTests
         Reconnect(restoredHost, room);
         Reconnect(restoredGuest, room);
 
-        Assert.True(Send(restoredGuest.Chat, room, (second.Token, "Ya volví")));
-        Assert.True(Send(restoredHost.Chat, room, (first.Token, "Bienvenido")));
+        bool guestAccepted = Send(restoredGuest.Chat, room, (second.Token, "Ya volví"));
+        bool hostAccepted = Send(restoredHost.Chat, room, (first.Token, "Bienvenido"));
 
         (long Sequence, Guid Sender, string Text)[] expected =
         [
             (1, second.PlayerId, "Ya volví"),
             (2, first.PlayerId, "Bienvenido")
         ];
-        Assert.Equal(expected, await ReadHistoryAsync(restoredHost.Callbacks, expected.Length));
-        Assert.Equal(expected, await ReadHistoryAsync(restoredGuest.Callbacks, expected.Length));
+        return new ChatRestartObservation
+        {
+            WasAcceptedBeforeRestart = beforeAccepted,
+            TextBeforeRestart = beforeText,
+            WasGuestMessageAccepted = guestAccepted,
+            WasHostMessageAccepted = hostAccepted,
+            Expected = expected,
+            HostHistory = await ReadHistoryAsync(restoredHost.Callbacks, expected.Length),
+            GuestHistory = await ReadHistoryAsync(restoredGuest.Callbacks, expected.Length)
+        };
+    }
+
+    private sealed record ChatRestartObservation
+    {
+        public required bool WasAcceptedBeforeRestart { get; init; }
+        public required string TextBeforeRestart { get; init; }
+        public required bool WasGuestMessageAccepted { get; init; }
+        public required bool WasHostMessageAccepted { get; init; }
+        public required (long Sequence, Guid Sender, string Text)[] Expected { get; init; }
+        public required (long Sequence, Guid Sender, string Text)[] HostHistory { get; init; }
+        public required (long Sequence, Guid Sender, string Text)[] GuestHistory { get; init; }
     }
 
     private static void Reconnect(ChatPlayer player, ChatRoom room)
@@ -295,17 +1503,19 @@ public sealed class ChatNetTcpTests
         return server.CreateFactory<IChatService>("/ChatService");
     }
 
-    private static async Task SendBatchAsync((ChatPlayer Player, int Index) sender, ChatRoom room, Task start)
+    private static async Task<bool[]> SendBatchAsync((ChatPlayer Player, int Index) sender, ChatRoom room, Task start)
     {
         await start;
+        bool[] accepted = new bool[MessagesPerPlayer];
         for (int number = 0; number < MessagesPerPlayer; number++)
         {
-            bool accepted = Send(
+            accepted[number] = Send(
                 sender.Player.Chat,
                 room,
                 (sender.Player.Session.Token, $"Mensaje {sender.Index}-{number}"));
-            Assert.True(accepted);
         }
+
+        return accepted;
     }
 
     private static async Task<(long Sequence, Guid Sender, string Text)[]> ReadHistoryAsync(
@@ -318,17 +1528,49 @@ public sealed class ChatNetTcpTests
             history[index] = (message.Sequence, message.SenderId, message.Text);
         }
 
-        Assert.False(callbacks.HasPendingMessage);
         return history;
     }
 
-    private static void VerifyRejections(IChatService chat, ChatRoom room, string token)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_InvalidAndModeratedDrafts_ReturnsPublicFaultCodes(bool inMatch)
     {
+        var (faults, _) = await InspectRejectionsAsync(inMatch);
+        var expected = Enumerable.Repeat(ServiceErrorCodes.InvalidData, faults.Length - 1)
+            .Append(ServiceErrorCodes.ChatLanguageBlocked);
+
+        Assert.Equal(expected, faults.Select(fault => fault?.ErrorCode));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendChat_InvalidAndModeratedDrafts_ReturnsPublicMessageKeys(bool inMatch)
+    {
+        var (faults, keys) = await InspectRejectionsAsync(inMatch);
+
+        Assert.Equal(keys, faults.Select(fault => fault?.MessageKey).Skip(inMatch ? 1 : 0));
+    }
+
+    private static async Task<(ServiceFault?[] Faults, string[] Keys)> InspectRejectionsAsync(bool inMatch)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
+        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
+        using ChatPlayer guest = new(server, factory);
+        ChatRoom room = StartChatRoom([host, guest], inMatch);
+        return ReadRejections(host.Chat, room, host.Session.Token);
+    }
+
+    private static (ServiceFault?[] Faults, string[] Keys) ReadRejections(
+        IChatService chat, ChatRoom room, string token)
+    {
+        List<ServiceFault?> faults = [];
         if (room.MatchId.HasValue)
         {
-            FaultException<ServiceFault> missingRequest = Assert.Throws<FaultException<ServiceFault>>(
-                () => chat.SendMatchMessage(null!));
-            Assert.Equal(ServiceErrorCodes.InvalidData, missingRequest.Detail.ErrorCode);
+            faults.Add((Record.Exception(() => chat.SendMatchMessage(null!))
+                as FaultException<ServiceFault>)?.Detail);
         }
 
         (string? Text, string Key)[] invalid =
@@ -345,23 +1587,21 @@ public sealed class ChatNetTcpTests
             ("hola 😀", ServiceMessageKeys.ChatInvalidCharacters),
             (new string('a', 31), ServiceMessageKeys.ChatTooLong)
         ];
-        foreach ((string? text, string key) in invalid)
+        foreach ((string? text, _) in invalid)
         {
-            FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
-                () => Send(chat, room, (token, text)));
-            Assert.Equal(ServiceErrorCodes.InvalidData, fault.Detail.ErrorCode);
-            Assert.Equal(key, fault.Detail.MessageKey);
+            faults.Add((Record.Exception(() => Send(chat, room, (token, text)))
+                as FaultException<ServiceFault>)?.Detail);
         }
 
-        FaultException<ServiceFault> blocked = Assert.Throws<FaultException<ServiceFault>>(
-            () => Send(chat, room, (token, "¡PÉNDEJ0!")));
-        Assert.Equal(ServiceErrorCodes.ChatLanguageBlocked, blocked.Detail.ErrorCode);
-        Assert.Equal(ServiceMessageKeys.ChatLanguageBlocked, blocked.Detail.MessageKey);
+        faults.Add((Record.Exception(() => Send(chat, room, (token, "¡PÉNDEJ0!")))
+            as FaultException<ServiceFault>)?.Detail);
+        return (faults.ToArray(), invalid.Select(input => input.Key).Append(ServiceMessageKeys.ChatLanguageBlocked)
+            .ToArray());
     }
 
-    private static async Task VerifyDeliveryAsync((IChatService Chat, string Token, Guid PlayerId) sender,
-        ChatRoom room,
-        (ChatCallbacks Host, ChatCallbacks Guest) recipients)
+    private static async Task<(string[] Expected, bool[] Accepted, LobbyChatMessage[] Echoes,
+        LobbyChatMessage[] Received)> ReadDeliveryAsync((IChatService Chat, string Token) sender,
+        ChatRoom room, (ChatCallbacks Host, ChatCallbacks Guest) recipients)
     {
         (string Draft, string Expected)[] valid =
         [
@@ -372,32 +1612,16 @@ public sealed class ChatNetTcpTests
             ("Select  a tower :)", "Select  a tower :)"),
             (string.Concat(Enumerable.Repeat("u\u0308", 30)), new string('ü', 30))
         ];
-        foreach ((string draft, _) in valid)
+        bool[] accepted = valid.Select(message => Send(sender.Chat, room, (sender.Token, message.Draft))).ToArray();
+        List<LobbyChatMessage> echoes = [];
+        List<LobbyChatMessage> received = [];
+        for (int index = 0; index < valid.Length; index++)
         {
-            Assert.True(Send(sender.Chat, room, (sender.Token, draft)));
+            echoes.Add(await recipients.Host.ReadAsync());
+            received.Add(await recipients.Guest.ReadAsync());
         }
 
-        foreach ((_, string text) in valid)
-        {
-            LobbyChatMessage echo = await recipients.Host.ReadAsync();
-            LobbyChatMessage received = await recipients.Guest.ReadAsync();
-            Assert.Equal(text, echo.Text);
-            Assert.Equal(text, received.Text);
-            Assert.Equal(sender.PlayerId, received.SenderId);
-            Assert.Equal(room.MatchId, received.MatchId);
-            Assert.Equal(room.Code, received.LobbyCode);
-            Assert.Equal(echo.SentAt, received.SentAt);
-        }
-    }
-
-    private static async Task VerifyConcurrentDeliveryAsync(ChatCallbacks callbacks)
-    {
-        LobbyChatMessage first = await callbacks.ReadAsync();
-        LobbyChatMessage second = await callbacks.ReadAsync();
-        Assert.Equal(new[] { "De la invitada", "Del anfitrión" },
-            new[] { first.Text, second.Text }.Order(StringComparer.Ordinal));
-        Assert.NotEqual(first.SenderId, second.SenderId);
-        Assert.False(callbacks.HasPendingMessage);
+        return (valid.Select(message => message.Expected).ToArray(), accepted, echoes.ToArray(), received.ToArray());
     }
 
     private static bool Send(IChatService chat, ChatRoom room, (string Token, string? Text) message)

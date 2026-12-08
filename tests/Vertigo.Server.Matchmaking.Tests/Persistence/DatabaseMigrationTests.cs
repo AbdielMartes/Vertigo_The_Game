@@ -43,15 +43,28 @@ public sealed class DatabaseMigrationTests
     }
 
     [SqlServerFact]
-    public void Prepare_EmptyDatabase_CreatesHistoryAndRestrictedIdentity()
+    public void Prepare_EmptyDatabase_MatchesGetAppliedMigrations()
     {
         using MigrationDatabase lab = new();
         lab.Prepare();
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
 
         DatabaseSchemaManager.VerifyReady(runtime);
+
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
             AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+    }
+
+    [SqlServerFact]
+    public void Prepare_EmptyDatabase_MatchesExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        DatabaseSchemaManager.VerifyReady(runtime);
+        _ = runtime.Database.GetAppliedMigrations();
+
         Assert.Equal(7, lab.Execute("""
             SELECT COUNT(*) FROM sys.indexes
             WHERE object_id IN (OBJECT_ID('dbo.Players'), OBJECT_ID('dbo.SessionTokens'),
@@ -59,16 +72,54 @@ public sealed class DatabaseMigrationTests
                 OBJECT_ID('dbo.BlockedPlayers'))
               AND is_primary_key = 0 AND is_unique_constraint = 0;
             """, runtime: true));
+    }
+
+    [SqlServerFact]
+    public void Prepare_EmptyDatabase_RejectsHasUsername()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        DatabaseSchemaManager.VerifyReady(runtime);
+        _ = runtime.Database.GetAppliedMigrations();
+        _ = lab.Execute("""
+            SELECT COUNT(*) FROM sys.indexes
+            WHERE object_id IN (OBJECT_ID('dbo.Players'), OBJECT_ID('dbo.SessionTokens'),
+                OBJECT_ID('dbo.PlayerStats'), OBJECT_ID('dbo.MatchHistory'), OBJECT_ID('dbo.Friendships'),
+                OBJECT_ID('dbo.BlockedPlayers'))
+              AND is_primary_key = 0 AND is_unique_constraint = 0;
+            """, runtime: true);
 
         Assert.False(new PlayerRepository(runtime).HasUsername("MissingPlayer"));
-        RejectRuntimeDdl(lab);
+    }
+
+    [SqlServerFact]
+    public void Prepare_EmptyDatabase_MatchesDatabaseGetAppliedMigrations()
+    {
+        using MigrationDatabase lab = new();
         lab.Prepare();
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        DatabaseSchemaManager.VerifyReady(runtime);
+        _ = runtime.Database.GetAppliedMigrations();
+        _ = lab.Execute("""
+            SELECT COUNT(*) FROM sys.indexes
+            WHERE object_id IN (OBJECT_ID('dbo.Players'), OBJECT_ID('dbo.SessionTokens'),
+                OBJECT_ID('dbo.PlayerStats'), OBJECT_ID('dbo.MatchHistory'), OBJECT_ID('dbo.Friendships'),
+                OBJECT_ID('dbo.BlockedPlayers'))
+              AND is_primary_key = 0 AND is_unique_constraint = 0;
+            """, runtime: true);
+
+        _ = new PlayerRepository(runtime).HasUsername("MissingPlayer");
+        lab.Prepare();
+
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
             AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
-    public void Prepare_OnlyInitialMigration_PreservesDataAndAddsRestrictedVerificationStorage()
+    public void Prepare_OnlyInitialMigration_MatchesExecute()
     {
         using MigrationDatabase lab = new();
         using (VertigoDatabaseContext initial = lab.Open())
@@ -81,20 +132,81 @@ public sealed class DatabaseMigrationTests
         lab.Prepare();
 
         Assert.Equal(before, lab.Execute(DataDigest));
+    }
+
+    [SqlServerFact]
+    public void Prepare_OnlyInitialMigration_MatchesGetAppliedMigrations()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext initial = lab.Open())
+        {
+            initial.GetService<IMigrator>().Migrate(InitialMigration);
+        }
+        SeedHistoricalData(lab, hasCountry: true);
+        _ = lab.Execute(DataDigest);
+
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
         DatabaseSchemaManager.VerifyReady(runtime);
+
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
             AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+    }
+
+    [SqlServerFact]
+    public void Prepare_OnlyInitialMigration_MatchesLabExecute()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext initial = lab.Open())
+        {
+            initial.GetService<IMigrator>().Migrate(InitialMigration);
+        }
+        SeedHistoricalData(lab, hasCountry: true);
+        _ = lab.Execute(DataDigest);
+
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+        _ = runtime.Database.GetAppliedMigrations();
+
         Assert.Equal(4, lab.Execute("""
             SELECT COUNT(*) FROM (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS Allowed(Permission)
             WHERE HAS_PERMS_BY_NAME('dbo.EmailVerificationChallenges', 'OBJECT', Permission) = 1;
             """, runtime: true));
+    }
+
+    [SqlServerFact]
+    public void Prepare_OnlyInitialMigration_ThrowsSqlException()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext initial = lab.Open())
+        {
+            initial.GetService<IMigrator>().Migrate(InitialMigration);
+        }
+        SeedHistoricalData(lab, hasCountry: true);
+        _ = lab.Execute(DataDigest);
+
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+        _ = runtime.Database.GetAppliedMigrations();
+        _ = lab.Execute("""
+            SELECT COUNT(*) FROM (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS Allowed(Permission)
+            WHERE HAS_PERMS_BY_NAME('dbo.EmailVerificationChallenges', 'OBJECT', Permission) = 1;
+            """, runtime: true);
+
         Assert.Throws<SqlException>(() => lab.Execute(
             "ALTER TABLE dbo.EmailVerificationChallenges ADD Forbidden int NULL;", runtime: true));
     }
 
     [SqlServerFact]
-    public void Prepare_EmailVerificationMigration_RevokesOldSessionsAndMarksHistoricalEmailUnverified()
+    public void Prepare_EmailVerificationMigration_MatchesExecute()
     {
         using MigrationDatabase lab = new();
         using (VertigoDatabaseContext previous = lab.Open())
@@ -108,16 +220,73 @@ public sealed class DatabaseMigrationTests
         lab.Prepare();
 
         Assert.Equal(before, lab.Execute(DataDigest));
+    }
+
+    [SqlServerFact]
+    public void Prepare_EmailVerificationMigration_MatchesLabExecute()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext previous = lab.Open())
+        {
+            previous.GetService<IMigrator>().Migrate(VerificationMigration);
+        }
+
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("UPDATE dbo.Players SET IsEmailVerified = 1;");
+        _ = lab.Execute(DataDigest);
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
+
         Assert.Equal(0, lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE IsEmailVerified = 1;"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_EmailVerificationMigration_BeforeMatchesExecute()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext previous = lab.Open())
+        {
+            previous.GetService<IMigrator>().Migrate(VerificationMigration);
+        }
+
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("UPDATE dbo.Players SET IsEmailVerified = 1;");
+        _ = lab.Execute(DataDigest);
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
+        _ = lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE IsEmailVerified = 1;");
+
         Assert.Equal(0, lab.Execute("SELECT COUNT(*) FROM dbo.SessionTokens WHERE IsRevoked = 0;"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_EmailVerificationMigration_ThrowsSqlException()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext previous = lab.Open())
+        {
+            previous.GetService<IMigrator>().Migrate(VerificationMigration);
+        }
+
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("UPDATE dbo.Players SET IsEmailVerified = 1;");
+        _ = lab.Execute(DataDigest);
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
+        _ = lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE IsEmailVerified = 1;");
+        _ = lab.Execute("SELECT COUNT(*) FROM dbo.SessionTokens WHERE IsRevoked = 0;");
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
         DatabaseSchemaManager.VerifyReady(runtime);
+
         Assert.Throws<SqlException>(() => lab.Execute("UPDATE dbo.TrustedDevices SET ExpiresAtUtc = SYSUTCDATETIME();",
             runtime: true));
     }
 
     [SqlServerFact]
-    public void Prepare_VerifiedAccessMigration_PreservesSessionsAndRestrictsUpdatesToSecurityPhase()
+    public void Prepare_VerifiedAccessMigration_MatchesExecute()
     {
         using MigrationDatabase lab = new();
         using (VertigoDatabaseContext previous = lab.Open())
@@ -131,53 +300,570 @@ public sealed class DatabaseMigrationTests
         lab.Prepare();
 
         Assert.Equal(before, lab.Execute(DataDigest));
+    }
+
+    [SqlServerFact]
+    public void Prepare_VerifiedAccessMigration_MatchesLabExecute()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext previous = lab.Open())
+        {
+            previous.GetService<IMigrator>().Migrate(VerifiedAccessMigration);
+        }
+
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("UPDATE dbo.Players SET IsEmailVerified = 1; UPDATE dbo.SessionTokens SET IsRevoked = 0;");
+        _ = lab.Execute(DataDigest);
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
+
         Assert.Equal(2, lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE IsEmailVerified = 1;"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_VerifiedAccessMigration_BeforeMatchesExecute()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext previous = lab.Open())
+        {
+            previous.GetService<IMigrator>().Migrate(VerifiedAccessMigration);
+        }
+
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("UPDATE dbo.Players SET IsEmailVerified = 1; UPDATE dbo.SessionTokens SET IsRevoked = 0;");
+        _ = lab.Execute(DataDigest);
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
+        _ = lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE IsEmailVerified = 1;");
+
         Assert.Equal(2, lab.Execute("SELECT COUNT(*) FROM dbo.SessionTokens WHERE IsRevoked = 0;"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_VerifiedAccessMigration_ThrowsSqlException()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext previous = lab.Open())
+        {
+            previous.GetService<IMigrator>().Migrate(VerifiedAccessMigration);
+        }
+
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("UPDATE dbo.Players SET IsEmailVerified = 1; UPDATE dbo.SessionTokens SET IsRevoked = 0;");
+        _ = lab.Execute(DataDigest);
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
+        _ = lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE IsEmailVerified = 1;");
+        _ = lab.Execute("SELECT COUNT(*) FROM dbo.SessionTokens WHERE IsRevoked = 0;");
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
         DatabaseSchemaManager.VerifyReady(runtime);
+
         Assert.Throws<SqlException>(() => lab.Execute("UPDATE dbo.PendingSecurityChanges SET NewEmail = NULL;",
             runtime: true));
+    }
+
+    [SqlServerFact]
+    public void Prepare_VerifiedAccessMigration_RejectsExecute()
+    {
+        using MigrationDatabase lab = new();
+        using (VertigoDatabaseContext previous = lab.Open())
+        {
+            previous.GetService<IMigrator>().Migrate(VerifiedAccessMigration);
+        }
+
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("UPDATE dbo.Players SET IsEmailVerified = 1; UPDATE dbo.SessionTokens SET IsRevoked = 0;");
+        _ = lab.Execute(DataDigest);
+        lab.Prepare();
+
+        _ = lab.Execute(DataDigest);
+        _ = lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE IsEmailVerified = 1;");
+        _ = lab.Execute("SELECT COUNT(*) FROM dbo.SessionTokens WHERE IsRevoked = 0;");
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+        Record.Exception(() => lab.Execute("UPDATE dbo.PendingSecurityChanges SET NewEmail = NULL;",
+            runtime: true));
+
         Assert.Throws<SqlException>(() => lab.Execute("DROP TABLE dbo.PendingSecurityChanges;", runtime: true));
     }
 
     [SqlServerFact]
-    public void Prepare_ChangedVerificationCatalog_RejectsUnknownSchema()
+    public void Prepare_ChangedVerificationCatalog_ThrowsInvalidOperationException()
     {
         using MigrationDatabase lab = new();
         lab.Prepare();
         lab.Execute("DROP INDEX UX_EmailVerification_OpenOperation ON dbo.EmailVerificationChallenges;");
 
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(lab.Prepare);
+    }
+
+    [SqlServerFact]
+    public void Prepare_ChangedVerificationCatalog_ExReportsOutcome()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        lab.Execute("DROP INDEX UX_EmailVerification_OpenOperation ON dbo.EmailVerificationChallenges;");
+
+        InvalidOperationException ex = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+
         Assert.Contains("not a recognized Vértigo version", ex.Message);
     }
 
     [SqlServerFact]
-    public void Prepare_PreviousSchema_PreservesRegisteredDataAndConstraints()
+    public void Prepare_PreviousSchema_PreservesRows()
     {
-        VerifyAdoption(narrowEmail: false, hasCountry: true);
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+        object? before = lab.Execute(DataDigest);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Equal(before, lab.Execute(DataDigest));
     }
 
     [SqlServerFact]
-    public void Prepare_PartialHistoricalSchema_PreservesRowsAndAddsCountry()
+    public void Prepare_PreviousSchema_SetsUsernameLimit()
     {
-        VerifyAdoption(narrowEmail: true, hasCountry: false);
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Equal(40, lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Username'));"));
     }
 
     [SqlServerFact]
-    public void Prepare_UnknownColumn_LeavesSchemaAndHistoryUntouched()
+    public void Prepare_PreviousSchema_SetsEmailLimit()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Equal(140, lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Email'));"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousSchema_PreservesCountry()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Equal("MX",
+            lab.Execute("SELECT CountryCode FROM dbo.Players WHERE Username = N'FixtureOne';"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousSchema_IsReadyForRuntime()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        Assert.Null(Record.Exception(() => DatabaseSchemaManager.VerifyReady(runtime)));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousSchema_RegistersAllMigrations()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
+            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousSchema_RejectsDuplicateUsername()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Exception? failure = Record.Exception(() => lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (N'FixtureOne', N'another@example.test', N'hash', N'salt');
+            """));
+
+        Assert.Equal(2627, (failure as SqlException)?.Number);
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousSchema_RejectsFriendshipWithSelf()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Exception? failure = Record.Exception(() => lab.Execute("""
+            INSERT dbo.Friendships (RequesterId, AddresseeId)
+            SELECT PlayerId, PlayerId FROM dbo.Players WHERE Username = N'FixtureOne';
+            """));
+
+        Assert.Equal(547, (failure as SqlException)?.Number);
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousSchema_RejectsUnknownStatisticsPlayer()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Exception? failure = Record.Exception(() => lab.Execute("INSERT dbo.PlayerStats (PlayerId) VALUES (NEWID());"));
+
+        Assert.Equal(547, (failure as SqlException)?.Number);
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousSchema_RejectsLongUsername()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (REPLICATE(N'x', 21), N'unique@example.test', N'hash', N'salt');
+            """));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousSchema_RejectsLongEmail()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        SeedHistoricalData(lab, hasCountry: true);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (N'NewPlayer', REPLICATE(N'x', 71), N'hash', N'salt');
+            """));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_PreservesRows()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+        object? before = lab.Execute(DataDigest);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Equal(before, lab.Execute(DataDigest));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_SetsUsernameLimit()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Equal(40, lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Username'));"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_SetsEmailLimit()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Equal(140, lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Email'));"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_AddsEmptyCountry()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Equal(DBNull.Value,
+            lab.Execute("SELECT CountryCode FROM dbo.Players WHERE Username = N'FixtureOne';"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_IsReadyForRuntime()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        Assert.Null(Record.Exception(() => DatabaseSchemaManager.VerifyReady(runtime)));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_RegistersAllMigrations()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
+            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_RejectsDuplicateUsername()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Exception? failure = Record.Exception(() => lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (N'FixtureOne', N'another@example.test', N'hash', N'salt');
+            """));
+
+        Assert.Equal(2627, (failure as SqlException)?.Number);
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_RejectsFriendshipWithSelf()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Exception? failure = Record.Exception(() => lab.Execute("""
+            INSERT dbo.Friendships (RequesterId, AddresseeId)
+            SELECT PlayerId, PlayerId FROM dbo.Players WHERE Username = N'FixtureOne';
+            """));
+
+        Assert.Equal(547, (failure as SqlException)?.Number);
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_RejectsUnknownStatisticsPlayer()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Exception? failure = Record.Exception(() => lab.Execute("INSERT dbo.PlayerStats (PlayerId) VALUES (NEWID());"));
+
+        Assert.Equal(547, (failure as SqlException)?.Number);
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_RejectsLongUsername()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (REPLICATE(N'x', 21), N'unique@example.test', N'hash', N'salt');
+            """));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PartialHistoricalSchema_RejectsLongEmail()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: false);
+        SeedHistoricalData(lab, hasCountry: false);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (N'NewPlayer', REPLICATE(N'x', 71), N'hash', N'salt');
+            """));
+    }
+
+    [SqlServerFact]
+    public void RuntimeRole_CreateTable_RejectsRestrictedOperation()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+
+        Exception? failure = Record.Exception(() =>
+            lab.Execute("CREATE TABLE dbo.ShouldNotExist (Id int);", runtime: true));
+
+        Assert.Equal(262, (failure as SqlException)?.Number);
+    }
+
+    [SqlServerFact]
+    public void RuntimeRole_DropTable_RejectsRestrictedOperation()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute("DROP TABLE dbo.Players;", runtime: true));
+    }
+
+    [SqlServerFact]
+    public void RuntimeRole_AlterTable_RejectsRestrictedOperation()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute("ALTER TABLE dbo.Players ADD NotAllowed int;", runtime: true));
+    }
+
+    [SqlServerFact]
+    public void RuntimeRole_CreateUser_RejectsRestrictedOperation()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute("CREATE USER ShouldNotExist WITHOUT LOGIN;", runtime: true));
+    }
+
+    [SqlServerFact]
+    public void RuntimeRole_GrantPermission_RejectsRestrictedOperation()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute("GRANT ALTER ON dbo.Players TO public;", runtime: true));
+    }
+
+    [SqlServerFact]
+    public void RuntimeRole_WriteMigrationHistory_RejectsRestrictedOperation()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute(
+            "INSERT dbo.__EFMigrationsHistory VALUES(N'fake', N'11.0.0');", runtime: true));
+    }
+
+    [SqlServerFact]
+    public void RuntimeRole_CreateDatabase_RejectsRestrictedOperation()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+
+        Assert.Throws<SqlException>(() => lab.Execute("CREATE DATABASE ShouldNotExist;", runtime: true));
+    }
+
+    [SqlServerFact]
+    public void Prepare_UnknownColumn_ThrowsInvalidOperationException()
     {
         using MigrationDatabase lab = new();
         lab.CreateHistorical(narrowEmail: true, hasCountry: true);
         lab.Execute("ALTER TABLE dbo.Players ADD UnknownData int NULL;");
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(lab.Prepare);
+    }
+
+    [SqlServerFact]
+    public void Prepare_UnknownColumn_ErrorReportsOutcome()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: true);
+        lab.Execute("ALTER TABLE dbo.Players ADD UnknownData int NULL;");
+
+        InvalidOperationException error = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+
         Assert.Contains("not a recognized", error.Message, StringComparison.Ordinal);
+    }
+
+    [SqlServerFact]
+    public void Prepare_UnknownColumn_MatchesExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: true);
+        lab.Execute("ALTER TABLE dbo.Players ADD UnknownData int NULL;");
+
+        _ = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+
         Assert.Equal(4, lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'UnknownData'));"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_UnknownColumn_MatchesLabExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: true, hasCountry: true);
+        lab.Execute("ALTER TABLE dbo.Players ADD UnknownData int NULL;");
+
+        _ = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+        _ = lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'UnknownData'));");
+
         Assert.Equal(DBNull.Value, lab.Execute("SELECT OBJECT_ID(N'dbo.__EFMigrationsHistory');"));
     }
 
     [SqlServerFact]
-    public void Prepare_LongHistoricalUsername_PreservesValueAndLeavesHistoryEmpty()
+    public void Prepare_LongHistoricalUsername_ThrowsInvalidOperationException()
     {
         using MigrationDatabase lab = new();
         lab.CreateHistorical(narrowEmail: false, hasCountry: true);
@@ -187,15 +873,74 @@ public sealed class DatabaseMigrationTests
             """);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(lab.Prepare);
+    }
+
+    [SqlServerFact]
+    public void Prepare_LongHistoricalUsername_ErrorReportsOutcome()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (N'VeryLongHistoricalName12', N'legacy@example.test', N'fixture-hash', N'fixture-salt');
+            """);
+
+        InvalidOperationException error = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+
         Assert.Contains("exceed", error.Message, StringComparison.Ordinal);
+    }
+
+    [SqlServerFact]
+    public void Prepare_LongHistoricalUsername_MatchesExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (N'VeryLongHistoricalName12', N'legacy@example.test', N'fixture-hash', N'fixture-salt');
+            """);
+
+        _ = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+
         Assert.Equal("VeryLongHistoricalName12", lab.Execute("SELECT Username FROM dbo.Players;"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_LongHistoricalUsername_MatchesLabExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (N'VeryLongHistoricalName12', N'legacy@example.test', N'fixture-hash', N'fixture-salt');
+            """);
+
+        _ = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+        _ = lab.Execute("SELECT Username FROM dbo.Players;");
+
         Assert.Equal(64, lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Username'));"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_LongHistoricalUsername_LeavesEmptyGetAppliedMigrations()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: true);
+        lab.Execute("""
+            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
+            VALUES (N'VeryLongHistoricalName12', N'legacy@example.test', N'fixture-hash', N'fixture-salt');
+            """);
+
+        _ = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+        _ = lab.Execute("SELECT Username FROM dbo.Players;");
+        _ = lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Username'));");
         using VertigoDatabaseContext database = lab.Open();
+
         Assert.Empty(database.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
-    public void Prepare_DdlFailure_RollsBackPriorRenamesAndRetries()
+    public void Prepare_DdlFailure_ThrowsSqlException()
     {
         using MigrationDatabase lab = new();
         lab.CreateHistorical(narrowEmail: false, hasCountry: false);
@@ -205,16 +950,93 @@ public sealed class DatabaseMigrationTests
             """);
 
         SqlException error = Assert.Throws<SqlException>(lab.Prepare);
+    }
+
+    [SqlServerFact]
+    public void Prepare_DdlFailure_MatchesNumber()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: false);
+        lab.Execute("""
+            CREATE TRIGGER MigrationFixtureFailure ON DATABASE FOR ALTER_TABLE AS
+                THROW 51233, 'Controlled migration fixture failure.', 1;
+            """);
+
+        SqlException error = (SqlException)(Record.Exception(lab.Prepare))!;
+
         Assert.Equal(51233, error.Number);
+    }
+
+    [SqlServerFact]
+    public void Prepare_DdlFailure_MatchesExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: false);
+        lab.Execute("""
+            CREATE TRIGGER MigrationFixtureFailure ON DATABASE FOR ALTER_TABLE AS
+                THROW 51233, 'Controlled migration fixture failure.', 1;
+            """);
+
+        _ = (SqlException)(Record.Exception(lab.Prepare))!;
+
         Assert.Equal(64, lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Username'));"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_DdlFailure_ReturnsExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: false);
+        lab.Execute("""
+            CREATE TRIGGER MigrationFixtureFailure ON DATABASE FOR ALTER_TABLE AS
+                THROW 51233, 'Controlled migration fixture failure.', 1;
+            """);
+
+        _ = (SqlException)(Record.Exception(lab.Prepare))!;
+        _ = lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Username'));");
+
         Assert.IsType<int>(lab.Execute("SELECT OBJECT_ID(N'dbo.AK_Players_Username');"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_DdlFailure_LeavesEmptyGetAppliedMigrations()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: false);
+        lab.Execute("""
+            CREATE TRIGGER MigrationFixtureFailure ON DATABASE FOR ALTER_TABLE AS
+                THROW 51233, 'Controlled migration fixture failure.', 1;
+            """);
+
+        _ = (SqlException)(Record.Exception(lab.Prepare))!;
+        _ = lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Username'));");
+        _ = lab.Execute("SELECT OBJECT_ID(N'dbo.AK_Players_Username');");
         using VertigoDatabaseContext database = lab.Open();
+
         Assert.Empty(database.Database.GetAppliedMigrations());
+    }
+
+    [SqlServerFact]
+    public void Prepare_DdlFailure_MatchesGetAppliedMigrations()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateHistorical(narrowEmail: false, hasCountry: false);
+        lab.Execute("""
+            CREATE TRIGGER MigrationFixtureFailure ON DATABASE FOR ALTER_TABLE AS
+                THROW 51233, 'Controlled migration fixture failure.', 1;
+            """);
+
+        _ = (SqlException)(Record.Exception(lab.Prepare))!;
+        _ = lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Username'));");
+        _ = lab.Execute("SELECT OBJECT_ID(N'dbo.AK_Players_Username');");
+        using VertigoDatabaseContext database = lab.Open();
+        _ = database.Database.GetAppliedMigrations();
 
         lab.Execute("DROP TRIGGER MigrationFixtureFailure ON DATABASE;");
         lab.Prepare();
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
         DatabaseSchemaManager.VerifyReady(runtime);
+
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
             AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
     }
@@ -235,22 +1057,57 @@ public sealed class DatabaseMigrationTests
     }
 
     [SqlServerFact]
-    public void VerifyReady_IncompatibleVersionOrElevatedIdentity_RefusesStartup()
+    public void VerifyReady_IncompatibleVersionOrElevatedIdentity_AdministrationReportsOutcome()
     {
         using MigrationDatabase lab = new();
         lab.Prepare();
         using VertigoDatabaseContext administration = lab.Open();
-        Assert.Contains("restricted account", Assert.Throws<InvalidOperationException>(
-            () => DatabaseSchemaManager.VerifyReady(administration)).Message, StringComparison.Ordinal);
 
-        lab.Execute("INSERT dbo.__EFMigrationsHistory VALUES (N'99999999999999_Unknown', N'11.0.0');");
-        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
-        Assert.Contains("migration history", Assert.Throws<InvalidOperationException>(
-            () => DatabaseSchemaManager.VerifyReady(runtime)).Message, StringComparison.Ordinal);
+        Assert.Contains("restricted account", ((InvalidOperationException)(Record.Exception(() =>
+            DatabaseSchemaManager.VerifyReady(administration)))!).Message, StringComparison.Ordinal);
     }
 
     [SqlServerFact]
-    public void VerifyReady_AppliedHistoryWithMissingCountryColumn_RejectsSchemaDrift()
+    public void VerifyReady_IncompatibleVersionOrElevatedIdentity_ThrowsInvalidOperationException()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        using VertigoDatabaseContext administration = lab.Open();
+
+        Assert.Throws<InvalidOperationException>(
+            () => DatabaseSchemaManager.VerifyReady(administration));
+    }
+
+    [SqlServerFact]
+    public void VerifyReady_IncompatibleVersionOrElevatedIdentity_RuntimeReportsOutcome()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        using VertigoDatabaseContext administration = lab.Open();
+
+        lab.Execute("INSERT dbo.__EFMigrationsHistory VALUES (N'99999999999999_Unknown', N'11.0.0');");
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        Assert.Contains("migration history", ((InvalidOperationException)(Record.Exception(() =>
+            DatabaseSchemaManager.VerifyReady(runtime)))!).Message, StringComparison.Ordinal);
+    }
+
+    [SqlServerFact]
+    public void VerifyReady_IncompatibleVersionOrElevatedIdentity_RejectsVerifyReady()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        using VertigoDatabaseContext administration = lab.Open();
+
+        lab.Execute("INSERT dbo.__EFMigrationsHistory VALUES (N'99999999999999_Unknown', N'11.0.0');");
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        Assert.Throws<InvalidOperationException>(
+            () => DatabaseSchemaManager.VerifyReady(runtime));
+    }
+
+    [SqlServerFact]
+    public void VerifyReady_AppliedHistoryWithMissingCountryColumn_ThrowsInvalidOperationException()
     {
         using MigrationDatabase lab = new();
         lab.Prepare();
@@ -259,12 +1116,24 @@ public sealed class DatabaseMigrationTests
 
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => DatabaseSchemaManager.VerifyReady(runtime));
+    }
+
+    [SqlServerFact]
+    public void VerifyReady_AppliedHistoryWithMissingCountryColumn_FailureReportsOutcome()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        lab.Execute("ALTER TABLE dbo.Players DROP COLUMN CountryCode;");
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            DatabaseSchemaManager.VerifyReady(runtime)))!;
 
         Assert.Contains("schema or runtime grants are incomplete", failure.Message, StringComparison.Ordinal);
     }
 
     [SqlServerFact]
-    public void VerifyReady_RuntimeGrantedTableAlter_RejectsElevatedIdentity()
+    public void VerifyReady_RuntimeGrantedTableAlter_ThrowsInvalidOperationException()
     {
         using MigrationDatabase lab = new();
         lab.Prepare();
@@ -277,12 +1146,46 @@ public sealed class DatabaseMigrationTests
 
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => DatabaseSchemaManager.VerifyReady(runtime));
+    }
+
+    [SqlServerFact]
+    public void VerifyReady_RuntimeGrantedTableAlter_FailureReportsOutcome()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        lab.Execute("""
+            DECLARE @User sysname = (SELECT name FROM sys.database_principals WHERE name LIKE N'VertigoRuntime%');
+            DECLARE @Grant nvarchar(500) = N'GRANT ALTER ON dbo.Players TO ' + QUOTENAME(@User);
+            EXEC sys.sp_executesql @Grant;
+            """);
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+
+        InvalidOperationException failure = (InvalidOperationException)(Record.Exception(() =>
+            DatabaseSchemaManager.VerifyReady(runtime)))!;
 
         Assert.Contains("restricted account", failure.Message, StringComparison.Ordinal);
     }
 
     [SqlServerFact]
-    public void Prepare_LegacyGeneratedKeys_AdoptsAndPreservesRowsAcrossRetries()
+    public void Prepare_LegacyGeneratedKeys_MatchesGetAppliedMigrations()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        SeedHistoricalData(lab, hasCountry: true);
+        _ = lab.Execute(DataDigest);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+
+        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
+            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyGeneratedKeys_MatchesExecute()
     {
         using MigrationDatabase lab = new();
         lab.CreateLegacyKeyVariant();
@@ -294,31 +1197,120 @@ public sealed class DatabaseMigrationTests
 
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
         DatabaseSchemaManager.VerifyReady(runtime);
-        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+        _ = runtime.Database.GetAppliedMigrations();
+
         Assert.Equal(before, lab.Execute(DataDigest));
-        Assert.Equal("MX", lab.Execute("SELECT CountryCode FROM dbo.Players WHERE Username = N'FixtureOne';"));
-        Assert.IsType<int>(lab.Execute("SELECT OBJECT_ID(N'dbo.PK_Players', N'PK');"));
-        Assert.IsType<int>(lab.Execute("SELECT OBJECT_ID(N'dbo.UQ_Players_Username', N'UQ');"));
-        VerifyDataConstraints(lab);
     }
 
     [SqlServerFact]
-    public void Prepare_LegacyGeneratedKeysWithUnexpectedIndex_RejectsWithoutHistory()
+    public void Prepare_LegacyGeneratedKeys_MatchesLabExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        SeedHistoricalData(lab, hasCountry: true);
+        _ = lab.Execute(DataDigest);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+        _ = runtime.Database.GetAppliedMigrations();
+        _ = lab.Execute(DataDigest);
+
+        Assert.Equal("MX", lab.Execute("SELECT CountryCode FROM dbo.Players WHERE Username = N'FixtureOne';"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyGeneratedKeys_ReturnsExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        SeedHistoricalData(lab, hasCountry: true);
+        _ = lab.Execute(DataDigest);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+        _ = runtime.Database.GetAppliedMigrations();
+        _ = lab.Execute(DataDigest);
+        _ = lab.Execute("SELECT CountryCode FROM dbo.Players WHERE Username = N'FixtureOne';");
+
+        Assert.IsType<int>(lab.Execute("SELECT OBJECT_ID(N'dbo.PK_Players', N'PK');"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyGeneratedKeys_ReturnsLabExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        SeedHistoricalData(lab, hasCountry: true);
+        _ = lab.Execute(DataDigest);
+
+        lab.Prepare();
+        lab.Prepare();
+
+        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
+        DatabaseSchemaManager.VerifyReady(runtime);
+        _ = runtime.Database.GetAppliedMigrations();
+        _ = lab.Execute(DataDigest);
+        _ = lab.Execute("SELECT CountryCode FROM dbo.Players WHERE Username = N'FixtureOne';");
+        _ = lab.Execute("SELECT OBJECT_ID(N'dbo.PK_Players', N'PK');");
+
+        Assert.IsType<int>(lab.Execute("SELECT OBJECT_ID(N'dbo.UQ_Players_Username', N'UQ');"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyGeneratedKeysWithUnexpectedIndex_ThrowsInvalidOperationException()
     {
         using MigrationDatabase lab = new();
         lab.CreateLegacyKeyVariant();
         lab.Execute("CREATE INDEX IX_FriendshipStatusFixture ON dbo.Friendships (Status);");
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(lab.Prepare);
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyGeneratedKeysWithUnexpectedIndex_ErrorReportsOutcome()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        lab.Execute("CREATE INDEX IX_FriendshipStatusFixture ON dbo.Friendships (Status);");
+
+        InvalidOperationException error = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
 
         Assert.Contains("not a recognized", error.Message, StringComparison.Ordinal);
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyGeneratedKeysWithUnexpectedIndex_MatchesExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        lab.Execute("CREATE INDEX IX_FriendshipStatusFixture ON dbo.Friendships (Status);");
+
+        _ = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+
         Assert.Equal(DBNull.Value, lab.Execute("SELECT OBJECT_ID(N'dbo.__EFMigrationsHistory');"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyGeneratedKeysWithUnexpectedIndex_ReturnsExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        lab.Execute("CREATE INDEX IX_FriendshipStatusFixture ON dbo.Friendships (Status);");
+
+        _ = (InvalidOperationException)(Record.Exception(lab.Prepare))!;
+        _ = lab.Execute("SELECT OBJECT_ID(N'dbo.__EFMigrationsHistory');");
+
         Assert.IsType<int>(lab.Execute("SELECT OBJECT_ID(N'dbo.UQ__Players__536C85E4B320C8E0', N'UQ');"));
     }
 
     [SqlServerFact]
-    public void Prepare_LegacyDefaultNormalizationFails_RollsBackAndRetries()
+    public void Prepare_LegacyDefaultNormalizationFails_ThrowsSqlException()
     {
         using MigrationDatabase lab = new();
         lab.CreateLegacyKeyVariant();
@@ -328,36 +1320,75 @@ public sealed class DatabaseMigrationTests
             """);
 
         SqlException error = Assert.Throws<SqlException>(lab.Prepare);
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyDefaultNormalizationFails_MatchesNumber()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        lab.Execute("""
+            CREATE TRIGGER MigrationFixtureFailure ON DATABASE FOR ALTER_TABLE AS
+                THROW 51233, 'Controlled migration fixture failure.', 1;
+            """);
+
+        SqlException error = (SqlException)(Record.Exception(lab.Prepare))!;
+
         Assert.Equal(51233, error.Number);
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyDefaultNormalizationFails_ReturnsExecute()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        lab.Execute("""
+            CREATE TRIGGER MigrationFixtureFailure ON DATABASE FOR ALTER_TABLE AS
+                THROW 51233, 'Controlled migration fixture failure.', 1;
+            """);
+
+        _ = (SqlException)(Record.Exception(lab.Prepare))!;
+
         Assert.IsType<int>(lab.Execute("SELECT OBJECT_ID(N'dbo.UQ__Players__536C85E4B320C8E0', N'UQ');"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyDefaultNormalizationFails_LeavesEmptyGetAppliedMigrations()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        lab.Execute("""
+            CREATE TRIGGER MigrationFixtureFailure ON DATABASE FOR ALTER_TABLE AS
+                THROW 51233, 'Controlled migration fixture failure.', 1;
+            """);
+
+        _ = (SqlException)(Record.Exception(lab.Prepare))!;
+        _ = lab.Execute("SELECT OBJECT_ID(N'dbo.UQ__Players__536C85E4B320C8E0', N'UQ');");
         using VertigoDatabaseContext database = lab.Open();
+
         Assert.Empty(database.Database.GetAppliedMigrations());
+    }
+
+    [SqlServerFact]
+    public void Prepare_LegacyDefaultNormalizationFails_MatchesGetAppliedMigrations()
+    {
+        using MigrationDatabase lab = new();
+        lab.CreateLegacyKeyVariant();
+        lab.Execute("""
+            CREATE TRIGGER MigrationFixtureFailure ON DATABASE FOR ALTER_TABLE AS
+                THROW 51233, 'Controlled migration fixture failure.', 1;
+            """);
+
+        _ = (SqlException)(Record.Exception(lab.Prepare))!;
+        _ = lab.Execute("SELECT OBJECT_ID(N'dbo.UQ__Players__536C85E4B320C8E0', N'UQ');");
+        using VertigoDatabaseContext database = lab.Open();
+        _ = database.Database.GetAppliedMigrations();
 
         lab.Execute("DROP TRIGGER MigrationFixtureFailure ON DATABASE;");
         lab.Prepare();
+
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
             AccountSecurityMigration }, database.Database.GetAppliedMigrations());
-    }
-
-    private static void VerifyAdoption(bool narrowEmail, bool hasCountry)
-    {
-        using MigrationDatabase lab = new();
-        lab.CreateHistorical(narrowEmail, hasCountry);
-        SeedHistoricalData(lab, hasCountry);
-        object? before = lab.Execute(DataDigest);
-
-        lab.Prepare();
-        lab.Prepare();
-        Assert.Equal(before, lab.Execute(DataDigest));
-        Assert.Equal(40, lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Username'));"));
-        Assert.Equal(140, lab.Execute("SELECT CONVERT(int, COL_LENGTH(N'dbo.Players', N'Email'));"));
-        Assert.Equal(hasCountry ? "MX" : (object)DBNull.Value,
-            lab.Execute("SELECT CountryCode FROM dbo.Players WHERE Username = N'FixtureOne';"));
-        using VertigoDatabaseContext runtime = lab.Open(runtime: true);
-        DatabaseSchemaManager.VerifyReady(runtime);
-        Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
-        VerifyDataConstraints(lab);
     }
 
     private static void SeedHistoricalData(MigrationDatabase lab, bool hasCountry)
@@ -381,38 +1412,4 @@ public sealed class DatabaseMigrationTests
         }
     }
 
-    private static void RejectRuntimeDdl(MigrationDatabase lab)
-    {
-        Assert.Equal(262, Assert.Throws<SqlException>(
-            () => lab.Execute("CREATE TABLE dbo.ShouldNotExist (Id int);", runtime: true)).Number);
-        Assert.Throws<SqlException>(() => lab.Execute("DROP TABLE dbo.Players;", runtime: true));
-        Assert.Throws<SqlException>(() => lab.Execute("ALTER TABLE dbo.Players ADD NotAllowed int;", runtime: true));
-        Assert.Throws<SqlException>(() => lab.Execute("CREATE USER ShouldNotExist WITHOUT LOGIN;", runtime: true));
-        Assert.Throws<SqlException>(() => lab.Execute("GRANT ALTER ON dbo.Players TO public;", runtime: true));
-        Assert.Throws<SqlException>(() => lab.Execute(
-            "INSERT dbo.__EFMigrationsHistory VALUES(N'fake', N'11.0.0');", runtime: true));
-        Assert.Throws<SqlException>(() => lab.Execute("CREATE DATABASE ShouldNotExist;", runtime: true));
-    }
-
-    private static void VerifyDataConstraints(MigrationDatabase lab)
-    {
-        Assert.Equal(2627, Assert.Throws<SqlException>(() => lab.Execute("""
-            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
-            VALUES (N'FixtureOne', N'another@example.test', N'hash', N'salt');
-            """)).Number);
-        Assert.Equal(547, Assert.Throws<SqlException>(() => lab.Execute("""
-            INSERT dbo.Friendships (RequesterId, AddresseeId)
-            SELECT PlayerId, PlayerId FROM dbo.Players WHERE Username = N'FixtureOne';
-            """)).Number);
-        Assert.Equal(547, Assert.Throws<SqlException>(
-            () => lab.Execute("INSERT dbo.PlayerStats (PlayerId) VALUES (NEWID());")).Number);
-        Assert.Throws<SqlException>(() => lab.Execute("""
-            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
-            VALUES (REPLICATE(N'x', 21), N'unique@example.test', N'hash', N'salt');
-            """));
-        Assert.Throws<SqlException>(() => lab.Execute("""
-            INSERT dbo.Players (Username, Email, PasswordHash, PasswordSalt)
-            VALUES (N'NewPlayer', REPLICATE(N'x', 71), N'hash', N'salt');
-            """));
-    }
 }

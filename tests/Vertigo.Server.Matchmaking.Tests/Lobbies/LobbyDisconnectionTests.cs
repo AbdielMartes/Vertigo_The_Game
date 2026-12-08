@@ -7,7 +7,68 @@ namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 public sealed class LobbyDisconnectionTests
 {
     [Fact]
-    public void DisconnectSession_InGame_PreservesParticipantAndHost()
+    public void DisconnectSession_InGame_MatchesDisconnected()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "host-channel");
+        Add(lobby, other, "other-channel");
+        lobby.StartMatch(Guid.NewGuid());
+
+        List<Guid> disconnected = lobby.DisconnectSession("host-channel");
+
+        Assert.Equal(new[] { host }, disconnected);
+    }
+
+    [Fact]
+    public void DisconnectSession_InGame_MatchesHostPlayerId()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "host-channel");
+        Add(lobby, other, "other-channel");
+        lobby.StartMatch(Guid.NewGuid());
+
+        _ = lobby.DisconnectSession("host-channel");
+
+        Assert.Equal(host, lobby.HostPlayerId);
+    }
+
+    [Fact]
+    public void DisconnectSession_InGame_ConfirmsHasMember()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "host-channel");
+        Add(lobby, other, "other-channel");
+        lobby.StartMatch(Guid.NewGuid());
+
+        _ = lobby.DisconnectSession("host-channel");
+
+        Assert.True(lobby.HasMember(host));
+    }
+
+    [Fact]
+    public void DisconnectSession_InGame_ConfirmsLobbyHasMember()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "host-channel");
+        Add(lobby, other, "other-channel");
+        lobby.StartMatch(Guid.NewGuid());
+
+        _ = lobby.DisconnectSession("host-channel");
+        _ = lobby.HasMember(host);
+
+        Assert.True(lobby.HasMember(other));
+    }
+
+    [Fact]
+    public void DisconnectSession_InGame_MatchesRevision()
     {
         Guid host = Guid.NewGuid();
         Guid other = Guid.NewGuid();
@@ -17,14 +78,45 @@ public sealed class LobbyDisconnectionTests
         lobby.StartMatch(Guid.NewGuid());
         long revision = lobby.Revision;
 
-        List<Guid> disconnected = lobby.DisconnectSession("host-channel");
+        _ = lobby.DisconnectSession("host-channel");
+        _ = lobby.HasMember(host);
+        _ = lobby.HasMember(other);
 
-        Assert.Equal(new[] { host }, disconnected);
-        Assert.Equal(host, lobby.HostPlayerId);
-        Assert.True(lobby.HasMember(host));
-        Assert.True(lobby.HasMember(other));
         Assert.Equal(revision + 1, lobby.Revision);
+    }
+
+    [Fact]
+    public void DisconnectSession_InGame_IncludesHost()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "host-channel");
+        Add(lobby, other, "other-channel");
+        lobby.StartMatch(Guid.NewGuid());
+
+        _ = lobby.DisconnectSession("host-channel");
+        _ = lobby.HasMember(host);
+        _ = lobby.HasMember(other);
+
         Assert.Contains(host, lobby.ToPreparation().DisconnectedPlayerIds);
+    }
+
+    [Fact]
+    public void DisconnectSession_InGame_RejectsIsSuspended()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "host-channel");
+        Add(lobby, other, "other-channel");
+        lobby.StartMatch(Guid.NewGuid());
+
+        _ = lobby.DisconnectSession("host-channel");
+        _ = lobby.HasMember(host);
+        _ = lobby.HasMember(other);
+        _ = lobby.ToPreparation().DisconnectedPlayerIds;
+
         Assert.False(lobby.ToPreparation().IsSuspended);
     }
 
@@ -113,6 +205,18 @@ public sealed class LobbyDisconnectionTests
     }
 
     [Fact]
+    public void DisconnectSession_DuplicateNotification_RejectsDuplicate()
+    {
+        Guid host = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "channel");
+        lobby.StartMatch(Guid.NewGuid());
+        lobby.DisconnectSession("channel");
+
+        Assert.Empty(lobby.DisconnectSession("channel"));
+    }
+
+    [Fact]
     public void DisconnectSession_DuplicateNotification_DoesNotAdvanceRevision()
     {
         Guid host = Guid.NewGuid();
@@ -122,12 +226,27 @@ public sealed class LobbyDisconnectionTests
         lobby.DisconnectSession("channel");
         long revision = lobby.Revision;
 
-        Assert.Empty(lobby.DisconnectSession("channel"));
+        lobby.DisconnectSession("channel");
+
         Assert.Equal(revision, lobby.Revision);
     }
 
     [Fact]
-    public void DisconnectSession_ReplacedChannel_DoesNotAlterExistingMembers()
+    public void DisconnectSession_ReplacedChannel_LeavesEmptyDisconnectSession()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "first");
+        Add(lobby, other, "second");
+        lobby.StartMatch(Guid.NewGuid());
+        Add(lobby, host, "replacement");
+
+        Assert.Empty(lobby.DisconnectSession("first"));
+    }
+
+    [Fact]
+    public void DisconnectSession_ReplacedChannel_MatchesRevision()
     {
         Guid host = Guid.NewGuid();
         Guid other = Guid.NewGuid();
@@ -138,10 +257,57 @@ public sealed class LobbyDisconnectionTests
         Add(lobby, host, "replacement");
         long revision = lobby.Revision;
 
-        Assert.Empty(lobby.DisconnectSession("first"));
+        _ = lobby.DisconnectSession("first");
+
         Assert.Equal(revision, lobby.Revision);
+    }
+
+    [Fact]
+    public void DisconnectSession_ReplacedChannel_MatchesHostPlayerId()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "first");
+        Add(lobby, other, "second");
+        lobby.StartMatch(Guid.NewGuid());
+        Add(lobby, host, "replacement");
+
+        _ = lobby.DisconnectSession("first");
+
         Assert.Equal(host, lobby.HostPlayerId);
+    }
+
+    [Fact]
+    public void DisconnectSession_ReplacedChannel_ConfirmsHasMember()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "first");
+        Add(lobby, other, "second");
+        lobby.StartMatch(Guid.NewGuid());
+        Add(lobby, host, "replacement");
+
+        _ = lobby.DisconnectSession("first");
+
         Assert.True(lobby.HasMember(host));
+    }
+
+    [Fact]
+    public void DisconnectSession_ReplacedChannel_ConfirmsLobbyHasMember()
+    {
+        Guid host = Guid.NewGuid();
+        Guid other = Guid.NewGuid();
+        LobbyState lobby = NewLobby(host);
+        Add(lobby, host, "first");
+        Add(lobby, other, "second");
+        lobby.StartMatch(Guid.NewGuid());
+        Add(lobby, host, "replacement");
+
+        _ = lobby.DisconnectSession("first");
+        _ = lobby.HasMember(host);
+
         Assert.True(lobby.HasMember(other));
     }
 

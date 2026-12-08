@@ -260,6 +260,7 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested)
         {
+            return;
         }
         catch (Exception ex)
         {
@@ -373,6 +374,7 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested)
         {
+            return;
         }
         catch (Exception ex)
         {
@@ -445,6 +447,7 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested)
         {
+            return;
         }
         catch (Exception ex)
         {

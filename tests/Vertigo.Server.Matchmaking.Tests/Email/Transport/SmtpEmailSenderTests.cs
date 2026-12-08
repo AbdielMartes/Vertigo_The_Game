@@ -23,7 +23,7 @@ public sealed class SmtpEmailSenderTests
     private const string PrivateReply = "provider reply containing sensitive data";
 
     [Fact]
-    public void Send_RecipientRejected_RedactsProviderResponseAndMessageData()
+    public void Send_RecipientRejected_ThrowsEmailDeliveryException()
     {
         using LoopbackSmtpServer relay = new(RejectRecipient);
         EmailTestLogSink sink = new();
@@ -32,20 +32,119 @@ public sealed class SmtpEmailSenderTests
         SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 10), true, logger);
 
         EmailDeliveryException error = Assert.Throws<EmailDeliveryException>(() => sender.Send(CreateMessage()));
-        relay.AssertCompleted();
-
-        Assert.Equal(EmailDeliveryFailure.RecipientRejected, error.Failure);
-        Assert.Equal(550, error.SmtpStatusCode);
-        Assert.Null(error.InnerException);
-        LogEvent logEvent = Assert.Single(sink.Events);
-        Assert.Null(logEvent.Exception);
-        string entry = logEvent.RenderMessage();
-        Assert.Contains("RecipientRejected", entry);
-        AssertRedacted(entry + error);
     }
 
     [Fact]
-    public void Send_StartTlsUnavailable_FailsBeforeSendingCredentials()
+    public void Send_RecipientRejected_MatchesFailure()
+    {
+        using LoopbackSmtpServer relay = new(RejectRecipient);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 10), true, logger);
+
+        EmailDeliveryException error = (EmailDeliveryException)(Record.Exception(() => sender.Send(CreateMessage())))!;
+        relay.AssertCompleted();
+
+        Assert.Equal(EmailDeliveryFailure.RecipientRejected, error.Failure);
+    }
+
+    [Fact]
+    public void Send_RecipientRejected_MatchesSmtpStatusCode()
+    {
+        using LoopbackSmtpServer relay = new(RejectRecipient);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 10), true, logger);
+
+        EmailDeliveryException error = (EmailDeliveryException)(Record.Exception(() => sender.Send(CreateMessage())))!;
+        relay.AssertCompleted();
+
+        Assert.Equal(550, error.SmtpStatusCode);
+    }
+
+    [Fact]
+    public void Send_RecipientRejected_LeavesUnsetInnerException()
+    {
+        using LoopbackSmtpServer relay = new(RejectRecipient);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 10), true, logger);
+
+        EmailDeliveryException error = (EmailDeliveryException)(Record.Exception(() => sender.Send(CreateMessage())))!;
+        relay.AssertCompleted();
+
+        Assert.Null(error.InnerException);
+    }
+
+    [Fact]
+    public void Send_RecipientRejected_HasOneEvents()
+    {
+        using LoopbackSmtpServer relay = new(RejectRecipient);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 10), true, logger);
+
+        _ = (EmailDeliveryException)(Record.Exception(() => sender.Send(CreateMessage())))!;
+        relay.AssertCompleted();
+        LogEvent logEvent = Assert.Single(sink.Events);
+    }
+
+    [Fact]
+    public void Send_RecipientRejected_LeavesUnsetException()
+    {
+        using LoopbackSmtpServer relay = new(RejectRecipient);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 10), true, logger);
+
+        _ = (EmailDeliveryException)(Record.Exception(() => sender.Send(CreateMessage())))!;
+        relay.AssertCompleted();
+        LogEvent logEvent = sink.Events.First();
+
+        Assert.Null(logEvent.Exception);
+    }
+
+    [Fact]
+    public void Send_RecipientRejected_EntryReportsOutcome()
+    {
+        using LoopbackSmtpServer relay = new(RejectRecipient);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 10), true, logger);
+
+        _ = (EmailDeliveryException)(Record.Exception(() => sender.Send(CreateMessage())))!;
+        relay.AssertCompleted();
+        LogEvent logEvent = sink.Events.First();
+        string entry = logEvent.RenderMessage();
+
+        Assert.Contains("RecipientRejected", entry);
+    }
+
+    [Fact]
+    public void Send_RecipientRejected_ExcludesPrivateValues()
+    {
+        using LoopbackSmtpServer relay = new(RejectRecipient);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 10), true, logger);
+
+        EmailDeliveryException error = (EmailDeliveryException)(Record.Exception(() => sender.Send(CreateMessage())))!;
+        relay.AssertCompleted();
+        LogEvent logEvent = sink.Events.First();
+        string entry = logEvent.RenderMessage();
+
+        Assert.DoesNotContain(PrivateValues, value => (entry + error).Contains(value, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Send_StartTlsUnavailable_ReturnsDeliveryException()
     {
         using LoopbackSmtpServer relay = new(WithholdStartTls);
         EmailTestLogSink sink = new();
@@ -53,11 +152,56 @@ public sealed class SmtpEmailSenderTests
         ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
         SmtpEmailSender sender = new(CreateSettings(relay.Port, useTls: true, timeoutSeconds: 10), false, logger);
 
-        EmailDeliveryException error = Assert.Throws<EmailDeliveryException>(() => sender.Send(CreateMessage()));
+        Assert.Throws<EmailDeliveryException>(() => sender.Send(CreateMessage()));
+        relay.AssertCompleted();
+    }
+
+    [Fact]
+    public void Send_StartTlsUnavailable_ReportsConnectionFailure()
+    {
+        using LoopbackSmtpServer relay = new(WithholdStartTls);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, useTls: true, timeoutSeconds: 10), false, logger);
+
+
+        Exception? failure = Record.Exception(() => sender.Send(CreateMessage()));
         relay.AssertCompleted();
 
-        Assert.Equal(EmailDeliveryFailure.Connection, error.Failure);
-        AssertRedacted(Assert.Single(sink.Events).RenderMessage() + error);
+        Assert.Equal(EmailDeliveryFailure.Connection, (failure as EmailDeliveryException)?.Failure);
+    }
+
+    [Fact]
+    public void Send_StartTlsUnavailable_WritesOneDiagnostic()
+    {
+        using LoopbackSmtpServer relay = new(WithholdStartTls);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, useTls: true, timeoutSeconds: 10), false, logger);
+
+        _ = Record.Exception(() => sender.Send(CreateMessage()));
+        relay.AssertCompleted();
+
+        Assert.Single(sink.Events);
+    }
+
+    [Fact]
+    public void Send_StartTlsUnavailable_RedactsPrivateValues()
+    {
+        using LoopbackSmtpServer relay = new(WithholdStartTls);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, useTls: true, timeoutSeconds: 10), false, logger);
+
+
+        Exception? failure = Record.Exception(() => sender.Send(CreateMessage()));
+        relay.AssertCompleted();
+
+        string diagnostic = sink.Events.First().RenderMessage() + failure;
+        Assert.DoesNotContain(PrivateValues, value => diagnostic.Contains(value, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -75,7 +219,43 @@ public sealed class SmtpEmailSenderTests
     }
 
     [Fact]
-    public void Send_NoGreetingBeforeDeadline_ReportsTimeout()
+    public void Send_ImmediatelyAfterConfirmedConnectionFailure_MatchesFailure()
+    {
+        using TcpListener endpoint = new(IPAddress.Loopback, IPEndPoint.MinPort);
+        endpoint.Start();
+        int port = ((IPEndPoint)endpoint.LocalEndpoint).Port;
+        endpoint.Stop();
+        SmtpEmailSender sender = new(CreateSettings(port, timeoutSeconds: 1), true,
+            NullLogger<SmtpEmailSender>.Instance);
+        Record.Exception(() => sender.Send(CreateMessage()));
+        using TcpListener relay = new(IPAddress.Loopback, port);
+        relay.Start();
+
+        var failure = Record.Exception(() => sender.Send(CreateMessage())) as EmailDeliveryException;
+
+        Assert.Equal(EmailDeliveryFailure.Connection, failure?.Failure);
+    }
+
+    [Fact]
+    public void Send_ImmediatelyAfterConfirmedConnectionFailure_MatchesPending()
+    {
+        using TcpListener endpoint = new(IPAddress.Loopback, IPEndPoint.MinPort);
+        endpoint.Start();
+        int port = ((IPEndPoint)endpoint.LocalEndpoint).Port;
+        endpoint.Stop();
+        SmtpEmailSender sender = new(CreateSettings(port, timeoutSeconds: 1), true,
+            NullLogger<SmtpEmailSender>.Instance);
+        Record.Exception(() => sender.Send(CreateMessage()));
+        using TcpListener relay = new(IPAddress.Loopback, port);
+        relay.Start();
+
+        _ = Record.Exception(() => sender.Send(CreateMessage())) as EmailDeliveryException;
+
+        Assert.False(relay.Pending());
+    }
+
+    [Fact]
+    public void Send_NoGreetingBeforeDeadline_ThrowsEmailDeliveryException()
     {
         using TcpListener listener = new(IPAddress.Loopback, IPEndPoint.MinPort);
         listener.Start();
@@ -83,12 +263,23 @@ public sealed class SmtpEmailSenderTests
         SmtpEmailSender sender = new(CreateSettings(port), true, NullLogger<SmtpEmailSender>.Instance);
 
         EmailDeliveryException error = Assert.Throws<EmailDeliveryException>(() => sender.Send(CreateMessage()));
+    }
+
+    [Fact]
+    public void Send_NoGreetingBeforeDeadline_MatchesFailure()
+    {
+        using TcpListener listener = new(IPAddress.Loopback, IPEndPoint.MinPort);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        SmtpEmailSender sender = new(CreateSettings(port), true, NullLogger<SmtpEmailSender>.Instance);
+
+        EmailDeliveryException error = (EmailDeliveryException)(Record.Exception(() => sender.Send(CreateMessage())))!;
 
         Assert.Equal(EmailDeliveryFailure.Timeout, error.Failure);
     }
 
     [Fact]
-    public void Send_CallerCancelsAfterTcpConnect_PropagatesCancellation()
+    public void Send_CallerCancelsAfterTcpConnect_ThrowsOperationCanceledException()
     {
         using CancellationTokenSource caller = new();
         using LoopbackSmtpServer relay = new(CancelSend);
@@ -98,6 +289,24 @@ public sealed class SmtpEmailSenderTests
         SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 15), true, logger);
 
         Assert.ThrowsAny<OperationCanceledException>(() => sender.Send(CreateMessage(), caller.Token));
+
+        void CancelSend(TcpClient connection)
+        {
+            caller.Cancel();
+        }
+    }
+
+    [Fact]
+    public void Send_CallerCancelsAfterTcpConnect_LeavesEmptyEvents()
+    {
+        using CancellationTokenSource caller = new();
+        using LoopbackSmtpServer relay = new(CancelSend);
+        EmailTestLogSink sink = new();
+        using ILoggerFactory logging = CreateLoggerFactory(sink);
+        ILogger<SmtpEmailSender> logger = logging.CreateLogger<SmtpEmailSender>();
+        SmtpEmailSender sender = new(CreateSettings(relay.Port, timeoutSeconds: 15), true, logger);
+
+        Record.Exception(() => sender.Send(CreateMessage(), caller.Token));
         relay.AssertCompleted();
 
         Assert.Empty(sink.Events);
@@ -112,13 +321,36 @@ public sealed class SmtpEmailSenderTests
     [InlineData("Name <recipient@example.test>")]
     [InlineData("first@example.test, second@example.test")]
     [InlineData("recipient@example.test\r\nBcc: copy@example.test")]
-    public void CreateMessage_RecipientIsNotABareMailbox_RejectsTheInput(string recipient)
+    public void CreateMessage_RecipientIsNotABareMailbox_ThrowsArgumentException(string recipient)
     {
         EmailContent content = new(Subject, SampleCode, SampleCode);
 
         ArgumentException error = Assert.Throws<ArgumentException>(() => new EmailMessage(recipient, content));
+    }
+
+    [Theory]
+    [InlineData("Name <recipient@example.test>")]
+    [InlineData("first@example.test, second@example.test")]
+    [InlineData("recipient@example.test\r\nBcc: copy@example.test")]
+    public void CreateMessage_RecipientIsNotABareMailbox_MatchesParamName(string recipient)
+    {
+        EmailContent content = new(Subject, SampleCode, SampleCode);
+
+        ArgumentException error = (ArgumentException)(Record.Exception(() => new EmailMessage(recipient, content)))!;
 
         Assert.Equal("recipient", error.ParamName);
+    }
+
+    [Theory]
+    [InlineData("Name <recipient@example.test>")]
+    [InlineData("first@example.test, second@example.test")]
+    [InlineData("recipient@example.test\r\nBcc: copy@example.test")]
+    public void CreateMessage_RecipientIsNotABareMailbox_ExcludesRecipient(string recipient)
+    {
+        EmailContent content = new(Subject, SampleCode, SampleCode);
+
+        ArgumentException error = (ArgumentException)(Record.Exception(() => new EmailMessage(recipient, content)))!;
+
         Assert.DoesNotContain(recipient, error.Message);
     }
 
@@ -188,12 +420,5 @@ public sealed class SmtpEmailSenderTests
         writer.WriteLine("250 local.test");
     }
 
-    private static void AssertRedacted(string diagnostic)
-    {
-        Assert.DoesNotContain(PrivateReply, diagnostic);
-        Assert.DoesNotContain(Recipient, diagnostic);
-        Assert.DoesNotContain(Subject, diagnostic);
-        Assert.DoesNotContain(SampleCode, diagnostic);
-        Assert.DoesNotContain(SamplePassword, diagnostic);
-    }
+    private static readonly string[] PrivateValues = [PrivateReply, Recipient, Subject, SampleCode, SamplePassword];
 }

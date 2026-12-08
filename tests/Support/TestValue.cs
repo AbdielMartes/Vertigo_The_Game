@@ -4,11 +4,11 @@ internal static class TestValue
 {
     public static T Require<T>(T? value) where T : class
     {
-        return Assert.IsType<T>(value, exactMatch: false);
+        return value ?? throw new InvalidOperationException("A reference required by the test fixture was missing.");
     }
 
     public static T Require<T>(T? value) where T : struct
     {
-        return Assert.NotNull(value);
+        return value ?? throw new InvalidOperationException("A value required by the test fixture was missing.");
     }
 }

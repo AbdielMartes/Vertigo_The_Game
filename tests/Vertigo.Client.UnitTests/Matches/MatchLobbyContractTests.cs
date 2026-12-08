@@ -35,11 +35,26 @@ public sealed class MatchLobbyContractTests
     }
 
     [Fact]
-    public void GetMatchUpdate_Contract_HasOneGroupedRequest()
+    public void GetMatchUpdate_Contract_ReturnsMethod()
     {
         MethodInfo? method = typeof(ILobbyService).GetMethod(nameof(ILobbyService.GetMatchUpdate));
 
         Assert.NotNull(method);
-        Assert.Equal(typeof(MatchSyncRequest), Assert.Single(method.GetParameters()).ParameterType);
+    }
+
+    [Fact]
+    public void GetMatchUpdate_Contract_MatchesParameterType()
+    {
+        MethodInfo? method = typeof(ILobbyService).GetMethod(nameof(ILobbyService.GetMatchUpdate));
+
+        Assert.Equal(typeof(MatchSyncRequest), method!.GetParameters().First().ParameterType);
+    }
+
+    [Fact]
+    public void GetMatchUpdate_Contract_HasOneGetParameters()
+    {
+        MethodInfo? method = typeof(ILobbyService).GetMethod(nameof(ILobbyService.GetMatchUpdate));
+
+        Assert.Single(method!.GetParameters());
     }
 }

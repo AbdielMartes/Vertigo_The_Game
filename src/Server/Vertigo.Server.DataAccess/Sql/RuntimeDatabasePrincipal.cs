@@ -97,6 +97,14 @@ internal static class RuntimeDatabasePrincipal
         return command.ExecuteScalar() is true;
     }
 
+    internal static async Task<bool> IsRestrictedAsync(SqlConnection connection, TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        await using SqlCommand command = new(RestrictedAccountQuery, connection);
+        command.CommandTimeout = (int)timeout.TotalSeconds;
+        return await command.ExecuteScalarAsync(cancellationToken) is true;
+    }
+
     private static void VerifyRuntimePassword(SqlConnectionStringBuilder settings, RuntimeDatabaseIdentity identity)
     {
         using SqlConnection runtime = OpenRuntimeConnection(settings, identity);

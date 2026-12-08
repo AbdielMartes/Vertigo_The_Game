@@ -57,14 +57,46 @@ public sealed class EmailServiceRegistrationTests
     [Theory]
     [InlineData(nameof(Environments.Production))]
     [InlineData(nameof(Environments.Staging))]
-    public void AddEmailServices_LoopbackOutsideDevelopment_RejectsCleartext(string environment)
+    public void AddEmailServices_LoopbackOutsideDevelopment_ThrowsInvalidOperationException(string environment)
     {
         HostApplicationBuilder builder = CreateBuilder(environment);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(
             () => builder.Services.AddEmailServices(builder.Configuration, builder.Environment));
+    }
+
+    [Theory]
+    [InlineData(nameof(Environments.Production))]
+    [InlineData(nameof(Environments.Staging))]
+    public void AddEmailServices_LoopbackOutsideDevelopment_ErrorReportsOutcome(string environment)
+    {
+        HostApplicationBuilder builder = CreateBuilder(environment);
+
+        InvalidOperationException error = (InvalidOperationException)(Record.Exception(() =>
+            builder.Services.AddEmailServices(builder.Configuration, builder.Environment)))!;
 
         Assert.Contains("Email:Smtp:Security", error.Message);
+    }
+
+    [Theory]
+    [InlineData("Host", "smtp.example.test")]
+    [InlineData("Host", "localhost")]
+    [InlineData("Password", "test-password")]
+    [InlineData("Security", "None")]
+    [InlineData("Security", "StartTls")]
+    [InlineData("Port", "0")]
+    [InlineData("Port", "65536")]
+    [InlineData("SenderAddress", "Name <sender@example.test>")]
+    [InlineData("SenderName", "Display\nName")]
+    [InlineData("TimeoutSeconds", "121")]
+    public void AddEmailServices_InvalidConfiguration_ThrowsInvalidOperationException(
+        string key, string value)
+    {
+        HostApplicationBuilder builder = CreateBuilder(Environments.Development);
+        builder.Configuration[$"Email:Smtp:{key}"] = value;
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => builder.Services.AddEmailServices(builder.Configuration, builder.Environment));
     }
 
     [Theory]
@@ -78,21 +110,43 @@ public sealed class EmailServiceRegistrationTests
     [InlineData("SenderAddress", "Name <sender@example.test>", "SenderAddress")]
     [InlineData("SenderName", "Display\nName", "SenderName")]
     [InlineData("TimeoutSeconds", "121", "TimeoutSeconds")]
-    public void AddEmailServices_InvalidConfiguration_FailsBeforeResolvingSender(
+    public void AddEmailServices_InvalidConfiguration_IncludesInvalidSetting(
         string key, string value, string invalidSetting)
     {
         HostApplicationBuilder builder = CreateBuilder(Environments.Development);
         builder.Configuration[$"Email:Smtp:{key}"] = value;
 
-        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
-            () => builder.Services.AddEmailServices(builder.Configuration, builder.Environment));
+        InvalidOperationException error = (InvalidOperationException)(Record.Exception(() =>
+            builder.Services.AddEmailServices(builder.Configuration, builder.Environment)))!;
 
         Assert.Contains($"Email:Smtp:{invalidSetting}", error.Message);
+    }
+
+    [Theory]
+    [InlineData("Host", "smtp.example.test")]
+    [InlineData("Host", "localhost")]
+    [InlineData("Password", "test-password")]
+    [InlineData("Security", "None")]
+    [InlineData("Security", "StartTls")]
+    [InlineData("Port", "0")]
+    [InlineData("Port", "65536")]
+    [InlineData("SenderAddress", "Name <sender@example.test>")]
+    [InlineData("SenderName", "Display\nName")]
+    [InlineData("TimeoutSeconds", "121")]
+    public void AddEmailServices_InvalidConfiguration_LeavesUnsetInnerException(
+        string key, string value)
+    {
+        HostApplicationBuilder builder = CreateBuilder(Environments.Development);
+        builder.Configuration[$"Email:Smtp:{key}"] = value;
+
+        InvalidOperationException error = (InvalidOperationException)(Record.Exception(() =>
+            builder.Services.AddEmailServices(builder.Configuration, builder.Environment)))!;
+
         Assert.Null(error.InnerException);
     }
 
     [Fact]
-    public void AddEmailServices_MalformedBindingValue_RedactsItFromException()
+    public void AddEmailServices_MalformedBindingValue_ThrowsInvalidOperationException()
     {
         const string SensitiveValue = "test-secret-in-wrong-setting";
         HostApplicationBuilder builder = CreateBuilder(Environments.Development);
@@ -100,9 +154,44 @@ public sealed class EmailServiceRegistrationTests
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(
             () => builder.Services.AddEmailServices(builder.Configuration, builder.Environment));
+    }
+
+    [Fact]
+    public void AddEmailServices_MalformedBindingValue_ErrorReportsOutcome()
+    {
+        const string SensitiveValue = "test-secret-in-wrong-setting";
+        HostApplicationBuilder builder = CreateBuilder(Environments.Development);
+        builder.Configuration["Email:Smtp:TimeoutSeconds"] = SensitiveValue;
+
+        InvalidOperationException error = (InvalidOperationException)(Record.Exception(() =>
+            builder.Services.AddEmailServices(builder.Configuration, builder.Environment)))!;
 
         Assert.Contains("Email:Smtp", error.Message);
+    }
+
+    [Fact]
+    public void AddEmailServices_MalformedBindingValue_ExcludesSensitiveValue()
+    {
+        const string SensitiveValue = "test-secret-in-wrong-setting";
+        HostApplicationBuilder builder = CreateBuilder(Environments.Development);
+        builder.Configuration["Email:Smtp:TimeoutSeconds"] = SensitiveValue;
+
+        InvalidOperationException error = (InvalidOperationException)(Record.Exception(() =>
+            builder.Services.AddEmailServices(builder.Configuration, builder.Environment)))!;
+
         Assert.DoesNotContain(SensitiveValue, error.ToString());
+    }
+
+    [Fact]
+    public void AddEmailServices_MalformedBindingValue_LeavesUnsetInnerException()
+    {
+        const string SensitiveValue = "test-secret-in-wrong-setting";
+        HostApplicationBuilder builder = CreateBuilder(Environments.Development);
+        builder.Configuration["Email:Smtp:TimeoutSeconds"] = SensitiveValue;
+
+        InvalidOperationException error = (InvalidOperationException)(Record.Exception(() =>
+            builder.Services.AddEmailServices(builder.Configuration, builder.Environment)))!;
+
         Assert.Null(error.InnerException);
     }
 

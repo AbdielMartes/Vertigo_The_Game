@@ -441,6 +441,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
             FloorsBuilt = score.FloorsBuilt,
             BonusFloors = score.BonusFloors,
             TotalFloors = score.TotalFloors,
+            IsRoundLeader = score.FloorsBuilt > 0 && score.FloorsBuilt == tallest,
             IsLocal = score.PlayerId == _localPlayerId
         };
     }

@@ -42,14 +42,14 @@ public sealed class LobbyCodeNetTcpTests
     }
 
     [Theory]
-    [InlineData("missing", ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound)]
-    [InlineData("deleted", ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound)]
-    [InlineData("full", ServiceErrorCodes.LobbyFull, ServiceMessageKeys.LobbyFull)]
-    [InlineData("started", ServiceErrorCodes.LobbyAlreadyStarted, ServiceMessageKeys.LobbyAlreadyStarted)]
-    [InlineData("blocked", ServiceErrorCodes.LobbyEntryNotAllowed, ServiceMessageKeys.LobbyEntryNotAllowed)]
-    [InlineData("invalid-session", ServiceErrorCodes.Unauthorized, ServiceMessageKeys.Unauthorized)]
-    [InlineData("already-in-lobby", ServiceErrorCodes.PlayerAlreadyInLobby, ServiceMessageKeys.PlayerAlreadyInLobby)]
-    public async Task JoinLobby_Denied_ReturnsCodeAndMessageForAdmission(string scenario, string error, string message)
+    [InlineData("missing", ServiceErrorCodes.LobbyNotFound)]
+    [InlineData("deleted", ServiceErrorCodes.LobbyNotFound)]
+    [InlineData("full", ServiceErrorCodes.LobbyFull)]
+    [InlineData("started", ServiceErrorCodes.LobbyAlreadyStarted)]
+    [InlineData("blocked", ServiceErrorCodes.LobbyEntryNotAllowed)]
+    [InlineData("invalid-session", ServiceErrorCodes.Unauthorized)]
+    [InlineData("already-in-lobby", ServiceErrorCodes.PlayerAlreadyInLobby)]
+    public async Task JoinLobby_Denied_MatchesErrorCode(string scenario, string error)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         var host = server.RegisterPlayer();
@@ -70,7 +70,39 @@ public sealed class LobbyCodeNetTcpTests
 
         var fault = Record.Exception(() => server.Channel.JoinLobby(code, token)) as FaultException<ServiceFault>;
 
-        Assert.Equal((error, message), (fault?.Detail.ErrorCode, fault?.Detail.MessageKey));
+        Assert.Equal(error, fault?.Detail.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("missing", ServiceMessageKeys.LobbyNotFound)]
+    [InlineData("deleted", ServiceMessageKeys.LobbyNotFound)]
+    [InlineData("full", ServiceMessageKeys.LobbyFull)]
+    [InlineData("started", ServiceMessageKeys.LobbyAlreadyStarted)]
+    [InlineData("blocked", ServiceMessageKeys.LobbyEntryNotAllowed)]
+    [InlineData("invalid-session", ServiceMessageKeys.Unauthorized)]
+    [InlineData("already-in-lobby", ServiceMessageKeys.PlayerAlreadyInLobby)]
+    public async Task JoinLobby_Denied_MatchesMessageKey(string scenario, string message)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        var host = server.RegisterPlayer();
+        var player = server.RegisterPlayer();
+        string code = PrepareRoom(server, scenario, (host.Token, player.Token));
+        if (scenario == "blocked")
+        {
+            using IServiceScope scope = server.Services.CreateScope();
+            VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+            database.BlockedPlayers.Add(new BlockedPlayer
+            {
+                BlockId = Guid.NewGuid(), PlayerBlockerId = player.PlayerId,
+                PlayerBlockedId = host.PlayerId, CreatedAt = DateTime.UtcNow
+            });
+            database.SaveChanges();
+        }
+        string token = scenario == "invalid-session" ? "bad-token" : player.Token;
+
+        var fault = Record.Exception(() => server.Channel.JoinLobby(code, token)) as FaultException<ServiceFault>;
+
+        Assert.Equal(message, fault?.Detail.MessageKey);
     }
 
     [Fact]

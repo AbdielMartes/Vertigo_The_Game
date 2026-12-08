@@ -71,7 +71,7 @@
                 <Button x:Name="btnNotifications"
                         Grid.Column="1"
                         AutomationProperties.Name="{Binding Notifications.AutomationName}"
-                        ToolTip.Tip="{Binding Notifications.Title}"
+                        ToolTip.Tip="{Binding Notifications.AutomationName}"
                         Classes="vertigo-button neutral icon-button"
                         IsVisible="{Binding CanUseSocial}"
                         IsEnabled="{Binding !IsBusy}">

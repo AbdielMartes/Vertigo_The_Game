@@ -24,19 +24,209 @@ public sealed class DirectoryPayloadTests
     }
 
     [Fact]
-    public async Task ReadDirectory_RepresentativeSocialData_FitsNetTcpQuotas()
+    public async Task GetRanking_RepresentativeDirectory_ReturnsExpectedEntriesOverNetTcp()
     {
         await using LobbyHarness host = await LobbyHarness.StartAsync();
         string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
         SeedDirectory(host, token);
+        using ChannelFactory<IStatisticsService> factory =
+            host.CreateFactory<IStatisticsService>(ServiceEndpoints.StatisticsServicePath);
+        IStatisticsService service = factory.CreateChannel();
 
-        VerifyRanking(host, token);
-        VerifyFriendsAndSearch(host, token);
-        VerifyBlocked(host, token);
+        List<RankingEntry> entries = service.GetRanking(token);
+        ((IClientChannel)service).Close();
+        MeasureList("Global ranking", entries);
+
+        Assert.Equal(50, entries.Count);
     }
 
     [Fact]
-    public async Task GetBlockedPlayersPage_MultiplePages_ReturnsAllBlockedPlayersOnce()
+    public async Task GetFriendsRanking_RepresentativeDirectory_ReturnsExpectedEntriesOverNetTcp()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IStatisticsService> factory =
+            host.CreateFactory<IStatisticsService>(ServiceEndpoints.StatisticsServicePath);
+        IStatisticsService service = factory.CreateChannel();
+
+        List<RankingEntry> entries = service.GetFriendsRanking(token);
+        ((IClientChannel)service).Close();
+        MeasureList("Friend ranking", entries);
+
+        Assert.Equal(FriendCount + 1, entries.Count);
+    }
+
+    [Fact]
+    public async Task GetFriends_RepresentativeDirectory_ReturnsExpectedEntriesOverNetTcp()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IFriendshipService> factory =
+            host.CreateFactory<IFriendshipService>(ServiceEndpoints.FriendshipServicePath);
+        IFriendshipService service = factory.CreateChannel();
+
+        List<FriendEntry> entries = service.GetFriends(token);
+        ((IClientChannel)service).Close();
+        MeasureList("Friends", entries);
+
+        Assert.Equal(FriendCount, entries.Count);
+    }
+
+    [Fact]
+    public async Task SearchPlayers_RepresentativeDirectory_ReturnsExpectedEntriesOverNetTcp()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IFriendshipService> factory =
+            host.CreateFactory<IFriendshipService>(ServiceEndpoints.FriendshipServicePath);
+        IFriendshipService service = factory.CreateChannel();
+
+        List<PlayerSearchEntry> entries = service.SearchPlayers("fixture", token);
+        ((IClientChannel)service).Close();
+        MeasureList("Player search", entries);
+
+        Assert.Equal(20, entries.Count);
+    }
+
+    [Fact]
+    public async Task GetBlockedPlayers_RepresentativeDirectory_ReturnsExpectedEntriesOverNetTcp()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IBlockedPlayerService> factory =
+            host.CreateFactory<IBlockedPlayerService>(ServiceEndpoints.BlockedPlayerServicePath);
+        IBlockedPlayerService service = factory.CreateChannel();
+
+        List<BlockedPlayerSummary> entries = service.GetBlockedPlayers(token);
+        ((IClientChannel)service).Close();
+        MeasureList("Blocked players", entries);
+
+        Assert.Equal(BlockCount, entries.Count);
+    }
+
+    [Fact]
+    public async Task GetRanking_RepresentativeDirectory_FitsReceiveQuotaOverNetTcp()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IStatisticsService> factory =
+            host.CreateFactory<IStatisticsService>(ServiceEndpoints.StatisticsServicePath);
+        IStatisticsService service = factory.CreateChannel();
+
+        List<RankingEntry> entries = service.GetRanking(token);
+        ((IClientChannel)service).Close();
+        long bytes = BinaryPayloadSize.Measure(entries);
+
+        Assert.True(bytes < NetTcpLimits.MaxReceivedMessageSize);
+    }
+
+    [Fact]
+    public async Task GetFriendsRanking_RepresentativeDirectory_FitsReceiveQuotaOverNetTcp()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IStatisticsService> factory =
+            host.CreateFactory<IStatisticsService>(ServiceEndpoints.StatisticsServicePath);
+        IStatisticsService service = factory.CreateChannel();
+
+        List<RankingEntry> entries = service.GetFriendsRanking(token);
+        ((IClientChannel)service).Close();
+        long bytes = BinaryPayloadSize.Measure(entries);
+
+        Assert.True(bytes < NetTcpLimits.MaxReceivedMessageSize);
+    }
+
+    [Fact]
+    public async Task GetFriends_RepresentativeDirectory_FitsReceiveQuotaOverNetTcp()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IFriendshipService> factory =
+            host.CreateFactory<IFriendshipService>(ServiceEndpoints.FriendshipServicePath);
+        IFriendshipService service = factory.CreateChannel();
+
+        List<FriendEntry> entries = service.GetFriends(token);
+        ((IClientChannel)service).Close();
+        long bytes = BinaryPayloadSize.Measure(entries);
+
+        Assert.True(bytes < NetTcpLimits.MaxReceivedMessageSize);
+    }
+
+    [Fact]
+    public async Task SearchPlayers_RepresentativeDirectory_FitsReceiveQuotaOverNetTcp()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IFriendshipService> factory =
+            host.CreateFactory<IFriendshipService>(ServiceEndpoints.FriendshipServicePath);
+        IFriendshipService service = factory.CreateChannel();
+
+        List<PlayerSearchEntry> entries = service.SearchPlayers("fixture", token);
+        ((IClientChannel)service).Close();
+        long bytes = BinaryPayloadSize.Measure(entries);
+
+        Assert.True(bytes < NetTcpLimits.MaxReceivedMessageSize);
+    }
+
+    [Fact]
+    public async Task GetBlockedPlayers_RepresentativeDirectory_FitsReceiveQuotaOverNetTcp()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IBlockedPlayerService> factory =
+            host.CreateFactory<IBlockedPlayerService>(ServiceEndpoints.BlockedPlayerServicePath);
+        IBlockedPlayerService service = factory.CreateChannel();
+
+        List<BlockedPlayerSummary> entries = service.GetBlockedPlayers(token);
+        ((IClientChannel)service).Close();
+        long bytes = BinaryPayloadSize.Measure(entries);
+
+        Assert.True(bytes < NetTcpLimits.MaxReceivedMessageSize);
+    }
+
+    [Fact]
+    public async Task GetBlockedPlayersPage_MultiplePages_ExcludesSizes()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IBlockedPlayerService> factory =
+            host.CreateFactory<IBlockedPlayerService>(ServiceEndpoints.BlockedPlayerServicePath);
+        IBlockedPlayerService service = factory.CreateChannel();
+        _ = service.GetBlockedPlayers(token);
+        List<BlockedPlayerSummary> received = new();
+        BlockedPlayersCursor? cursor = null;
+        List<int> sizes = new();
+        List<int> totals = new();
+        List<long> bytes = new();
+        do
+        {
+            BlockedPlayersPageRequest request = new() { Size = 3, Cursor = cursor };
+            DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> page =
+                service.GetBlockedPlayersPage(request, token);
+            sizes.Add(page.Items.Count);
+            received.AddRange(page.Items);
+            totals.Add(received.Count);
+            bytes.Add(BinaryPayloadSize.Measure(page));
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+        ((IClientChannel)service).Close();
+
+        Assert.DoesNotContain(sizes, size => size is < 1 or > 3);
+    }
+
+    [Fact]
+    public async Task GetBlockedPlayersPage_MultiplePages_ExcludesTotals()
     {
         await using LobbyHarness host = await LobbyHarness.StartAsync();
         string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
@@ -47,60 +237,88 @@ public sealed class DirectoryPayloadTests
         List<BlockedPlayerSummary> expected = service.GetBlockedPlayers(token);
         List<BlockedPlayerSummary> received = new();
         BlockedPlayersCursor? cursor = null;
+        List<int> sizes = new();
+        List<int> totals = new();
+        List<long> bytes = new();
         do
         {
             BlockedPlayersPageRequest request = new() { Size = 3, Cursor = cursor };
             DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> page =
                 service.GetBlockedPlayersPage(request, token);
-            Assert.InRange(page.Items.Count, 1, request.Size);
+            sizes.Add(page.Items.Count);
             received.AddRange(page.Items);
-            Assert.True(received.Count <= expected.Count);
-            Assert.True(BinaryPayloadSize.Measure(page) < DirectoryPageLimits.TargetPayloadBytes);
+            totals.Add(received.Count);
+            bytes.Add(BinaryPayloadSize.Measure(page));
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+        ((IClientChannel)service).Close();
+
+        Assert.DoesNotContain(totals, count => count > expected.Count);
+    }
+
+    [Fact]
+    public async Task GetBlockedPlayersPage_MultiplePages_ExcludesBytes()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IBlockedPlayerService> factory =
+            host.CreateFactory<IBlockedPlayerService>(ServiceEndpoints.BlockedPlayerServicePath);
+        IBlockedPlayerService service = factory.CreateChannel();
+        _ = service.GetBlockedPlayers(token);
+        List<BlockedPlayerSummary> received = new();
+        BlockedPlayersCursor? cursor = null;
+        List<int> sizes = new();
+        List<int> totals = new();
+        List<long> bytes = new();
+        do
+        {
+            BlockedPlayersPageRequest request = new() { Size = 3, Cursor = cursor };
+            DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> page =
+                service.GetBlockedPlayersPage(request, token);
+            sizes.Add(page.Items.Count);
+            received.AddRange(page.Items);
+            totals.Add(received.Count);
+            bytes.Add(BinaryPayloadSize.Measure(page));
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+        ((IClientChannel)service).Close();
+
+        Assert.DoesNotContain(bytes, size => size >= DirectoryPageLimits.TargetPayloadBytes);
+    }
+
+    [Fact]
+    public async Task GetBlockedPlayersPage_MultiplePages_MatchesPlayerId()
+    {
+        await using LobbyHarness host = await LobbyHarness.StartAsync();
+        string token = host.SeedRegisteredSession(DateTime.UtcNow.AddHours(1), false);
+        SeedDirectory(host, token);
+        using ChannelFactory<IBlockedPlayerService> factory =
+            host.CreateFactory<IBlockedPlayerService>(ServiceEndpoints.BlockedPlayerServicePath);
+        IBlockedPlayerService service = factory.CreateChannel();
+        List<BlockedPlayerSummary> expected = service.GetBlockedPlayers(token);
+        List<BlockedPlayerSummary> received = new();
+        BlockedPlayersCursor? cursor = null;
+        List<int> sizes = new();
+        List<int> totals = new();
+        List<long> bytes = new();
+        do
+        {
+            BlockedPlayersPageRequest request = new() { Size = 3, Cursor = cursor };
+            DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor> page =
+                service.GetBlockedPlayersPage(request, token);
+            sizes.Add(page.Items.Count);
+            received.AddRange(page.Items);
+            totals.Add(received.Count);
+            bytes.Add(BinaryPayloadSize.Measure(page));
             cursor = page.NextCursor;
         }
         while (cursor is not null);
         ((IClientChannel)service).Close();
 
         Assert.Equal(expected.Select(player => player.PlayerId), received.Select(player => player.PlayerId));
-    }
-
-    private void VerifyRanking(LobbyHarness host, string token)
-    {
-        using ChannelFactory<IStatisticsService> factory =
-            host.CreateFactory<IStatisticsService>(ServiceEndpoints.StatisticsServicePath);
-        IStatisticsService service = factory.CreateChannel();
-        List<RankingEntry> ranking = service.GetRanking(token);
-        List<RankingEntry> friends = service.GetFriendsRanking(token);
-        ((IClientChannel)service).Close();
-        Assert.Equal(50, ranking.Count);
-        Assert.Equal(FriendCount + 1, friends.Count);
-        MeasureList("Global ranking", ranking);
-        MeasureList("Friend ranking", friends);
-    }
-
-    private void VerifyFriendsAndSearch(LobbyHarness host, string token)
-    {
-        using ChannelFactory<IFriendshipService> factory =
-            host.CreateFactory<IFriendshipService>(ServiceEndpoints.FriendshipServicePath);
-        IFriendshipService service = factory.CreateChannel();
-        List<FriendEntry> friends = service.GetFriends(token);
-        List<PlayerSearchEntry> search = service.SearchPlayers("fixture", token);
-        ((IClientChannel)service).Close();
-        Assert.Equal(FriendCount, friends.Count);
-        Assert.Equal(20, search.Count);
-        MeasureList("Friends", friends);
-        MeasureList("Player search", search);
-    }
-
-    private void VerifyBlocked(LobbyHarness host, string token)
-    {
-        using ChannelFactory<IBlockedPlayerService> factory =
-            host.CreateFactory<IBlockedPlayerService>(ServiceEndpoints.BlockedPlayerServicePath);
-        IBlockedPlayerService service = factory.CreateChannel();
-        List<BlockedPlayerSummary> blocked = service.GetBlockedPlayers(token);
-        ((IClientChannel)service).Close();
-        Assert.Equal(BlockCount, blocked.Count);
-        MeasureList("Blocked players", blocked);
     }
 
     private void MeasureList<T>(string name, List<T> items)

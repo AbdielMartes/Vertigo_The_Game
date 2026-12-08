@@ -20,4 +20,7 @@ La ronda termina cuando alguien agota su mano o cuando todos los jugadores elegi
 
 ## Recompensa por ronda
 
+El jugador que agota su mano y cierra la ronda recibe 10 puntos de bonificación. El cierre por bloqueo global no
+otorga esa bonificación. Los puntos de bonificación se suman al marcador, sin aumentar la altura construida.
+
 Los jugadores elegibles con mayor altura construida durante la ronda reciben un comodín de inversión para la ronda siguiente. Si hay empate por la mayor altura, cada jugador elegible empatado recibe uno. La primera ronda empieza sin comodines de inversión y la última no genera recompensa. El comodín caduca al terminar la ronda en la que se puede usar y nunca se acumula ni se transfiere. Los dos reciclajes se restablecen al cambiar de ronda.

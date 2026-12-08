@@ -23,7 +23,14 @@ public sealed class ServiceCaller : IServiceCaller
         TArgument argument)
         where TChannel : class
     {
-        return CallCore(servicePath, operation, (argument, null, default));
+        return CallCore(servicePath, operation, (argument, null, default, true));
+    }
+
+    public ClientResult<TResult> CallWithoutDatabase<TChannel, TArgument, TResult>(
+        string servicePath, Func<TChannel, TArgument, TResult> operation, TArgument argument)
+        where TChannel : class
+    {
+        return CallCore(servicePath, operation, (argument, null, default, false));
     }
 
     public ClientResult<TResult> CallForSession<TChannel, TArgument, TResult>(
@@ -32,7 +39,7 @@ public sealed class ServiceCaller : IServiceCaller
         (TArgument Argument, string Token) request)
         where TChannel : class
     {
-        return CallCore(servicePath, operation, (request.Argument, request.Token ?? string.Empty, default));
+        return CallCore(servicePath, operation, (request.Argument, request.Token ?? string.Empty, default, true));
     }
 
     internal ClientResult<TResult> CallWithCancellation<TChannel, TArgument, TResult>(
@@ -40,13 +47,13 @@ public sealed class ServiceCaller : IServiceCaller
         (TArgument Argument, CancellationToken Cancellation) request)
         where TChannel : class
     {
-        return CallCore(servicePath, operation, (request.Argument, null, request.Cancellation));
+        return CallCore(servicePath, operation, (request.Argument, null, request.Cancellation, false));
     }
 
     private ClientResult<TResult> CallCore<TChannel, TArgument, TResult>(
         string servicePath,
         Func<TChannel, TArgument, TResult> operation,
-        (TArgument Argument, string? Token, CancellationToken Cancellation) request)
+        (TArgument Argument, string? Token, CancellationToken Cancellation, bool RequiresDatabase) request)
         where TChannel : class
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(servicePath);
@@ -62,6 +69,7 @@ public sealed class ServiceCaller : IServiceCaller
         {
             request.Cancellation.ThrowIfCancellationRequested();
             lease = _transport.Acquire(request.Token);
+            lease.EnsureAvailable(request.RequiresDatabase);
             IClientNetTcpTransport transport = lease.Transport;
             EndpointAddress endpoint = transport.CreateEndpoint(servicePath);
             NetTcpBinding binding = transport.CreateBinding();
@@ -78,16 +86,22 @@ public sealed class ServiceCaller : IServiceCaller
         {
             throw new OperationCanceledException(request.Cancellation);
         }
+        catch (ActiveServerConnection.ConfirmedOutage ex)
+        {
+            result = ClientResult<TResult>.TechnicalFailure(ex.Failure, wasRequestSuppressed: true);
+        }
         catch (FaultException<ServiceFault> ex) when (ex.Detail is { } detail
             && !string.IsNullOrWhiteSpace(detail.ErrorCode) && !string.IsNullOrWhiteSpace(detail.MessageKey))
         {
             result = detail.ErrorCode == ServiceErrorCodes.DependencyUnavailable
                 ? ClientResult<TResult>.TechnicalFailure(FailureKind.DependencyUnavailable)
                 : ClientResult<TResult>.BusinessFailure(detail.ErrorCode, detail.MessageKey);
+            lease?.ObserveFailure(result.Failure, isDuplex: false);
         }
         catch (Exception ex)
         {
             FailureKind failure = ClientDiagnostics.Log.RecordFailure(typeof(TChannel).Name, ex);
+            lease?.ObserveFailure(failure, isDuplex: false);
             result = ClientResult<TResult>.TechnicalFailure(failure);
         }
         finally

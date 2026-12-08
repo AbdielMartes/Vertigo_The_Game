@@ -11,7 +11,7 @@ public sealed class PersistentDuplexChannelTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
     [Fact]
-    public async Task GetChannel_ConcurrentRequestsForGeneration_ReuseOneChannel()
+    public async Task GetChannel_ConcurrentRequestsForGeneration_ReusesOpened()
     {
         ControlledTransport transport = new();
         var channels = Create(transport);
@@ -24,7 +24,30 @@ public sealed class PersistentDuplexChannelTests
         try
         {
             ILobbyService[] opened = await Task.WhenAll(first, second).WaitAsync(Deadline);
+
             Assert.Same(opened[0], opened[1]);
+        }
+        finally
+        {
+            channels.Shutdown();
+        }
+    }
+
+    [Fact]
+    public async Task GetChannel_ConcurrentRequestsForGeneration_MatchesOpens()
+    {
+        ControlledTransport transport = new();
+        var channels = Create(transport);
+        using TransportOperation lease = new(transport, null, 1);
+        Task<ILobbyService> first = Task.Run(() => channels.GetChannel(lease));
+        await transport.Entered.Task.WaitAsync(Deadline);
+        Task<ILobbyService> second = Task.Run(() => channels.GetChannel(lease));
+
+        transport.Resume.Set();
+        try
+        {
+            _ = await Task.WhenAll(first, second).WaitAsync(Deadline);
+
             Assert.Equal(1, transport.Opens);
         }
         finally
@@ -34,7 +57,7 @@ public sealed class PersistentDuplexChannelTests
     }
 
     [Fact]
-    public async Task Disconnect_DuringCreation_RejectsCandidateAndAllowsReplacement()
+    public async Task Disconnect_DuringCreation_ThrowsClientTransportConfigurationException()
     {
         ControlledTransport transport = new();
         var channels = Create(transport);
@@ -52,17 +75,64 @@ public sealed class PersistentDuplexChannelTests
         }
 
         await Assert.ThrowsAsync<ClientTransportConfigurationException>(() => pending.WaitAsync(Deadline));
+    }
+
+    [Fact]
+    public async Task Disconnect_DuringCreation_ReusesReadChannel()
+    {
+        ControlledTransport transport = new();
+        var channels = Create(transport);
+        using TransportOperation lease = new(transport, null, 1);
+        Task<ILobbyService> pending = Task.Run(() => channels.GetChannel(lease));
+        await transport.Entered.Task.WaitAsync(Deadline);
+
+        try
+        {
+            await Task.Run(() => channels.Disconnect(1)).WaitAsync(Deadline);
+        }
+        finally
+        {
+            transport.Resume.Set();
+        }
+
+        await Record.ExceptionAsync(() => pending.WaitAsync(Deadline));
         using TransportOperation next = new(transport, null, 2);
         ILobbyService replacement = channels.GetChannel(next);
         channels.Disconnect(1);
 
         Assert.Same(replacement, channels.ReadChannel());
-        Assert.Equal(2, transport.Opens);
-        channels.Shutdown();
     }
 
     [Fact]
-    public void GetChannel_FactoryConfigurationFails_AllowsAnotherAttempt()
+    public async Task Disconnect_DuringCreation_MatchesOpens()
+    {
+        ControlledTransport transport = new();
+        var channels = Create(transport);
+        using TransportOperation lease = new(transport, null, 1);
+        Task<ILobbyService> pending = Task.Run(() => channels.GetChannel(lease));
+        await transport.Entered.Task.WaitAsync(Deadline);
+
+        try
+        {
+            await Task.Run(() => channels.Disconnect(1)).WaitAsync(Deadline);
+        }
+        finally
+        {
+            transport.Resume.Set();
+        }
+
+        await Record.ExceptionAsync(() => pending.WaitAsync(Deadline));
+        using TransportOperation next = new(transport, null, 2);
+        _ = channels.GetChannel(next);
+        channels.Disconnect(1);
+
+        _ = channels.ReadChannel();
+
+        Assert.Equal(2, transport.Opens);
+    }
+
+    [Fact]
+    public void GetChannel_FactoryConfigurationFails_ThrowsInvalidOperationException()
     {
         ControlledTransport transport = new() { HasConfigurationFailure = true };
         transport.Resume.Set();
@@ -70,17 +140,70 @@ public sealed class PersistentDuplexChannelTests
         using TransportOperation lease = new(transport, null, 1);
 
         Assert.Throws<InvalidOperationException>(() => channels.GetChannel(lease));
-        Assert.Null(channels.ReadChannel());
-        Assert.Equal(CommunicationState.Closed, transport.Factory?.State);
-        transport.HasConfigurationFailure = false;
-
-        Assert.Same(channels.GetChannel(lease), channels.ReadChannel());
-        Assert.Equal(2, transport.Opens);
-        channels.Shutdown();
     }
 
     [Fact]
-    public void IsCurrentOrigin_ReplacedCallback_RejectsNotificationsFromDetachedChannel()
+    public void GetChannel_FactoryConfigurationFails_LeavesUnsetReadChannel()
+    {
+        ControlledTransport transport = new() { HasConfigurationFailure = true };
+        transport.Resume.Set();
+        var channels = Create(transport);
+        using TransportOperation lease = new(transport, null, 1);
+
+        Record.Exception(() => channels.GetChannel(lease));
+
+        Assert.Null(channels.ReadChannel());
+    }
+
+    [Fact]
+    public void GetChannel_FactoryConfigurationFails_MatchesFactory()
+    {
+        ControlledTransport transport = new() { HasConfigurationFailure = true };
+        transport.Resume.Set();
+        var channels = Create(transport);
+        using TransportOperation lease = new(transport, null, 1);
+
+        Record.Exception(() => channels.GetChannel(lease));
+        _ = channels.ReadChannel();
+
+        Assert.Equal(CommunicationState.Closed, transport.Factory?.State);
+    }
+
+    [Fact]
+    public void GetChannel_FactoryConfigurationFails_ReusesReadChannel()
+    {
+        ControlledTransport transport = new() { HasConfigurationFailure = true };
+        transport.Resume.Set();
+        var channels = Create(transport);
+        using TransportOperation lease = new(transport, null, 1);
+
+        Record.Exception(() => channels.GetChannel(lease));
+        _ = channels.ReadChannel();
+        transport.HasConfigurationFailure = false;
+
+        Assert.Same(channels.GetChannel(lease), channels.ReadChannel());
+    }
+
+    [Fact]
+    public void GetChannel_FactoryConfigurationFails_MatchesOpens()
+    {
+        ControlledTransport transport = new() { HasConfigurationFailure = true };
+        transport.Resume.Set();
+        var channels = Create(transport);
+        using TransportOperation lease = new(transport, null, 1);
+
+        Record.Exception(() => channels.GetChannel(lease));
+        _ = channels.ReadChannel();
+        transport.HasConfigurationFailure = false;
+
+        _ = channels.GetChannel(lease);
+        _ = channels.ReadChannel();
+
+        Assert.Equal(2, transport.Opens);
+    }
+
+    [Fact]
+    public void IsCurrentOrigin_ReplacedCallback_HasOneOrigins()
     {
         ControlledTransport transport = new();
         transport.Resume.Set();
@@ -90,14 +213,82 @@ public sealed class PersistentDuplexChannelTests
         using TransportOperation lease = new(transport, null);
         channels.GetChannel(lease);
         LobbyCallbackHandler previous = Assert.Single(origins);
+
+        LobbyCallbackHandler RecordOrigin(long? generation)
+        {
+            LobbyCallbackHandler callback = new(generation);
+            origins.Add(callback);
+            return callback;
+        }
+    }
+
+    [Fact]
+    public void IsCurrentOrigin_ReplacedCallback_ConfirmsIsCurrentOrigin()
+    {
+        ControlledTransport transport = new();
+        transport.Resume.Set();
+        List<LobbyCallbackHandler> origins = new();
+        PersistentDuplexChannel<ILobbyService, LobbyCallbackHandler> channels =
+            new(transport, (ServiceEndpoints.LobbyServicePath, RecordOrigin, null));
+        using TransportOperation lease = new(transport, null);
+        channels.GetChannel(lease);
+        LobbyCallbackHandler previous = origins.First();
+
         Assert.True(channels.IsCurrentOrigin(previous));
+
+        LobbyCallbackHandler RecordOrigin(long? generation)
+        {
+            LobbyCallbackHandler callback = new(generation);
+            origins.Add(callback);
+            return callback;
+        }
+    }
+
+    [Fact]
+    public void IsCurrentOrigin_ReplacedCallback_RejectsIsCurrentOrigin()
+    {
+        ControlledTransport transport = new();
+        transport.Resume.Set();
+        List<LobbyCallbackHandler> origins = new();
+        PersistentDuplexChannel<ILobbyService, LobbyCallbackHandler> channels =
+            new(transport, (ServiceEndpoints.LobbyServicePath, RecordOrigin, null));
+        using TransportOperation lease = new(transport, null);
+        channels.GetChannel(lease);
+        LobbyCallbackHandler previous = origins.First();
+        _ = channels.IsCurrentOrigin(previous);
 
         channels.Disconnect(null);
         channels.GetChannel(lease);
 
         Assert.False(channels.IsCurrentOrigin(previous));
+
+        LobbyCallbackHandler RecordOrigin(long? generation)
+        {
+            LobbyCallbackHandler callback = new(generation);
+            origins.Add(callback);
+            return callback;
+        }
+    }
+
+    [Fact]
+    public void IsCurrentOrigin_ReplacedCallback_ConfirmsChannelsIsCurrentOrigin()
+    {
+        ControlledTransport transport = new();
+        transport.Resume.Set();
+        List<LobbyCallbackHandler> origins = new();
+        PersistentDuplexChannel<ILobbyService, LobbyCallbackHandler> channels =
+            new(transport, (ServiceEndpoints.LobbyServicePath, RecordOrigin, null));
+        using TransportOperation lease = new(transport, null);
+        channels.GetChannel(lease);
+        LobbyCallbackHandler previous = origins.First();
+        _ = channels.IsCurrentOrigin(previous);
+
+        channels.Disconnect(null);
+        channels.GetChannel(lease);
+
+        _ = channels.IsCurrentOrigin(previous);
+
         Assert.True(channels.IsCurrentOrigin(origins[1]));
-        channels.Shutdown();
 
         LobbyCallbackHandler RecordOrigin(long? generation)
         {

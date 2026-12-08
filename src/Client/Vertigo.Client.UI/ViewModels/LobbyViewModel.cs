@@ -45,7 +45,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
     private bool _isMatchStarted;
     private bool _disposed;
     private bool _isRefreshingInvalidPreparation;
-    private bool _closedWaitingRoom;
+    private string? _waitingRoomExitMessage;
     private long _lobbyGeneration;
     private int _capacity;
     private bool _isPublicRoom;
@@ -63,6 +63,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
     public ObservableCollection<Guid> ReadyPlayerIds { get; } = new();
 
     internal string? LastJoinErrorCode { get; private set; }
+    internal bool WasJoinOutcomeUnconfirmed { get; private set; }
 
     public IAsyncRelayCommand SendMessageCommand { get; }
     public IAsyncRelayCommand LeaveCommand { get; }
@@ -192,8 +193,9 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         }
     }
 
-    public bool CanPrepare => !IsBusy && !IsMatchStarted;
-    public bool CanStart => CanPrepare && IsHost && Members.Count >= MinimumPlayersToStart
+    public bool CanPrepare => !IsBusy && !IsMatchStarted && !IsRecoveryRequired;
+    public bool CanStart => CanPrepare && IsHost && _disconnectedPlayers.Count == 0
+        && Members.Count >= MinimumPlayersToStart
         && Members.All(member => ReadyPlayerIds.Contains(member.PlayerId));
 
     public string RoomTitleText => _text.Get("Room.Title");
@@ -237,8 +239,10 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         _lobbyClient.MessageReceived += HandleLobbyMessageReceived;
         _lobbyClient.PreparationChanged += HandleLobbyPreparationChanged;
         _lobbyClient.StateInvalidated += HandleLobbyStateInvalidated;
+        _lobbyClient.ConnectionLost += HandleLobbyConnectionLost;
         SendMessageCommand = new AsyncRelayCommand(SendMessageAsync, CanSendMessage);
         LeaveCommand = new AsyncRelayCommand(LeaveAsync);
+        RecoverLobbyCommand = new AsyncRelayCommand(RecoverLobbyAsync);
         ToggleReadyCommand = new AsyncRelayCommand(ToggleReadyAsync);
         StartMatchCommand = new AsyncRelayCommand(StartMatchAsync);
     }
@@ -263,12 +267,14 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         return succeeded;
     }
 
-    public async Task<bool> JoinAsync(string code, long? expectedGeneration = null, Func<bool>? isActive = null)
+    public async Task<bool> JoinAsync(string code, long? expectedGeneration = null, Func<bool>? isActive = null,
+        bool requiresMembership = false)
     {
         bool succeeded = false;
         if (!IsBusy && string.IsNullOrEmpty(LobbyCode))
         {
             LastJoinErrorCode = null;
+            WasJoinOutcomeUnconfirmed = false;
             long? session = expectedGeneration ?? _playerSession.Generation;
             if (session is null)
             {
@@ -280,7 +286,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             }
             else if (_playerSession.IsCurrent(session.Value))
             {
-                succeeded = await JoinForSessionAsync(session.Value, code, isActive);
+                succeeded = await JoinForSessionAsync(session.Value, code, (isActive, requiresMembership));
             }
         }
 
@@ -295,7 +301,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             return;
         }
         UpdateInviteRoom();
-        ErrorMessage = string.Empty;
+        ErrorMessage = IsRecoveryRequired ? _text.Get("Lobby.ConnectionLost") : string.Empty;
     }
 
     public void OnNavigatedFrom()
@@ -309,7 +315,9 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
 
     public void ResetState()
     {
-        _closedWaitingRoom = false;
+        _waitingRoomExitMessage = null;
+        _disconnectedPlayers.Clear();
+        IsRecoveryRequired = false;
         InvitePicker?.SetRoom(null);
         _lobbyGeneration++;
         IsBusy = false;
@@ -334,11 +342,11 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         OnPropertyChanged(nameof(IsReady));
     }
 
-    internal bool ConsumeWaitingRoomClosure()
+    internal string? TakeWaitingRoomExitMessage()
     {
-        bool wasClosed = _closedWaitingRoom;
-        _closedWaitingRoom = false;
-        return wasClosed;
+        string? message = _waitingRoomExitMessage;
+        _waitingRoomExitMessage = null;
+        return message;
     }
 
     public void Dispose()
@@ -355,6 +363,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         _lobbyClient.MessageReceived -= HandleLobbyMessageReceived;
         _lobbyClient.PreparationChanged -= HandleLobbyPreparationChanged;
         _lobbyClient.StateInvalidated -= HandleLobbyStateInvalidated;
+        _lobbyClient.ConnectionLost -= HandleLobbyConnectionLost;
     }
 
     private void HandleMembersCollectionChanged(object? sender,
@@ -410,7 +419,8 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         return succeeded;
     }
 
-    private async Task<bool> JoinForSessionAsync(long session, string code, Func<bool>? isActive)
+    private async Task<bool> JoinForSessionAsync(long session, string code,
+        (Func<bool>? IsActive, bool RequiresMembership) request)
     {
         bool succeeded = false;
         IsBusy = true;
@@ -418,8 +428,9 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         try
         {
             LobbyAdmission admission = await Task.Run(() => _playerSession.RunWithToken(session,
-                    token => _lobbyClient.JoinLobby(code.Trim(), token)));
-            if (IsCurrentSession(session) && (isActive?.Invoke() ?? true))
+                    token => request.RequiresMembership
+                        ? _lobbyClient.RecoverLobby(code.Trim(), token) : _lobbyClient.JoinLobby(code.Trim(), token)));
+            if (IsCurrentSession(session) && (request.IsActive?.Invoke() ?? true))
             {
                 Members.Clear();
                 _chatTimeline.Clear();
@@ -439,9 +450,10 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         }
         catch (Exception ex)
         {
-            if (isActive?.Invoke() ?? true)
+            if (request.IsActive?.Invoke() ?? true)
             {
                 LastJoinErrorCode = (ex as FaultException<ServiceFault>)?.Detail?.ErrorCode;
+                WasJoinOutcomeUnconfirmed = CommunicationFailureClassifier.HasUnconfirmedOutcome(ex);
                 HandleServiceFailure(ex, session, "Lobby.JoinFailed");
             }
         }
@@ -453,7 +465,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         return succeeded;
     }
 
-    private async Task RefreshPreparationAsync(long session)
+    private async Task<bool> RefreshPreparationAsync(long session)
     {
         string code = LobbyCode;
         long generation = _lobbyGeneration;
@@ -461,13 +473,13 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         {
             LobbyPreparation preparation = await Task.Run(() => _playerSession.RunWithToken(session,
                     token => _lobbyClient.GetPreparation(code, token)));
-            if (generation == _lobbyGeneration && IsCurrentSession(session) && string.Equals(LobbyCode, code,
-                StringComparison.OrdinalIgnoreCase))
+            if (CanApplyReadPreparation(preparation, (session, generation, code)))
             {
                 ApplyPreparation(preparation);
+                return true;
             }
         }
-        catch (Exception ex) when (ex is FaultException || CommunicationFailureClassifier.IsTransportFailure(ex))
+        catch (Exception ex)
         {
             if (generation == _lobbyGeneration && IsCurrentSession(session))
             {
@@ -482,47 +494,69 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
                 }
             }
         }
+        return false;
     }
 
-    private async Task ToggleReadyAsync()
+    private bool CanApplyReadPreparation(LobbyPreparation reply, (long Session, long Generation, string Code) read)
     {
-        if (IsBusy || string.IsNullOrEmpty(LobbyCode) || IsMatchStarted)
+        return read.Generation == _lobbyGeneration && IsCurrentSession(read.Session)
+            && string.Equals(LobbyCode, read.Code, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(reply.LobbyCode, read.Code, StringComparison.OrdinalIgnoreCase)
+            && LobbyPreparationRules.IsValid(reply);
+    }
+
+    private Task ToggleReadyAsync()
+    {
+        if (!CanPrepare || string.IsNullOrEmpty(LobbyCode))
         {
-            return;
+            return Task.CompletedTask;
         }
-        long? session = _playerSession.Generation;
-        if (session is null)
+
+        if (_playerSession.Generation is not long session)
         {
             _coordinator.Invalidate();
+            return Task.CompletedTask;
         }
-        else
+
+        return ChangeReadyAsync(session, (_lobbyGeneration, LobbyCode, !IsReady));
+    }
+
+    private async Task ChangeReadyAsync(long session, (long Generation, string Code, bool IsReady) request)
+    {
+        IsBusy = true;
+        ErrorMessage = string.Empty;
+        try
         {
-            IsBusy = true;
-            ErrorMessage = string.Empty;
-            long generation = _lobbyGeneration;
-            string code = LobbyCode;
-            bool ready = !IsReady;
-            try
+            LobbyPreparation preparation = await Task.Run(() => _playerSession.RunWithToken(session,
+                token => _lobbyClient.SetReady(request.Code, request.IsReady, token)));
+            if (IsCurrentWaitingLobby(session, request.Generation))
             {
-                LobbyPreparation preparation = await Task.Run(() => _playerSession.RunWithToken(session,
-                    token => _lobbyClient.SetReady(code, ready, token)));
-                if (generation == _lobbyGeneration && IsCurrentSession(session) && string.Equals(LobbyCode, code,
-                    StringComparison.OrdinalIgnoreCase))
-                {
-                    ApplyPreparation(preparation);
-                }
+                ApplyPreparation(preparation);
             }
-            catch (Exception ex)
+        }
+        catch (Exception ex)
+        {
+            if (request.Generation == _lobbyGeneration)
             {
-                if (generation == _lobbyGeneration)
-                {
-                    HandleServiceFailure(ex, session.Value, "Lobby.ReadyFailed");
-                }
+                await RecoverMutationOutcomeAsync(ex, session, "Lobby.ReadyFailed");
+                ClearConfirmedReadyError(ex, request);
             }
-            finally
+        }
+        finally
+        {
+            if (request.Generation == _lobbyGeneration)
             {
                 EndOperation(session);
             }
+        }
+    }
+
+    private void ClearConfirmedReadyError(Exception exception, (long Generation, string Code, bool IsReady) request)
+    {
+        if (IsReady == request.IsReady && request.Generation == _lobbyGeneration
+            && CommunicationFailureClassifier.HasUnconfirmedOutcome(exception) && !IsRecoveryRequired)
+        {
+            ErrorMessage = string.Empty;
         }
     }
 
@@ -557,12 +591,15 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             {
                 if (generation == _lobbyGeneration)
                 {
-                    HandleServiceFailure(ex, session.Value, "Lobby.StartFailed");
+                    await RecoverMutationOutcomeAsync(ex, session.Value, "Lobby.StartFailed");
                 }
             }
             finally
             {
-                EndOperation(session);
+                if (generation == _lobbyGeneration)
+                {
+                    EndOperation(session);
+                }
             }
         }
     }
@@ -599,9 +636,9 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             {
                 LobbyPreparation? preparation = await Task.Run(() => _playerSession.RunWithToken(session,
                     token => _lobbyClient.GetCurrentLobby(token)));
-                if (preparation is not null && generation == _lobbyGeneration && IsCurrentSession(session))
+                if (generation == _lobbyGeneration && IsCurrentSession(session))
                 {
-                    ApplyPreparation(preparation);
+                    ApplyRefreshedMembership(preparation);
                 }
             }
             catch (Exception ex)
@@ -618,6 +655,18 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
                     _isRefreshingInvalidPreparation = false;
                 }
             }
+        }
+    }
+
+    private void ApplyRefreshedMembership(LobbyPreparation? preparation)
+    {
+        if (preparation is null && IsRecoveryRequired)
+        {
+            ReturnFromClosedRoom("Lobby.RecoveryUnavailable");
+        }
+        else if (preparation is not null)
+        {
+            ApplyPreparation(preparation);
         }
     }
 
@@ -640,6 +689,8 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             return;
         }
         ReceiveParticipantHistory(preparation.ParticipantHistory);
+        _disconnectedPlayers.Clear();
+        _disconnectedPlayers.UnionWith(preparation.DisconnectedPlayerIds);
         HostPlayerId = preparation.HostPlayerId;
         IsMatchStarted = preparation.IsInGame;
         ReadyPlayerIds.Clear();
@@ -681,7 +732,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
 
     private bool CanSendMessage()
     {
-        return !IsBusy && !IsMatchStarted && !string.IsNullOrEmpty(LobbyCode) && _messageValidation.IsValid;
+        return CanPrepare && !string.IsNullOrEmpty(LobbyCode) && _messageValidation.IsValid;
     }
 
     private async Task SendMessageAsync()
@@ -726,7 +777,8 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
                 }
                 else
                 {
-                    _chatError = _errors.FromException(ex, "Lobby.MessageFailed");
+                    _chatError = CommunicationFailureClassifier.HasUnconfirmedOutcome(ex)
+                        ? _text.Get("Lobby.ChatOutcomeUnknown") : _errors.FromException(ex, "Lobby.MessageFailed");
                 }
             }
         }
@@ -763,7 +815,8 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
 
             if (!result.IsSuccess || !result.Value)
             {
-                _chatError = _errors.FromResult(result, "Lobby.MessageFailed");
+                _chatError = result.HasUnconfirmedOutcome
+                    ? _text.Get("Lobby.ChatOutcomeUnknown") : _errors.FromResult(result, "Lobby.MessageFailed");
             }
             else if (_messageRevision == sent.Draft)
             {
@@ -807,12 +860,15 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             {
                 if (generation == _lobbyGeneration)
                 {
-                    HandleServiceFailure(ex, session.Value, "Lobby.LeaveFailed");
+                    await RecoverLeaveOutcomeAsync(ex, (session.Value, generation, lobbyCode));
                 }
             }
             finally
             {
-                EndOperation(session);
+                if (generation == _lobbyGeneration)
+                {
+                    EndOperation(session);
+                }
             }
         }
     }
@@ -904,14 +960,14 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         });
     }
 
-    private void ReturnFromClosedRoom()
+    private void ReturnFromClosedRoom(string message = "Lobby.WaitingRoomClosed")
     {
         if (!IsMatchStarted && _navigation.CurrentPage == NavigationPage.Lobby
             && _playerSession.Generation is long session)
         {
             _lobbyClient.Disconnect(session);
             ResetState();
-            _closedWaitingRoom = true;
+            _waitingRoomExitMessage = message;
             _navigation.NavigateTo(NavigationPage.Play);
         }
     }
@@ -967,8 +1023,15 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         foreach (LobbyMember member in Members)
         {
             bool host = member.PlayerId == HostPlayerId;
-            bool ready = ReadyPlayerIds.Contains(member.PlayerId);
+            bool disconnected = _disconnectedPlayers.Contains(member.PlayerId);
+            bool ready = !disconnected && ReadyPlayerIds.Contains(member.PlayerId);
             string role = member.IsGuest ? "Room.Guest" : "Room.Player";
+            string readiness = ready ? "Room.Ready" : "Room.NotReady";
+            if (disconnected)
+            {
+                readiness = "Lobby.ParticipantDisconnected";
+            }
+
             MemberRows.Add(new LobbyMemberRow
             {
                 Username = member.Username,
@@ -977,7 +1040,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
                 IsHost = host,
                 IsSelf = member.PlayerId == activePlayer,
                 SelfText = member.PlayerId == activePlayer ? _text.Get("Room.Self") : string.Empty,
-                ReadyText = _text.Get(ready ? "Room.Ready" : "Room.NotReady"),
+                ReadyText = _text.Get(readiness),
                 IsReady = ready
             });
         }
@@ -990,7 +1053,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
     private void UpdateInviteRoom()
     {
         bool available = !_disposed && _navigation.CurrentPage == NavigationPage.Lobby
-            && !IsMatchStarted && HasFreePlaces;
+            && !IsMatchStarted && !IsRecoveryRequired && HasFreePlaces;
         InvitePicker?.SetRoom(available ? LobbyCode : null);
     }
 

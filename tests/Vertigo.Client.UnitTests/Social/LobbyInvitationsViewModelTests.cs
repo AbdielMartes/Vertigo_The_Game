@@ -140,7 +140,34 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Fact]
-    public async Task AcceptInvitation_StaleResponse_DoesNotNavigateOrRemove()
+    public async Task AcceptInvitation_StaleResponse_ConfirmsWait()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Social);
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        using ManualResetEventSlim started = new(false);
+        using ManualResetEventSlim release = new(false);
+        test.LobbyClient.OnJoin = _ =>
+        {
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("Synchronization timeout");
+            }
+            return new LobbyAdmission { LobbyCode = "AAAAAA", HostPlayerId = Guid.NewGuid() };
+        };
+
+        var pending = test.Invitations.AcceptInvitationAsync("AAAAAA");
+
+        bool reached = started.Wait(TimeSpan.FromSeconds(5));
+        release.Set();
+        await pending;
+
+        Assert.True(reached);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_StaleResponse_RejectsResult()
     {
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Social);
@@ -158,7 +185,7 @@ public sealed class LobbyInvitationsViewModelTests
         };
 
         Task<bool> pending = test.Invitations.AcceptInvitationAsync("AAAAAA");
-        Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
+        _ = started.Wait(TimeSpan.FromSeconds(5));
         try
         {
             test.PlayerSession.SetSession(new UserSession
@@ -177,12 +204,192 @@ public sealed class LobbyInvitationsViewModelTests
         bool result = await pending;
 
         Assert.False(result);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_StaleResponse_HasOnePendingInvitations()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Social);
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        using ManualResetEventSlim started = new(false);
+        using ManualResetEventSlim release = new(false);
+        test.LobbyClient.OnJoin = _ =>
+        {
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("Synchronization timeout");
+            }
+            return new LobbyAdmission { LobbyCode = "AAAAAA", HostPlayerId = Guid.NewGuid() };
+        };
+
+        Task<bool> pending = test.Invitations.AcceptInvitationAsync("AAAAAA");
+        _ = started.Wait(TimeSpan.FromSeconds(5));
+        try
+        {
+            test.PlayerSession.SetSession(new UserSession
+            {
+                PlayerId = Guid.NewGuid(),
+                Username = "replacement",
+                Token = "replacement-token",
+                ExpiresAt = DateTime.UtcNow.AddHours(1),
+                IsGuest = false
+            });
+        }
+        finally
+        {
+            release.Set();
+        }
+        _ = await pending;
+
         Assert.Single(test.Invitations.PendingInvitations);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_StaleResponse_MatchesCurrentPage()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Social);
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        using ManualResetEventSlim started = new(false);
+        using ManualResetEventSlim release = new(false);
+        test.LobbyClient.OnJoin = _ =>
+        {
+            started.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("Synchronization timeout");
+            }
+            return new LobbyAdmission { LobbyCode = "AAAAAA", HostPlayerId = Guid.NewGuid() };
+        };
+
+        Task<bool> pending = test.Invitations.AcceptInvitationAsync("AAAAAA");
+        _ = started.Wait(TimeSpan.FromSeconds(5));
+        try
+        {
+            test.PlayerSession.SetSession(new UserSession
+            {
+                PlayerId = Guid.NewGuid(),
+                Username = "replacement",
+                Token = "replacement-token",
+                ExpiresAt = DateTime.UtcNow.AddHours(1),
+                IsGuest = false
+            });
+        }
+        finally
+        {
+            release.Set();
+        }
+        _ = await pending;
+
         Assert.Equal(NavigationPage.Social, test.Navigator.CurrentPage);
     }
 
     [Fact]
-    public async Task DeclineInvitation_NewSessionDuringMutation_DiscardsReplyAndSkipsRefresh()
+    public async Task AcceptInvitation_NavigationClosesView_MatchesPending()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Social);
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        using ManualResetEventSlim release = new();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        test.LobbyClient.OnJoin = _ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("Test synchronization timed out.");
+            }
+            return new LobbyAdmission { LobbyCode = "AAAAAA" };
+        };
+        Task<bool> pending = test.Invitations.AcceptInvitationAsync("AAAAAA");
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            test.Invitations.Reset();
+            test.Navigator.NavigateTo(NavigationPage.Home);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        Assert.False(await pending);
+    }
+
+    [Fact]
+    public async Task AcceptInvitation_NavigationClosesView_MatchesCurrentPage()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Social);
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        using ManualResetEventSlim release = new();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        test.LobbyClient.OnJoin = _ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("Test synchronization timed out.");
+            }
+            return new LobbyAdmission { LobbyCode = "AAAAAA" };
+        };
+        Task<bool> pending = test.Invitations.AcceptInvitationAsync("AAAAAA");
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            test.Invitations.Reset();
+            test.Navigator.NavigateTo(NavigationPage.Home);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        _ = await pending;
+
+        Assert.Equal(NavigationPage.Home, test.Navigator.CurrentPage);
+    }
+
+    [Fact]
+    public async Task DeclineInvitation_NewSessionDuringMutation_RejectsCanExecute()
+    {
+        TimeSpan deadline = TimeSpan.FromSeconds(5);
+        TestContext test = Create();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        int calls = 0;
+        test.InvitationClient.OnDecline = () =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            if (!release.Wait(deadline))
+            {
+                throw new TimeoutException();
+            }
+
+            return ClientResult<bool>.Success(true);
+        };
+
+        test.Invitations.DeclinedCode = "AAAAAA";
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        _ = test.Invitations.DeclineCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(deadline);
+        try
+        {
+            Assert.False(test.Invitations.DeclineCommand.CanExecute(null));
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
+    public async Task DeclineInvitation_NewSessionDuringMutation_RejectsIsBusy()
     {
         TimeSpan deadline = TimeSpan.FromSeconds(5);
         TestContext test = Create();
@@ -207,7 +414,7 @@ public sealed class LobbyInvitationsViewModelTests
         await entered.Task.WaitAsync(deadline);
         try
         {
-            Assert.False(test.Invitations.DeclineCommand.CanExecute(null));
+            _ = test.Invitations.DeclineCommand.CanExecute(null);
             test.PlayerSession.SetSession(new UserSession
             {
                 PlayerId = Guid.NewGuid(), Username = "replacement", Token = "replacement-token",
@@ -222,21 +429,227 @@ public sealed class LobbyInvitationsViewModelTests
         }
 
         await pending.WaitAsync(deadline);
+
         Assert.False(test.Invitations.IsBusy);
-        Assert.Equal(1, calls);
-        Assert.Equal(0, test.InvitationClient.Refreshes);
-        Assert.Equal("BBBBBB", Assert.Single(test.Invitations.PendingInvitations).LobbyCode);
     }
 
     [Fact]
-    public async Task Play_AccountChanged_UpdatesCreationAndPreservesGuestJoin()
+    public async Task DeclineInvitation_NewSessionDuringMutation_MatchesCalls()
+    {
+        TimeSpan deadline = TimeSpan.FromSeconds(5);
+        TestContext test = Create();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        int calls = 0;
+        test.InvitationClient.OnDecline = () =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            if (!release.Wait(deadline))
+            {
+                throw new TimeoutException();
+            }
+
+            return ClientResult<bool>.Success(true);
+        };
+
+        test.Invitations.DeclinedCode = "AAAAAA";
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        Task pending = test.Invitations.DeclineCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(deadline);
+        try
+        {
+            _ = test.Invitations.DeclineCommand.CanExecute(null);
+            test.PlayerSession.SetSession(new UserSession
+            {
+                PlayerId = Guid.NewGuid(), Username = "replacement", Token = "replacement-token",
+                ExpiresAt = DateTime.UtcNow.AddHours(1)
+            });
+            test.Invitations.Reset();
+            test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await pending.WaitAsync(deadline);
+
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task DeclineInvitation_NewSessionDuringMutation_MatchesRefreshes()
+    {
+        TimeSpan deadline = TimeSpan.FromSeconds(5);
+        TestContext test = Create();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        int calls = 0;
+        test.InvitationClient.OnDecline = () =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            if (!release.Wait(deadline))
+            {
+                throw new TimeoutException();
+            }
+
+            return ClientResult<bool>.Success(true);
+        };
+
+        test.Invitations.DeclinedCode = "AAAAAA";
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        Task pending = test.Invitations.DeclineCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(deadline);
+        try
+        {
+            _ = test.Invitations.DeclineCommand.CanExecute(null);
+            test.PlayerSession.SetSession(new UserSession
+            {
+                PlayerId = Guid.NewGuid(), Username = "replacement", Token = "replacement-token",
+                ExpiresAt = DateTime.UtcNow.AddHours(1)
+            });
+            test.Invitations.Reset();
+            test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await pending.WaitAsync(deadline);
+
+        Assert.Equal(0, test.InvitationClient.Refreshes);
+    }
+
+    [Fact]
+    public async Task DeclineInvitation_NewSessionDuringMutation_MatchesLobbyCode()
+    {
+        TimeSpan deadline = TimeSpan.FromSeconds(5);
+        TestContext test = Create();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        int calls = 0;
+        test.InvitationClient.OnDecline = () =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            if (!release.Wait(deadline))
+            {
+                throw new TimeoutException();
+            }
+
+            return ClientResult<bool>.Success(true);
+        };
+
+        test.Invitations.DeclinedCode = "AAAAAA";
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        Task pending = test.Invitations.DeclineCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(deadline);
+        try
+        {
+            _ = test.Invitations.DeclineCommand.CanExecute(null);
+            test.PlayerSession.SetSession(new UserSession
+            {
+                PlayerId = Guid.NewGuid(), Username = "replacement", Token = "replacement-token",
+                ExpiresAt = DateTime.UtcNow.AddHours(1)
+            });
+            test.Invitations.Reset();
+            test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await pending.WaitAsync(deadline);
+
+        Assert.Equal("BBBBBB", test.Invitations.PendingInvitations.First().LobbyCode);
+    }
+
+    [Fact]
+    public async Task DeclineInvitation_NewSessionDuringMutation_HasOnePendingInvitations()
+    {
+        TimeSpan deadline = TimeSpan.FromSeconds(5);
+        TestContext test = Create();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        int calls = 0;
+        test.InvitationClient.OnDecline = () =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            if (!release.Wait(deadline))
+            {
+                throw new TimeoutException();
+            }
+
+            return ClientResult<bool>.Success(true);
+        };
+
+        test.Invitations.DeclinedCode = "AAAAAA";
+        test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "AAAAAA" });
+        Task pending = test.Invitations.DeclineCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(deadline);
+        try
+        {
+            _ = test.Invitations.DeclineCommand.CanExecute(null);
+            test.PlayerSession.SetSession(new UserSession
+            {
+                PlayerId = Guid.NewGuid(), Username = "replacement", Token = "replacement-token",
+                ExpiresAt = DateTime.UtcNow.AddHours(1)
+            });
+            test.Invitations.Reset();
+            test.Invitations.PendingInvitations.Add(new LobbyInvitationEntry { LobbyCode = "BBBBBB" });
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await pending.WaitAsync(deadline);
+
+        Assert.Single(test.Invitations.PendingInvitations);
+    }
+
+    [Fact]
+    public async Task Play_AccountChanged_ConfirmsCanCreateLobby()
     {
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Play);
         test.Play.OnNavigatedTo();
+
         Assert.True(test.Play.CanCreateLobby);
+    }
+
+    [Fact]
+    public async Task Play_AccountChanged_RejectsShowCreationNotice()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.OnNavigatedTo();
+
         Assert.False(test.Play.ShowCreationNotice);
+    }
+
+    [Fact]
+    public async Task Play_AccountChanged_ConfirmsCanExecute()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.OnNavigatedTo();
+
         Assert.True(test.Play.CreateCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Play_AccountChanged_RejectsCanCreateLobby()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.OnNavigatedTo();
+        _ = test.Play.CreateCommand.CanExecute(null);
 
         test.Play.OnNavigatedFrom();
         test.PlayerSession.SetSession(new UserSession
@@ -247,30 +660,213 @@ public sealed class LobbyInvitationsViewModelTests
         test.Play.OnNavigatedTo();
 
         Assert.False(test.Play.CanCreateLobby);
+    }
+
+    [Fact]
+    public async Task Play_AccountChanged_ConfirmsShowCreationNotice()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.OnNavigatedTo();
+        _ = test.Play.CreateCommand.CanExecute(null);
+
+        test.Play.OnNavigatedFrom();
+        test.PlayerSession.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "guest", Token = "guest-token",
+            ExpiresAt = DateTime.UtcNow.AddHours(1), IsGuest = true
+        });
+        test.Play.OnNavigatedTo();
+
         Assert.True(test.Play.ShowCreationNotice);
+    }
+
+    [Fact]
+    public async Task Play_AccountChanged_RejectsCanExecute()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.OnNavigatedTo();
+        _ = test.Play.CreateCommand.CanExecute(null);
+
+        test.Play.OnNavigatedFrom();
+        test.PlayerSession.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "guest", Token = "guest-token",
+            ExpiresAt = DateTime.UtcNow.AddHours(1), IsGuest = true
+        });
+        test.Play.OnNavigatedTo();
+
         Assert.False(test.Play.CreateCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Play_AccountChanged_MatchesCreations()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.OnNavigatedTo();
+        _ = test.Play.CreateCommand.CanExecute(null);
+
+        test.Play.OnNavigatedFrom();
+        test.PlayerSession.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "guest", Token = "guest-token",
+            ExpiresAt = DateTime.UtcNow.AddHours(1), IsGuest = true
+        });
+        test.Play.OnNavigatedTo();
+        _ = test.Play.CreateCommand.CanExecute(null);
         await test.Play.CreateCommand.ExecuteAsync(null);
+
         Assert.Equal(0, test.LobbyClient.Creations);
+    }
+
+    [Fact]
+    public async Task Play_AccountChanged_MatchesJoins()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.OnNavigatedTo();
+        _ = test.Play.CreateCommand.CanExecute(null);
+
+        test.Play.OnNavigatedFrom();
+        test.PlayerSession.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "guest", Token = "guest-token",
+            ExpiresAt = DateTime.UtcNow.AddHours(1), IsGuest = true
+        });
+        test.Play.OnNavigatedTo();
+        _ = test.Play.CreateCommand.CanExecute(null);
+        await test.Play.CreateCommand.ExecuteAsync(null);
 
         test.Play.LobbyCode = "ABC234";
         await test.Play.JoinCodeCommand.ExecuteAsync(null);
+
         Assert.Equal(1, test.LobbyClient.Joins);
+    }
+
+    [Fact]
+    public async Task Play_AccountChanged_MatchesCurrentPage()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.OnNavigatedTo();
+        _ = test.Play.CreateCommand.CanExecute(null);
+
+        test.Play.OnNavigatedFrom();
+        test.PlayerSession.SetSession(new UserSession
+        {
+            PlayerId = Guid.NewGuid(), Username = "guest", Token = "guest-token",
+            ExpiresAt = DateTime.UtcNow.AddHours(1), IsGuest = true
+        });
+        test.Play.OnNavigatedTo();
+        _ = test.Play.CreateCommand.CanExecute(null);
+        await test.Play.CreateCommand.ExecuteAsync(null);
+
+        test.Play.LobbyCode = "ABC234";
+        await test.Play.JoinCodeCommand.ExecuteAsync(null);
+
         Assert.Equal(NavigationPage.Lobby, test.Navigator.CurrentPage);
     }
 
     [Fact]
-    public async Task Play_CreatingRoom_BlocksSecondCreateAndJoin()
+    public async Task Play_CreatingRoom_RejectsSentPublic()
     {
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Play);
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
+        bool? sentPublic = null;
+        int? sentCapacity = null;
         test.LobbyClient.OnCreate = (isPublic, capacity) =>
         {
             entered.TrySetResult();
-            Assert.False(isPublic);
-            Assert.Equal(5, capacity);
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            sentPublic = isPublic;
+            sentCapacity = capacity;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return "AAAAAA";
+        };
+        test.Play.PrivateRoomCommand.Execute(null);
+        test.Play.MaxPlayers = 5;
+        test.Play.LobbyCode = "BBBBBB";
+
+        Task pending = test.Play.CreateCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Play.CreateCommand.ExecuteAsync(null);
+            await test.Play.JoinCodeCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await pending;
+
+        Assert.False(sentPublic);
+    }
+
+    [Fact]
+    public async Task Play_CreatingRoom_MatchesSentCapacity()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        bool? sentPublic = null;
+        int? sentCapacity = null;
+        test.LobbyClient.OnCreate = (isPublic, capacity) =>
+        {
+            entered.TrySetResult();
+            sentPublic = isPublic;
+            sentCapacity = capacity;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return "AAAAAA";
+        };
+        test.Play.PrivateRoomCommand.Execute(null);
+        test.Play.MaxPlayers = 5;
+        test.Play.LobbyCode = "BBBBBB";
+
+        Task pending = test.Play.CreateCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Play.CreateCommand.ExecuteAsync(null);
+            await test.Play.JoinCodeCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await pending;
+
+        Assert.Equal(5, sentCapacity);
+    }
+
+    [Fact]
+    public async Task Play_CreatingRoom_MatchesCreations()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        bool? sentPublic = null;
+        int? sentCapacity = null;
+        test.LobbyClient.OnCreate = (isPublic, capacity) =>
+        {
+            entered.TrySetResult();
+            sentPublic = isPublic;
+            sentCapacity = capacity;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
             return "AAAAAA";
         };
         test.Play.PrivateRoomCommand.Execute(null);
@@ -291,23 +887,181 @@ public sealed class LobbyInvitationsViewModelTests
         await pending;
 
         Assert.Equal(1, test.LobbyClient.Creations);
-        Assert.Equal(0, test.LobbyClient.Joins);
-        Assert.Equal(NavigationPage.Lobby, test.Navigator.CurrentPage);
-        Assert.Equal(4, test.Lobby.FreePlaces);
     }
 
     [Fact]
-    public async Task Play_JoiningRoom_SkipsConcurrentJoinAndDiscardsReplyAfterNavigation()
+    public async Task Play_CreatingRoom_MatchesJoins()
     {
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Play);
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
+        bool? sentPublic = null;
+        int? sentCapacity = null;
+        test.LobbyClient.OnCreate = (isPublic, capacity) =>
+        {
+            entered.TrySetResult();
+            sentPublic = isPublic;
+            sentCapacity = capacity;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return "AAAAAA";
+        };
+        test.Play.PrivateRoomCommand.Execute(null);
+        test.Play.MaxPlayers = 5;
+        test.Play.LobbyCode = "BBBBBB";
+
+        Task pending = test.Play.CreateCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Play.CreateCommand.ExecuteAsync(null);
+            await test.Play.JoinCodeCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await pending;
+
+        Assert.Equal(0, test.LobbyClient.Joins);
+    }
+
+    [Fact]
+    public async Task Play_CreatingRoom_MatchesCurrentPage()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        bool? sentPublic = null;
+        int? sentCapacity = null;
+        test.LobbyClient.OnCreate = (isPublic, capacity) =>
+        {
+            entered.TrySetResult();
+            sentPublic = isPublic;
+            sentCapacity = capacity;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return "AAAAAA";
+        };
+        test.Play.PrivateRoomCommand.Execute(null);
+        test.Play.MaxPlayers = 5;
+        test.Play.LobbyCode = "BBBBBB";
+
+        Task pending = test.Play.CreateCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Play.CreateCommand.ExecuteAsync(null);
+            await test.Play.JoinCodeCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await pending;
+
+        Assert.Equal(NavigationPage.Lobby, test.Navigator.CurrentPage);
+    }
+
+    [Fact]
+    public async Task Play_CreatingRoom_MatchesFreePlaces()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        bool? sentPublic = null;
+        int? sentCapacity = null;
+        test.LobbyClient.OnCreate = (isPublic, capacity) =>
+        {
+            entered.TrySetResult();
+            sentPublic = isPublic;
+            sentCapacity = capacity;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return "AAAAAA";
+        };
+        test.Play.PrivateRoomCommand.Execute(null);
+        test.Play.MaxPlayers = 5;
+        test.Play.LobbyCode = "BBBBBB";
+
+        Task pending = test.Play.CreateCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Play.CreateCommand.ExecuteAsync(null);
+            await test.Play.JoinCodeCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await pending;
+
+        Assert.Equal(4, test.Lobby.FreePlaces);
+    }
+
+    [Fact]
+    public async Task Play_JoiningRoom_MatchesSentCode()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
         test.LobbyClient.OnJoin = code =>
         {
             entered.TrySetResult();
-            Assert.Equal("ABC234", code);
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return new LobbyAdmission { LobbyCode = code, MaxPlayers = 6, IsPublic = true };
+        };
+        test.Play.LobbyCode = " abc234 ";
+
+        Task pending = test.Play.JoinCodeCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Play.JoinCodeCommand.ExecuteAsync(null);
+            test.Play.OnNavigatedFrom();
+            test.Navigator.NavigateTo(NavigationPage.Home);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await pending;
+
+        Assert.Equal("ABC234", sentCode);
+    }
+
+    [Fact]
+    public async Task Play_JoiningRoom_MatchesJoins()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
+        test.LobbyClient.OnJoin = code =>
+        {
+            entered.TrySetResult();
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
             return new LobbyAdmission { LobbyCode = code, MaxPlayers = 6, IsPublic = true };
         };
         test.Play.LobbyCode = " abc234 ";
@@ -327,7 +1081,79 @@ public sealed class LobbyInvitationsViewModelTests
         await pending;
 
         Assert.Equal(1, test.LobbyClient.Joins);
+    }
+
+    [Fact]
+    public async Task Play_JoiningRoom_MatchesCurrentPage()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
+        test.LobbyClient.OnJoin = code =>
+        {
+            entered.TrySetResult();
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return new LobbyAdmission { LobbyCode = code, MaxPlayers = 6, IsPublic = true };
+        };
+        test.Play.LobbyCode = " abc234 ";
+
+        Task pending = test.Play.JoinCodeCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Play.JoinCodeCommand.ExecuteAsync(null);
+            test.Play.OnNavigatedFrom();
+            test.Navigator.NavigateTo(NavigationPage.Home);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await pending;
+
         Assert.Equal(NavigationPage.Home, test.Navigator.CurrentPage);
+    }
+
+    [Fact]
+    public async Task Play_JoiningRoom_LeavesEmptyLobbyCode()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
+        test.LobbyClient.OnJoin = code =>
+        {
+            entered.TrySetResult();
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return new LobbyAdmission { LobbyCode = code, MaxPlayers = 6, IsPublic = true };
+        };
+        test.Play.LobbyCode = " abc234 ";
+
+        Task pending = test.Play.JoinCodeCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Play.JoinCodeCommand.ExecuteAsync(null);
+            test.Play.OnNavigatedFrom();
+            test.Navigator.NavigateTo(NavigationPage.Home);
+        }
+        finally
+        {
+            release.Set();
+        }
+        await pending;
+
         Assert.Empty(test.Lobby.LobbyCode);
     }
 
@@ -383,18 +1209,19 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Theory]
-    [InlineData("accepted", "Lobby.InviteSent", "")]
-    [InlineData("duplicate", "", "Lobby.InviteUnavailable")]
-    [InlineData("full", "", ServiceMessageKeys.LobbyFull)]
-    [InlineData("timeout", "", "Error.Timeout")]
-    public async Task InvitePicker_ServerReply_PresentsResult(string outcome, string confirmation, string error)
+    [InlineData("accepted")]
+    [InlineData("duplicate")]
+    [InlineData("full")]
+    [InlineData("timeout")]
+    public async Task InvitePicker_ServerReply_HasOneItems(string outcome)
     {
         TestContext test = Create();
         FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
         test.InvitationClient.Invitable = [friend];
+        List<Guid> sentTo = [];
         test.InvitationClient.OnSend = (_, targets) =>
         {
-            Assert.Equal(friend.PlayerId, Assert.Single(targets));
+            sentTo.AddRange(targets);
             test.InvitationClient.Invitable = [];
             return outcome switch
             {
@@ -410,19 +1237,288 @@ public sealed class LobbyInvitationsViewModelTests
         await picker.ToggleCommand.ExecuteAsync(null);
 
         await picker.InviteCommand.ExecuteAsync(Assert.Single(picker.Page.Items));
+    }
+
+    [Theory]
+    [InlineData("accepted")]
+    [InlineData("duplicate")]
+    [InlineData("full")]
+    [InlineData("timeout")]
+    public async Task InvitePicker_ServerReply_MatchesSentTo(string outcome)
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        List<Guid> sentTo = [];
+        test.InvitationClient.OnSend = (_, targets) =>
+        {
+            sentTo.AddRange(targets);
+            test.InvitationClient.Invitable = [];
+            return outcome switch
+            {
+                "accepted" => ClientResult<List<Guid>>.Success([friend.PlayerId]),
+                "duplicate" => ClientResult<List<Guid>>.Success([]),
+                "full" => ClientResult<List<Guid>>.BusinessFailure(ServiceErrorCodes.LobbyFull,
+                    ServiceMessageKeys.LobbyFull),
+                _ => throw new TimeoutException()
+            };
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        await picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+
+        Assert.Equal(new[] { friend.PlayerId }, sentTo);
+    }
+
+    [Theory]
+    [InlineData("accepted", "Lobby.InviteSent")]
+    [InlineData("duplicate", "")]
+    [InlineData("full", "")]
+    [InlineData("timeout", "")]
+    public async Task InvitePicker_ServerReply_MatchesConfirmation(string outcome, string confirmation)
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        List<Guid> sentTo = [];
+        test.InvitationClient.OnSend = (_, targets) =>
+        {
+            sentTo.AddRange(targets);
+            test.InvitationClient.Invitable = [];
+            return outcome switch
+            {
+                "accepted" => ClientResult<List<Guid>>.Success([friend.PlayerId]),
+                "duplicate" => ClientResult<List<Guid>>.Success([]),
+                "full" => ClientResult<List<Guid>>.BusinessFailure(ServiceErrorCodes.LobbyFull,
+                    ServiceMessageKeys.LobbyFull),
+                _ => throw new TimeoutException()
+            };
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        await picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
 
         Assert.Equal(confirmation, picker.Confirmation);
-        Assert.Equal(error, picker.ErrorMessage);
-        Assert.False(picker.IsBusy);
-        Assert.Equal(1, test.InvitationClient.Sends);
-        if (outcome != "timeout")
+    }
+
+    [Theory]
+    [InlineData("accepted", "")]
+    [InlineData("duplicate", "Lobby.InviteUnavailable")]
+    [InlineData("full", ServiceMessageKeys.LobbyFull)]
+    [InlineData("timeout", "Error.Timeout")]
+    public async Task InvitePicker_ServerReply_MatchesErrorMessage(string outcome, string error)
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        List<Guid> sentTo = [];
+        test.InvitationClient.OnSend = (_, targets) =>
         {
-            Assert.True(picker.IsEmpty);
-        }
+            sentTo.AddRange(targets);
+            test.InvitationClient.Invitable = [];
+            return outcome switch
+            {
+                "accepted" => ClientResult<List<Guid>>.Success([friend.PlayerId]),
+                "duplicate" => ClientResult<List<Guid>>.Success([]),
+                "full" => ClientResult<List<Guid>>.BusinessFailure(ServiceErrorCodes.LobbyFull,
+                    ServiceMessageKeys.LobbyFull),
+                _ => throw new TimeoutException()
+            };
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        await picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+
+        Assert.Equal(error, picker.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData("accepted")]
+    [InlineData("duplicate")]
+    [InlineData("full")]
+    [InlineData("timeout")]
+    public async Task InvitePicker_ServerReply_RejectsIsBusy(string outcome)
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        List<Guid> sentTo = [];
+        test.InvitationClient.OnSend = (_, targets) =>
+        {
+            sentTo.AddRange(targets);
+            test.InvitationClient.Invitable = [];
+            return outcome switch
+            {
+                "accepted" => ClientResult<List<Guid>>.Success([friend.PlayerId]),
+                "duplicate" => ClientResult<List<Guid>>.Success([]),
+                "full" => ClientResult<List<Guid>>.BusinessFailure(ServiceErrorCodes.LobbyFull,
+                    ServiceMessageKeys.LobbyFull),
+                _ => throw new TimeoutException()
+            };
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        await picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+
+        Assert.False(picker.IsBusy);
+    }
+
+    [Theory]
+    [InlineData("accepted")]
+    [InlineData("duplicate")]
+    [InlineData("full")]
+    [InlineData("timeout")]
+    public async Task InvitePicker_ServerReply_MatchesSends(string outcome)
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        List<Guid> sentTo = [];
+        test.InvitationClient.OnSend = (_, targets) =>
+        {
+            sentTo.AddRange(targets);
+            test.InvitationClient.Invitable = [];
+            return outcome switch
+            {
+                "accepted" => ClientResult<List<Guid>>.Success([friend.PlayerId]),
+                "duplicate" => ClientResult<List<Guid>>.Success([]),
+                "full" => ClientResult<List<Guid>>.BusinessFailure(ServiceErrorCodes.LobbyFull,
+                    ServiceMessageKeys.LobbyFull),
+                _ => throw new TimeoutException()
+            };
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        await picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+
+        Assert.Equal(1, test.InvitationClient.Sends);
+    }
+
+    [Theory]
+    [InlineData("accepted")]
+    [InlineData("duplicate")]
+    [InlineData("full")]
+    public async Task InvitePicker_ServerReply_MatchesIsEmpty(string outcome)
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        List<Guid> sentTo = [];
+        test.InvitationClient.OnSend = (_, targets) =>
+        {
+            sentTo.AddRange(targets);
+            test.InvitationClient.Invitable = [];
+            return outcome switch
+            {
+                "accepted" => ClientResult<List<Guid>>.Success([friend.PlayerId]),
+                "duplicate" => ClientResult<List<Guid>>.Success([]),
+                "full" => ClientResult<List<Guid>>.BusinessFailure(ServiceErrorCodes.LobbyFull,
+                    ServiceMessageKeys.LobbyFull),
+                _ => throw new TimeoutException()
+            };
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        await picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+
+        Assert.Equal(outcome != "timeout", picker.IsEmpty);
     }
 
     [Fact]
-    public async Task InvitePicker_LoadingAndFailedLoad_AllowsCloseAndRetry()
+    public async Task InvitePicker_LostReply_MatchesConfirmation()
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        test.InvitationClient.OnSend = (_, _) =>
+        {
+            test.InvitationClient.Invitable =
+            [
+                new FriendEntry
+                {
+                    PlayerId = friend.PlayerId, Username = friend.Username,
+                    InvitationAvailableAt = DateTimeOffset.MaxValue
+                }
+            ];
+            return ClientResult<List<Guid>>.TechnicalFailure(FailureKind.Timeout);
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        await picker.InviteCommand.ExecuteAsync(friend);
+
+        Assert.Equal("Lobby.InviteSent", picker.Confirmation);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LostReply_MatchesErrorMessage()
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        test.InvitationClient.OnSend = (_, _) =>
+        {
+            test.InvitationClient.Invitable =
+            [
+                new FriendEntry
+                {
+                    PlayerId = friend.PlayerId, Username = friend.Username,
+                    InvitationAvailableAt = DateTimeOffset.MaxValue
+                }
+            ];
+            return ClientResult<List<Guid>>.TechnicalFailure(FailureKind.Timeout);
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        await picker.InviteCommand.ExecuteAsync(friend);
+
+        Assert.Equal(string.Empty, picker.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LostReply_MatchesSends()
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        test.InvitationClient.OnSend = (_, _) =>
+        {
+            test.InvitationClient.Invitable =
+            [
+                new FriendEntry
+                {
+                    PlayerId = friend.PlayerId, Username = friend.Username,
+                    InvitationAvailableAt = DateTimeOffset.MaxValue
+                }
+            ];
+            return ClientResult<List<Guid>>.TechnicalFailure(FailureKind.Timeout);
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        await picker.InviteCommand.ExecuteAsync(friend);
+
+        Assert.Equal(1, test.InvitationClient.Sends);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LoadingAndFailedLoad_ConfirmsIsLoading()
     {
         TestContext test = Create();
         LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
@@ -433,7 +1529,10 @@ public sealed class LobbyInvitationsViewModelTests
         test.InvitationClient.OnRead = () =>
         {
             entered.TrySetResult();
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
             return ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.Success(new()
             {
                 Items = [late]
@@ -443,9 +1542,94 @@ public sealed class LobbyInvitationsViewModelTests
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
             Assert.True(picker.Page.IsLoading);
+            _ = picker.ToggleCommand.CanExecute(null);
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await opening;
+        test.InvitationClient.OnRead = () => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.Timeout);
+        await picker.ToggleCommand.ExecuteAsync(null);
+        test.InvitationClient.OnRead = null;
+        await picker.RefreshCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LoadingAndFailedLoad_ConfirmsCanExecute()
+    {
+        TestContext test = Create();
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        FriendEntry late = new() { PlayerId = Guid.NewGuid(), Username = "LateFriend" };
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        test.InvitationClient.OnRead = () =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.Success(new()
+            {
+                Items = [late]
+            });
+        };
+        Task opening = picker.ToggleCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
             Assert.True(picker.ToggleCommand.CanExecute(null));
             await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await opening;
+        test.InvitationClient.OnRead = () => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.Timeout);
+        await picker.ToggleCommand.ExecuteAsync(null);
+        test.InvitationClient.OnRead = null;
+        await picker.RefreshCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LoadingAndFailedLoad_RejectsIsOpen()
+    {
+        TestContext test = Create();
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        FriendEntry late = new() { PlayerId = Guid.NewGuid(), Username = "LateFriend" };
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        test.InvitationClient.OnRead = () =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.Success(new()
+            {
+                Items = [late]
+            });
+        };
+        Task opening = picker.ToggleCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            _ = picker.ToggleCommand.CanExecute(null);
+            await picker.ToggleCommand.ExecuteAsync(null);
+
             Assert.False(picker.IsOpen);
         }
         finally
@@ -454,20 +1638,230 @@ public sealed class LobbyInvitationsViewModelTests
         }
 
         await opening;
+        test.InvitationClient.OnRead = () => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.Timeout);
+        await picker.ToggleCommand.ExecuteAsync(null);
+        test.InvitationClient.OnRead = null;
+        await picker.RefreshCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LoadingAndFailedLoad_LeavesEmptyItems()
+    {
+        TestContext test = Create();
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        FriendEntry late = new() { PlayerId = Guid.NewGuid(), Username = "LateFriend" };
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        test.InvitationClient.OnRead = () =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.Success(new()
+            {
+                Items = [late]
+            });
+        };
+        Task opening = picker.ToggleCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            _ = picker.ToggleCommand.CanExecute(null);
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await opening;
+
         Assert.Empty(picker.Page.Items);
         test.InvitationClient.OnRead = () => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>
             .TechnicalFailure(FailureKind.Timeout);
         await picker.ToggleCommand.ExecuteAsync(null);
+        test.InvitationClient.OnRead = null;
+        await picker.RefreshCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LoadingAndFailedLoad_MatchesError()
+    {
+        TestContext test = Create();
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        FriendEntry late = new() { PlayerId = Guid.NewGuid(), Username = "LateFriend" };
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        test.InvitationClient.OnRead = () =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.Success(new()
+            {
+                Items = [late]
+            });
+        };
+        Task opening = picker.ToggleCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            _ = picker.ToggleCommand.CanExecute(null);
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await opening;
+        test.InvitationClient.OnRead = () => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.Timeout);
+        await picker.ToggleCommand.ExecuteAsync(null);
+
         Assert.Equal("Error.Timeout", picker.Page.Error);
+        test.InvitationClient.OnRead = null;
+        await picker.RefreshCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LoadingAndFailedLoad_RejectsIsEmpty()
+    {
+        TestContext test = Create();
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        FriendEntry late = new() { PlayerId = Guid.NewGuid(), Username = "LateFriend" };
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        test.InvitationClient.OnRead = () =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.Success(new()
+            {
+                Items = [late]
+            });
+        };
+        Task opening = picker.ToggleCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            _ = picker.ToggleCommand.CanExecute(null);
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await opening;
+        test.InvitationClient.OnRead = () => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.Timeout);
+        await picker.ToggleCommand.ExecuteAsync(null);
+
         Assert.False(picker.IsEmpty);
         test.InvitationClient.OnRead = null;
         await picker.RefreshCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LoadingAndFailedLoad_ConfirmsIsEmpty()
+    {
+        TestContext test = Create();
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        FriendEntry late = new() { PlayerId = Guid.NewGuid(), Username = "LateFriend" };
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        test.InvitationClient.OnRead = () =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.Success(new()
+            {
+                Items = [late]
+            });
+        };
+        Task opening = picker.ToggleCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            _ = picker.ToggleCommand.CanExecute(null);
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await opening;
+        test.InvitationClient.OnRead = () => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.Timeout);
+        await picker.ToggleCommand.ExecuteAsync(null);
+        test.InvitationClient.OnRead = null;
+        await picker.RefreshCommand.ExecuteAsync(null);
+
         Assert.True(picker.IsEmpty);
+    }
+
+    [Fact]
+    public async Task InvitePicker_LoadingAndFailedLoad_ConfirmsCanInvite()
+    {
+        TestContext test = Create();
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        FriendEntry late = new() { PlayerId = Guid.NewGuid(), Username = "LateFriend" };
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        test.InvitationClient.OnRead = () =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.Success(new()
+            {
+                Items = [late]
+            });
+        };
+        Task opening = picker.ToggleCommand.ExecuteAsync(null);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            _ = picker.ToggleCommand.CanExecute(null);
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await opening;
+        test.InvitationClient.OnRead = () => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.Timeout);
+        await picker.ToggleCommand.ExecuteAsync(null);
+        test.InvitationClient.OnRead = null;
+        await picker.RefreshCommand.ExecuteAsync(null);
+
         Assert.True(picker.CanInvite);
     }
 
     [Fact]
-    public async Task InvitePicker_ConfirmedFriendReturnedAgain_PreventsDuplicateInvite()
+    public async Task InvitePicker_ConfirmedFriendReturnedAgain_MatchesConfirmation()
     {
         TestContext test = Create();
         LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
@@ -478,34 +1872,110 @@ public sealed class LobbyInvitationsViewModelTests
 
         await picker.ToggleCommand.ExecuteAsync(null);
         await picker.InviteCommand.ExecuteAsync(friend);
+
         Assert.Equal("Lobby.InviteSent", picker.Confirmation);
+    }
+
+    [Fact]
+    public async Task InvitePicker_ConfirmedFriendReturnedAgain_RejectsCanExecute()
+    {
+        TestContext test = Create();
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "InterestedFriend" };
+        test.InvitationClient.Invitable = [friend];
+        test.InvitationClient.OnSend = (_, targets) => ClientResult<List<Guid>>.Success(targets);
+        picker.SetRoom("AAAAAA");
+
+        await picker.ToggleCommand.ExecuteAsync(null);
+        await picker.InviteCommand.ExecuteAsync(friend);
         await picker.ToggleCommand.ExecuteAsync(null);
         await picker.ToggleCommand.ExecuteAsync(null);
 
         Assert.False(picker.InviteCommand.CanExecute(friend));
+    }
+
+    [Fact]
+    public async Task InvitePicker_ConfirmedFriendReturnedAgain_MatchesSends()
+    {
+        TestContext test = Create();
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "InterestedFriend" };
+        test.InvitationClient.Invitable = [friend];
+        test.InvitationClient.OnSend = (_, targets) => ClientResult<List<Guid>>.Success(targets);
+        picker.SetRoom("AAAAAA");
+
+        await picker.ToggleCommand.ExecuteAsync(null);
         await picker.InviteCommand.ExecuteAsync(friend);
+        await picker.ToggleCommand.ExecuteAsync(null);
+        await picker.ToggleCommand.ExecuteAsync(null);
+
+        _ = picker.InviteCommand.CanExecute(friend);
+        await picker.InviteCommand.ExecuteAsync(friend);
+
         Assert.Equal(1, test.InvitationClient.Sends);
     }
 
     [Fact]
-    public async Task InvitePicker_ChangingRoomsWhileSending_DiscardsTheLateConfirmation()
+    public async Task InvitePicker_ChangingRoomsWhileSending_HasOneItems()
     {
         TestContext test = Create();
         FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
         test.InvitationClient.Invitable = [friend];
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
+        string? sentCode = null;
         test.InvitationClient.OnSend = (code, _) =>
         {
             entered.TrySetResult();
-            Assert.Equal("AAAAAA", code);
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
             return ClientResult<List<Guid>>.Success([friend.PlayerId]);
         };
         LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
         picker.SetRoom("AAAAAA");
         await picker.ToggleCommand.ExecuteAsync(null);
         Task sending = picker.InviteCommand.ExecuteAsync(Assert.Single(picker.Page.Items));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            _ = picker.InviteCommand.CanExecute(friend);
+            picker.SetRoom("BBBBBB");
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+    }
+
+    [Fact]
+    public async Task InvitePicker_ChangingRoomsWhileSending_RejectsCanExecute()
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
+        test.InvitationClient.OnSend = (code, _) =>
+        {
+            entered.TrySetResult();
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<List<Guid>>.Success([friend.PlayerId]);
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+        Task sending = picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         try
         {
@@ -519,10 +1989,205 @@ public sealed class LobbyInvitationsViewModelTests
         }
 
         await sending;
+    }
+
+    [Fact]
+    public async Task InvitePicker_ChangingRoomsWhileSending_MatchesSentCode()
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
+        test.InvitationClient.OnSend = (code, _) =>
+        {
+            entered.TrySetResult();
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<List<Guid>>.Success([friend.PlayerId]);
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+        Task sending = picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            _ = picker.InviteCommand.CanExecute(friend);
+            picker.SetRoom("BBBBBB");
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
+        Assert.Equal("AAAAAA", sentCode);
+    }
+
+    [Fact]
+    public async Task InvitePicker_ChangingRoomsWhileSending_LeavesEmptyConfirmation()
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
+        test.InvitationClient.OnSend = (code, _) =>
+        {
+            entered.TrySetResult();
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<List<Guid>>.Success([friend.PlayerId]);
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+        Task sending = picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            _ = picker.InviteCommand.CanExecute(friend);
+            picker.SetRoom("BBBBBB");
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
 
         Assert.Empty(picker.Confirmation);
+    }
+
+    [Fact]
+    public async Task InvitePicker_ChangingRoomsWhileSending_LeavesEmptyErrorMessage()
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
+        test.InvitationClient.OnSend = (code, _) =>
+        {
+            entered.TrySetResult();
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<List<Guid>>.Success([friend.PlayerId]);
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+        Task sending = picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            _ = picker.InviteCommand.CanExecute(friend);
+            picker.SetRoom("BBBBBB");
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
         Assert.Empty(picker.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task InvitePicker_ChangingRoomsWhileSending_RejectsIsBusy()
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
+        test.InvitationClient.OnSend = (code, _) =>
+        {
+            entered.TrySetResult();
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<List<Guid>>.Success([friend.PlayerId]);
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+        Task sending = picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            _ = picker.InviteCommand.CanExecute(friend);
+            picker.SetRoom("BBBBBB");
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
         Assert.False(picker.IsBusy);
+    }
+
+    [Fact]
+    public async Task InvitePicker_ChangingRoomsWhileSending_MatchesSends()
+    {
+        TestContext test = Create();
+        FriendEntry friend = new() { PlayerId = Guid.NewGuid(), Username = "TowerFriend" };
+        test.InvitationClient.Invitable = [friend];
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentCode = null;
+        test.InvitationClient.OnSend = (code, _) =>
+        {
+            entered.TrySetResult();
+            sentCode = code;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<List<Guid>>.Success([friend.PlayerId]);
+        };
+        LobbyInvitePicker picker = TestValue.Require(test.Lobby.InvitePicker);
+        picker.SetRoom("AAAAAA");
+        await picker.ToggleCommand.ExecuteAsync(null);
+        Task sending = picker.InviteCommand.ExecuteAsync(picker.Page.Items.First());
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            _ = picker.InviteCommand.CanExecute(friend);
+            picker.SetRoom("BBBBBB");
+            await picker.ToggleCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
         Assert.Equal(1, test.InvitationClient.Sends);
     }
 
@@ -562,7 +2227,7 @@ public sealed class LobbyInvitationsViewModelTests
     [InlineData(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound)]
     [InlineData(ServiceErrorCodes.LobbyFull, ServiceMessageKeys.LobbyFull)]
     [InlineData(ServiceErrorCodes.LobbyAlreadyStarted, ServiceMessageKeys.LobbyAlreadyStarted)]
-    public async Task Play_JoiningAStalePublicRoom_RefreshesOnceAndPreservesError(string code, string key)
+    public async Task Play_JoiningAStalePublicRoom_HasOnePublicLobbies(string code, string key)
     {
         TestContext test = Create();
         test.Navigator.NavigateTo(NavigationPage.Play);
@@ -575,15 +2240,319 @@ public sealed class LobbyInvitationsViewModelTests
             new ServiceFault { ErrorCode = code, MessageKey = key }, new FaultReason(code));
 
         await test.Play.JoinPublicCommand.ExecuteAsync(Assert.Single(test.Play.PublicLobbies));
+    }
+
+    [Theory]
+    [InlineData(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound)]
+    [InlineData(ServiceErrorCodes.LobbyFull, ServiceMessageKeys.LobbyFull)]
+    [InlineData(ServiceErrorCodes.LobbyAlreadyStarted, ServiceMessageKeys.LobbyAlreadyStarted)]
+    public async Task Play_JoiningAStalePublicRoom_MatchesPublicReads(string code, string key)
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        LobbySummary room = new() { LobbyCode = "ABC234", HostUsername = "TowerFriend",
+            CurrentPlayers = 1, MaxPlayers = 2 };
+        test.LobbyClient.PublicRooms = [room];
+        await test.Play.RefreshPublicCommand.ExecuteAsync(null);
+        test.LobbyClient.PublicRooms = [];
+        test.LobbyClient.JoinFailure = new FaultException<ServiceFault>(
+            new ServiceFault { ErrorCode = code, MessageKey = key }, new FaultReason(code));
+
+        await test.Play.JoinPublicCommand.ExecuteAsync(test.Play.PublicLobbies.First());
 
         Assert.Equal(2, test.LobbyClient.PublicReads);
+    }
+
+    [Theory]
+    [InlineData(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound)]
+    [InlineData(ServiceErrorCodes.LobbyFull, ServiceMessageKeys.LobbyFull)]
+    [InlineData(ServiceErrorCodes.LobbyAlreadyStarted, ServiceMessageKeys.LobbyAlreadyStarted)]
+    public async Task Play_JoiningAStalePublicRoom_LeavesEmptyPublicLobbies(string code, string key)
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        LobbySummary room = new() { LobbyCode = "ABC234", HostUsername = "TowerFriend",
+            CurrentPlayers = 1, MaxPlayers = 2 };
+        test.LobbyClient.PublicRooms = [room];
+        await test.Play.RefreshPublicCommand.ExecuteAsync(null);
+        test.LobbyClient.PublicRooms = [];
+        test.LobbyClient.JoinFailure = new FaultException<ServiceFault>(
+            new ServiceFault { ErrorCode = code, MessageKey = key }, new FaultReason(code));
+
+        await test.Play.JoinPublicCommand.ExecuteAsync(test.Play.PublicLobbies.First());
+
         Assert.Empty(test.Play.PublicLobbies);
+    }
+
+    [Theory]
+    [InlineData(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound)]
+    [InlineData(ServiceErrorCodes.LobbyFull, ServiceMessageKeys.LobbyFull)]
+    [InlineData(ServiceErrorCodes.LobbyAlreadyStarted, ServiceMessageKeys.LobbyAlreadyStarted)]
+    public async Task Play_JoiningAStalePublicRoom_MatchesErrorMessage(string code, string key)
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        LobbySummary room = new() { LobbyCode = "ABC234", HostUsername = "TowerFriend",
+            CurrentPlayers = 1, MaxPlayers = 2 };
+        test.LobbyClient.PublicRooms = [room];
+        await test.Play.RefreshPublicCommand.ExecuteAsync(null);
+        test.LobbyClient.PublicRooms = [];
+        test.LobbyClient.JoinFailure = new FaultException<ServiceFault>(
+            new ServiceFault { ErrorCode = code, MessageKey = key }, new FaultReason(code));
+
+        await test.Play.JoinPublicCommand.ExecuteAsync(test.Play.PublicLobbies.First());
+
         Assert.Equal(new FakeLocalizer().Get(key), test.Play.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound)]
+    [InlineData(ServiceErrorCodes.LobbyFull, ServiceMessageKeys.LobbyFull)]
+    [InlineData(ServiceErrorCodes.LobbyAlreadyStarted, ServiceMessageKeys.LobbyAlreadyStarted)]
+    public async Task Play_JoiningAStalePublicRoom_MatchesCurrentPage(string code, string key)
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        LobbySummary room = new() { LobbyCode = "ABC234", HostUsername = "TowerFriend",
+            CurrentPlayers = 1, MaxPlayers = 2 };
+        test.LobbyClient.PublicRooms = [room];
+        await test.Play.RefreshPublicCommand.ExecuteAsync(null);
+        test.LobbyClient.PublicRooms = [];
+        test.LobbyClient.JoinFailure = new FaultException<ServiceFault>(
+            new ServiceFault { ErrorCode = code, MessageKey = key }, new FaultReason(code));
+
+        await test.Play.JoinPublicCommand.ExecuteAsync(test.Play.PublicLobbies.First());
+        _ = new FakeLocalizer().Get(key);
+
         Assert.Equal(NavigationPage.Play, test.Navigator.CurrentPage);
     }
 
     [Fact]
-    public async Task Lobby_ReadyState_EnablesStartOnlyAfterBothPlayersAreConfirmed()
+    public async Task Play_JoinReplyLost_MatchesExistingLobbyCode()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.LobbyCode = "ABC234";
+        test.LobbyClient.OnJoin = code =>
+        {
+            test.LobbyClient.CurrentRoom = new LobbyPreparation { LobbyCode = code };
+            throw new TimeoutException();
+        };
+
+        await test.Play.JoinCodeCommand.ExecuteAsync(null);
+
+        Assert.Equal("ABC234", test.Play.ExistingLobbyCode);
+    }
+
+    [Fact]
+    public async Task Play_JoinReplyLost_MatchesJoins()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.LobbyCode = "ABC234";
+        test.LobbyClient.OnJoin = code =>
+        {
+            test.LobbyClient.CurrentRoom = new LobbyPreparation { LobbyCode = code };
+            throw new TimeoutException();
+        };
+
+        await test.Play.JoinCodeCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, test.LobbyClient.Joins);
+    }
+
+    [Fact]
+    public async Task Play_JoinReplyLost_MatchesCurrentPage()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.Play.LobbyCode = "ABC234";
+        test.LobbyClient.OnJoin = code =>
+        {
+            test.LobbyClient.CurrentRoom = new LobbyPreparation { LobbyCode = code };
+            throw new TimeoutException();
+        };
+
+        await test.Play.JoinCodeCommand.ExecuteAsync(null);
+
+        Assert.Equal(NavigationPage.Play, test.Navigator.CurrentPage);
+    }
+
+    [Fact]
+    public async Task Play_CreateReplyLost_MatchesExistingLobbyCode()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.LobbyClient.OnCreate = (_, _) =>
+        {
+            test.LobbyClient.CurrentRoom = new LobbyPreparation { LobbyCode = "ABC234" };
+            throw new TimeoutException();
+        };
+
+        await test.Play.CreateCommand.ExecuteAsync(null);
+
+        Assert.Equal("ABC234", test.Play.ExistingLobbyCode);
+    }
+
+    [Fact]
+    public async Task Play_CreateReplyLost_MatchesCreations()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+        test.LobbyClient.OnCreate = (_, _) =>
+        {
+            test.LobbyClient.CurrentRoom = new LobbyPreparation { LobbyCode = "ABC234" };
+            throw new TimeoutException();
+        };
+
+        await test.Play.CreateCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, test.LobbyClient.Creations);
+    }
+
+    [Fact]
+    public async Task Lobby_ReadyReplyLost_MatchesIsReady()
+    {
+        TestContext test = Create();
+        const string Code = "ABC234";
+        Guid player = test.PlayerSession.PlayerId.GetValueOrDefault();
+        await test.Lobby.JoinAsync(Code);
+        test.LobbyClient.OnReady = (_, _) =>
+        {
+            test.LobbyClient.Preparation = new LobbyPreparation
+            {
+                LobbyCode = Code, HostPlayerId = player, ReadyPlayerIds = [player], Revision = 2
+            };
+            throw new TimeoutException();
+        };
+
+        await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
+
+        Assert.True(test.Lobby.IsReady);
+    }
+
+    [Fact]
+    public async Task Lobby_ReadyReplyLost_MatchesReadyRequests()
+    {
+        TestContext test = Create();
+        const string Code = "ABC234";
+        Guid player = test.PlayerSession.PlayerId.GetValueOrDefault();
+        await test.Lobby.JoinAsync(Code);
+        test.LobbyClient.OnReady = (_, _) =>
+        {
+            test.LobbyClient.Preparation = new LobbyPreparation
+            {
+                LobbyCode = Code, HostPlayerId = player, ReadyPlayerIds = [player], Revision = 2
+            };
+            throw new TimeoutException();
+        };
+
+        await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, test.LobbyClient.ReadyRequests);
+    }
+
+    [Fact]
+    public async Task Lobby_StartReplyLost_MatchesCurrentPage()
+    {
+        TestContext test = Create();
+        const string Code = "ABC234";
+        Guid host = test.PlayerSession.PlayerId.GetValueOrDefault();
+        Guid peer = Guid.NewGuid();
+        test.LobbyClient.OnJoin = _ => new LobbyAdmission
+        {
+            LobbyCode = Code, HostPlayerId = host, ExistingMembers = [new LobbyMember { PlayerId = peer }]
+        };
+        test.LobbyClient.Preparation = new LobbyPreparation
+        {
+            LobbyCode = Code, HostPlayerId = host, ReadyPlayerIds = [host, peer], Revision = 1
+        };
+        await test.Lobby.JoinAsync(Code);
+        test.LobbyClient.OnStart = _ =>
+        {
+            test.LobbyClient.Preparation = new LobbyPreparation
+            {
+                LobbyCode = Code, HostPlayerId = host, IsInGame = true, MatchId = Guid.NewGuid(), Revision = 2
+            };
+            throw new TimeoutException();
+        };
+
+        await test.Lobby.StartMatchCommand.ExecuteAsync(null);
+
+        Assert.Equal(NavigationPage.Match, test.Navigator.CurrentPage);
+    }
+
+    [Fact]
+    public async Task Lobby_StartReplyLost_MatchesStartRequests()
+    {
+        TestContext test = Create();
+        const string Code = "ABC234";
+        Guid host = test.PlayerSession.PlayerId.GetValueOrDefault();
+        Guid peer = Guid.NewGuid();
+        test.LobbyClient.OnJoin = _ => new LobbyAdmission
+        {
+            LobbyCode = Code, HostPlayerId = host, ExistingMembers = [new LobbyMember { PlayerId = peer }]
+        };
+        test.LobbyClient.Preparation = new LobbyPreparation
+        {
+            LobbyCode = Code, HostPlayerId = host, ReadyPlayerIds = [host, peer], Revision = 1
+        };
+        await test.Lobby.JoinAsync(Code);
+        test.LobbyClient.OnStart = _ =>
+        {
+            test.LobbyClient.Preparation = new LobbyPreparation
+            {
+                LobbyCode = Code, HostPlayerId = host, IsInGame = true, MatchId = Guid.NewGuid(), Revision = 2
+            };
+            throw new TimeoutException();
+        };
+
+        await test.Lobby.StartMatchCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, test.LobbyClient.StartRequests);
+    }
+
+    [Fact]
+    public async Task Lobby_ChatReplyLost_MatchesMessageText()
+    {
+        TestContext test = Create();
+        await test.Lobby.JoinAsync("ABC234");
+        test.Lobby.MessageText = "Hello";
+        test.Chat.OnSend = _ => ClientResult<bool>.TechnicalFailure(FailureKind.Timeout);
+
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
+        Assert.Equal("Hello", test.Lobby.MessageText);
+    }
+
+    [Fact]
+    public async Task Lobby_ChatReplyLost_MatchesChatStatus()
+    {
+        TestContext test = Create();
+        await test.Lobby.JoinAsync("ABC234");
+        test.Lobby.MessageText = "Hello";
+        test.Chat.OnSend = _ => ClientResult<bool>.TechnicalFailure(FailureKind.Timeout);
+
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
+        Assert.Equal("Lobby.ChatOutcomeUnknown", test.Lobby.ChatStatus);
+    }
+
+    [Fact]
+    public async Task Lobby_ChatReplyLost_MatchesSends()
+    {
+        TestContext test = Create();
+        await test.Lobby.JoinAsync("ABC234");
+        test.Lobby.MessageText = "Hello";
+        test.Chat.OnSend = _ => ClientResult<bool>.TechnicalFailure(FailureKind.Timeout);
+
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, test.Chat.Sends);
+    }
+
+    [Fact]
+    public async Task Lobby_ReadyState_ConfirmsIsReady()
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
@@ -595,8 +2564,40 @@ public sealed class LobbyInvitationsViewModelTests
             LobbyCode = test.Lobby.LobbyCode, HostPlayerId = self, Revision = 1, ReadyPlayerIds = [self]
         };
         await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
+
         Assert.True(test.Lobby.IsReady);
+    }
+
+    [Fact]
+    public async Task Lobby_ReadyState_RejectsCanStart()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        Guid self = TestValue.Require(test.PlayerSession.PlayerId);
+        Guid guest = Guid.NewGuid();
+        test.Lobby.Members.Add(new LobbyMember { PlayerId = guest, Username = "Other" });
+        test.LobbyClient.OnReady = (_, _) => new LobbyPreparation
+        {
+            LobbyCode = test.Lobby.LobbyCode, HostPlayerId = self, Revision = 1, ReadyPlayerIds = [self]
+        };
+        await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
+
         Assert.False(test.Lobby.CanStart);
+    }
+
+    [Fact]
+    public async Task Lobby_ReadyState_ConfirmsCanStart()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        Guid self = TestValue.Require(test.PlayerSession.PlayerId);
+        Guid guest = Guid.NewGuid();
+        test.Lobby.Members.Add(new LobbyMember { PlayerId = guest, Username = "Other" });
+        test.LobbyClient.OnReady = (_, _) => new LobbyPreparation
+        {
+            LobbyCode = test.Lobby.LobbyCode, HostPlayerId = self, Revision = 1, ReadyPlayerIds = [self]
+        };
+        await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
 
         test.LobbyClient.OnReady = (_, _) => new LobbyPreparation
         {
@@ -605,21 +2606,47 @@ public sealed class LobbyInvitationsViewModelTests
         await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
 
         Assert.True(test.Lobby.CanStart);
-        Assert.All(test.Lobby.MemberRows, row => Assert.True(row.IsReady));
     }
 
     [Fact]
-    public async Task Lobby_ConcurrentChatAndLaterDraft_SendsOnceAndKeepsTheNewDraft()
+    public async Task Lobby_ReadyState_ExcludesMemberRows()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        Guid self = TestValue.Require(test.PlayerSession.PlayerId);
+        Guid guest = Guid.NewGuid();
+        test.Lobby.Members.Add(new LobbyMember { PlayerId = guest, Username = "Other" });
+        test.LobbyClient.OnReady = (_, _) => new LobbyPreparation
+        {
+            LobbyCode = test.Lobby.LobbyCode, HostPlayerId = self, Revision = 1, ReadyPlayerIds = [self]
+        };
+        await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
+
+        test.LobbyClient.OnReady = (_, _) => new LobbyPreparation
+        {
+            LobbyCode = test.Lobby.LobbyCode, HostPlayerId = self, Revision = 2, ReadyPlayerIds = [self, guest]
+        };
+        await test.Lobby.ToggleReadyCommand.ExecuteAsync(null);
+
+        Assert.DoesNotContain(test.Lobby.MemberRows, row => !(row.IsReady));
+    }
+
+    [Fact]
+    public async Task Lobby_ConcurrentChatAndLaterDraft_MatchesChatStatus()
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
+        string? sentText = null;
         test.Chat.OnSend = text =>
         {
             entered.TrySetResult();
-            Assert.Equal("Mañana  voy.", text);
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            sentText = text;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
             return ClientResult<bool>.Success(true);
         };
         test.Lobby.MessageText = "  Man\u0303ana  voy. ";
@@ -628,6 +2655,7 @@ public sealed class LobbyInvitationsViewModelTests
         try
         {
             await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
             Assert.Equal("Chat.Sending", test.Lobby.ChatStatus);
             test.Lobby.MessageText = "Nueva torre";
         }
@@ -637,15 +2665,156 @@ public sealed class LobbyInvitationsViewModelTests
         }
 
         await sending;
+    }
+
+    [Fact]
+    public async Task Lobby_ConcurrentChatAndLaterDraft_MatchesSentText()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentText = null;
+        test.Chat.OnSend = text =>
+        {
+            entered.TrySetResult();
+            sentText = text;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<bool>.Success(true);
+        };
+        test.Lobby.MessageText = "  Man\u0303ana  voy. ";
+        Task sending = test.Lobby.SendMessageCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+            test.Lobby.MessageText = "Nueva torre";
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
+        Assert.Equal("Mañana  voy.", sentText);
+    }
+
+    [Fact]
+    public async Task Lobby_ConcurrentChatAndLaterDraft_MatchesSends()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentText = null;
+        test.Chat.OnSend = text =>
+        {
+            entered.TrySetResult();
+            sentText = text;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<bool>.Success(true);
+        };
+        test.Lobby.MessageText = "  Man\u0303ana  voy. ";
+        Task sending = test.Lobby.SendMessageCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+            test.Lobby.MessageText = "Nueva torre";
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
         Assert.Equal(1, test.Chat.Sends);
+    }
+
+    [Fact]
+    public async Task Lobby_ConcurrentChatAndLaterDraft_MatchesMessageText()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentText = null;
+        test.Chat.OnSend = text =>
+        {
+            entered.TrySetResult();
+            sentText = text;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<bool>.Success(true);
+        };
+        test.Lobby.MessageText = "  Man\u0303ana  voy. ";
+        Task sending = test.Lobby.SendMessageCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+            test.Lobby.MessageText = "Nueva torre";
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
         Assert.Equal("Nueva torre", test.Lobby.MessageText);
+    }
+
+    [Fact]
+    public async Task Lobby_ConcurrentChatAndLaterDraft_LeavesEmptyChatStatus()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        string? sentText = null;
+        test.Chat.OnSend = text =>
+        {
+            entered.TrySetResult();
+            sentText = text;
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<bool>.Success(true);
+        };
+        test.Lobby.MessageText = "  Man\u0303ana  voy. ";
+        Task sending = test.Lobby.SendMessageCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+            test.Lobby.MessageText = "Nueva torre";
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
         Assert.Empty(test.Lobby.ChatStatus);
     }
 
     [Theory]
-    [InlineData(ServiceErrorCodes.ChatLanguageBlocked, ServiceMessageKeys.ChatLanguageBlocked, true)]
-    [InlineData(ServiceErrorCodes.LobbyChatNotAllowed, ServiceMessageKeys.LobbyChatNotAllowed, false)]
-    public async Task Lobby_RejectedChat_LeavesDraftAndShowsSpecificError(string code, string key, bool moderated)
+    [InlineData(ServiceErrorCodes.ChatLanguageBlocked, ServiceMessageKeys.ChatLanguageBlocked)]
+    [InlineData(ServiceErrorCodes.LobbyChatNotAllowed, ServiceMessageKeys.LobbyChatNotAllowed)]
+    public async Task Lobby_RejectedChat_MatchesMessageText(string code, string key)
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
@@ -655,7 +2824,35 @@ public sealed class LobbyInvitationsViewModelTests
         await test.Lobby.SendMessageCommand.ExecuteAsync(null);
 
         Assert.Equal("Un mensaje", test.Lobby.MessageText);
+    }
+
+    [Theory]
+    [InlineData(ServiceErrorCodes.ChatLanguageBlocked, ServiceMessageKeys.ChatLanguageBlocked)]
+    [InlineData(ServiceErrorCodes.LobbyChatNotAllowed, ServiceMessageKeys.LobbyChatNotAllowed)]
+    public async Task Lobby_RejectedChat_MatchesChatStatus(string code, string key)
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        test.Chat.OnSend = _ => ClientResult<bool>.BusinessFailure(code, key);
+        test.Lobby.MessageText = "Un mensaje";
+
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Equal(key, test.Lobby.ChatStatus);
+    }
+
+    [Theory]
+    [InlineData(ServiceErrorCodes.ChatLanguageBlocked, ServiceMessageKeys.ChatLanguageBlocked, true)]
+    [InlineData(ServiceErrorCodes.LobbyChatNotAllowed, ServiceMessageKeys.LobbyChatNotAllowed, false)]
+    public async Task Lobby_RejectedChat_MatchesAny(string code, string key, bool moderated)
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        test.Chat.OnSend = _ => ClientResult<bool>.BusinessFailure(code, key);
+        test.Lobby.MessageText = "Un mensaje";
+
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Equal(moderated, test.Lobby.Messages.Any(row => row.IsNotice));
     }
 
@@ -792,29 +2989,116 @@ public sealed class LobbyInvitationsViewModelTests
     }
 
     [Fact]
-    public async Task Lobby_EmptyDraftAndSuccessfulSend_RejectsEmptyAndResetsCounter()
+    public async Task Lobby_EmptyDraftAndSuccessfulSend_LeavesEmptyChatStatus()
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
+
         Assert.Empty(test.Lobby.ChatStatus);
+    }
+
+    [Fact]
+    public async Task Lobby_EmptyDraftAndSuccessfulSend_RejectsCanExecute()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
         test.Lobby.MessageText = "   ";
 
         Assert.False(test.Lobby.SendMessageCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Lobby_EmptyDraftAndSuccessfulSend_LeavesEmptyLobbyChatStatus()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        test.Lobby.MessageText = "   ";
+
+        _ = test.Lobby.SendMessageCommand.CanExecute(null);
         await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Empty(test.Lobby.ChatStatus);
+    }
+
+    [Fact]
+    public async Task Lobby_EmptyDraftAndSuccessfulSend_MatchesSends()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        test.Lobby.MessageText = "   ";
+
+        _ = test.Lobby.SendMessageCommand.CanExecute(null);
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Equal(0, test.Chat.Sends);
+    }
+
+    [Fact]
+    public async Task Lobby_EmptyDraftAndSuccessfulSend_MatchesChatSends()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        test.Lobby.MessageText = "   ";
+
+        _ = test.Lobby.SendMessageCommand.CanExecute(null);
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
 
         test.Lobby.MessageText = "Una jugada";
         await test.Lobby.SendMessageCommand.ExecuteAsync(null);
 
         Assert.Equal(1, test.Chat.Sends);
+    }
+
+    [Fact]
+    public async Task Lobby_EmptyDraftAndSuccessfulSend_LeavesEmptyMessageText()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        test.Lobby.MessageText = "   ";
+
+        _ = test.Lobby.SendMessageCommand.CanExecute(null);
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
+        test.Lobby.MessageText = "Una jugada";
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Empty(test.Lobby.MessageText);
+    }
+
+    [Fact]
+    public async Task Lobby_EmptyDraftAndSuccessfulSend_LeavesEmptyTestChatStatus()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        test.Lobby.MessageText = "   ";
+
+        _ = test.Lobby.SendMessageCommand.CanExecute(null);
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
+        test.Lobby.MessageText = "Una jugada";
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Empty(test.Lobby.ChatStatus);
+    }
+
+    [Fact]
+    public async Task Lobby_EmptyDraftAndSuccessfulSend_MatchesChatLengthLabel()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        test.Lobby.MessageText = "   ";
+
+        _ = test.Lobby.SendMessageCommand.CanExecute(null);
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
+        test.Lobby.MessageText = "Una jugada";
+        await test.Lobby.SendMessageCommand.ExecuteAsync(null);
+
         Assert.Equal("0/30", test.Lobby.ChatLengthLabel);
     }
 
     [Fact]
-    public async Task Lobby_LoggingOutDuringSend_IgnoresLateResultInNewSession()
+    public async Task Lobby_LoggingOutDuringSend_MatchesMessageText()
     {
         TestContext test = Create();
         await test.Lobby.CreateAsync((true, 2));
@@ -823,7 +3107,10 @@ public sealed class LobbyInvitationsViewModelTests
         test.Chat.OnSend = _ =>
         {
             entered.TrySetResult();
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
             return ClientResult<bool>.BusinessFailure(ServiceErrorCodes.ChatLanguageBlocked,
                 ServiceMessageKeys.ChatLanguageBlocked);
         };
@@ -847,8 +3134,89 @@ public sealed class LobbyInvitationsViewModelTests
         }
 
         await sending;
+
         Assert.Equal("Texto nuevo", test.Lobby.MessageText);
+    }
+
+    [Fact]
+    public async Task Lobby_LoggingOutDuringSend_LeavesEmptyMessages()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        test.Chat.OnSend = _ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<bool>.BusinessFailure(ServiceErrorCodes.ChatLanguageBlocked,
+                ServiceMessageKeys.ChatLanguageBlocked);
+        };
+        test.Lobby.MessageText = "Texto anterior";
+        Task sending = test.Lobby.SendMessageCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            test.PlayerSession.SetSession(new UserSession
+            {
+                PlayerId = Guid.NewGuid(), Username = "Next", Token = "replacement-token",
+                ExpiresAt = DateTime.UtcNow.AddHours(1)
+            });
+            test.Lobby.ResetState();
+            await test.Lobby.CreateAsync((true, 2));
+            test.Lobby.MessageText = "Texto nuevo";
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
         Assert.Empty(test.Lobby.Messages);
+    }
+
+    [Fact]
+    public async Task Lobby_LoggingOutDuringSend_LeavesEmptyChatStatus()
+    {
+        TestContext test = Create();
+        await test.Lobby.CreateAsync((true, 2));
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        test.Chat.OnSend = _ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not release the pending operation.");
+            }
+            return ClientResult<bool>.BusinessFailure(ServiceErrorCodes.ChatLanguageBlocked,
+                ServiceMessageKeys.ChatLanguageBlocked);
+        };
+        test.Lobby.MessageText = "Texto anterior";
+        Task sending = test.Lobby.SendMessageCommand.ExecuteAsync(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            test.PlayerSession.SetSession(new UserSession
+            {
+                PlayerId = Guid.NewGuid(), Username = "Next", Token = "replacement-token",
+                ExpiresAt = DateTime.UtcNow.AddHours(1)
+            });
+            test.Lobby.ResetState();
+            await test.Lobby.CreateAsync((true, 2));
+            test.Lobby.MessageText = "Texto nuevo";
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await sending;
+
         Assert.Empty(test.Lobby.ChatStatus);
     }
 
@@ -928,7 +3296,7 @@ public sealed class LobbyInvitationsViewModelTests
         }
     }
 
-    private sealed class FakeChatClient : IChatClient
+    internal sealed class FakeChatClient : IChatClient
     {
         public Func<string, ClientResult<bool>>? OnSend { get; set; }
         public int Sends { get; private set; }
@@ -945,7 +3313,7 @@ public sealed class LobbyInvitationsViewModelTests
         }
     }
 
-    private sealed class FakeLobbyClient : ILobbyClient
+    internal sealed class FakeLobbyClient : ILobbyClient
     {
         public int Creations { get; private set; }
         public List<LobbySummary> PublicRooms { get; set; } = [];
@@ -1054,9 +3422,15 @@ public sealed class LobbyInvitationsViewModelTests
                 HostPlayerId = Guid.NewGuid() };
         }
 
+        internal LobbyPreparation? CurrentRoom { get; set; }
+        internal LobbyPreparation? Preparation { get; set; }
+        internal int ReadyRequests { get; private set; }
+        internal int StartRequests { get; private set; }
+        internal Func<string, LobbyPreparation>? OnStart { get; set; }
+
         public LobbyPreparation? GetCurrentLobby(string sessionToken)
         {
-            return null;
+            return CurrentRoom;
         }
 
         public MatchActionReceipt VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request)
@@ -1106,17 +3480,19 @@ public sealed class LobbyInvitationsViewModelTests
 
         public LobbyPreparation GetPreparation(string lobbyCode, string sessionToken)
         {
-            return new LobbyPreparation { LobbyCode = lobbyCode };
+            return Preparation ?? new LobbyPreparation { LobbyCode = lobbyCode };
         }
 
         public LobbyPreparation SetReady(string lobbyCode, bool isReady, string sessionToken)
         {
+            ReadyRequests++;
             return OnReady?.Invoke(lobbyCode, isReady) ?? GetPreparation(lobbyCode, sessionToken);
         }
 
         public LobbyPreparation StartMatch(string lobbyCode, string sessionToken)
         {
-            return GetPreparation(lobbyCode, sessionToken);
+            StartRequests++;
+            return OnStart?.Invoke(lobbyCode) ?? GetPreparation(lobbyCode, sessionToken);
         }
 
         public bool LeaveLobby(string lobbyCode, string sessionToken)

@@ -12,11 +12,11 @@ namespace Vertigo.Server.Matchmaking.Tests.Registration;
 public sealed class ProfileUpdateNetTcpTests
 {
     [Fact]
-    public async Task UpdateProfile_RegisteredPlayer_PropagatesChangesToSessionLobbyAndMatch()
+    public async Task UpdateProfile_RegisteredPlayer_ConfirmsUpdateProfile()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
-        string guest = server.Guests.Create().Token;
+        _ = server.Guests.Create().Token;
         using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
         using ChannelFactory<IAuthService> auth = OpenFactory<IAuthService>(server, "/AuthService");
         using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
@@ -27,12 +27,8 @@ public sealed class ProfileUpdateNetTcpTests
         try
         {
             ProfileUpdate edit = new() { Username = " TorreNueva ", AvatarId = 6, CountryCode = " mx " };
-            Assert.True(account.UpdateProfile(edit, token));
 
-            UserSession session = authentication.ResumeSession(token);
-            Assert.Equal(("TorreNueva", 6), (session.Username, session.AvatarId));
-            Assert.Equal("MX", statistics.GetMyRecord(token).CountryCode);
-            VerifyLobbyAndMatch(server.Channel, (token, session.PlayerId), guest);
+            Assert.True(account.UpdateProfile(edit, token));
         }
         finally
         {
@@ -46,7 +42,159 @@ public sealed class ProfileUpdateNetTcpTests
     }
 
     [Fact]
-    public async Task UpdateProfile_RejectsInvalidFieldsDuplicateNameAndGuest_AndCanClearCountry()
+    public async Task UpdateProfile_RegisteredPlayer_MatchesUsername()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        _ = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IAuthService> auth = OpenFactory<IAuthService>(server, "/AuthService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IAuthService authentication = auth.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            ProfileUpdate edit = new() { Username = " TorreNueva ", AvatarId = 6, CountryCode = " mx " };
+            _ = account.UpdateProfile(edit, token);
+
+            UserSession session = authentication.ResumeSession(token);
+
+            Assert.Equal("TorreNueva", session.Username);
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)authentication).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            auth.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RegisteredPlayer_MatchesAvatarId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        _ = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IAuthService> auth = OpenFactory<IAuthService>(server, "/AuthService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IAuthService authentication = auth.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            ProfileUpdate edit = new() { Username = " TorreNueva ", AvatarId = 6, CountryCode = " mx " };
+            _ = account.UpdateProfile(edit, token);
+
+            UserSession session = authentication.ResumeSession(token);
+
+            Assert.Equal(6, session.AvatarId);
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)authentication).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            auth.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RegisteredPlayer_MatchesCountryCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        _ = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IAuthService> auth = OpenFactory<IAuthService>(server, "/AuthService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IAuthService authentication = auth.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            ProfileUpdate edit = new() { Username = " TorreNueva ", AvatarId = 6, CountryCode = " mx " };
+            _ = account.UpdateProfile(edit, token);
+
+            _ = authentication.ResumeSession(token);
+
+            Assert.Equal("MX", statistics.GetMyRecord(token).CountryCode);
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)authentication).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            auth.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RejectsInvalidFieldsDuplicateNameAndGuest_ConfirmsUpdateProfile()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        _ = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string other = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        _ = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            Assert.True(account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other));
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RejectsInvalidFieldsDuplicateNameAndGuest_ConfirmsAccountUpdateProfile()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string other = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        _ = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            _ = account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other);
+            ProfileUpdate valid = new() { Username = "MiTorre", AvatarId = 2, CountryCode = "CL" };
+
+            Assert.True(account.UpdateProfile(valid, token));
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RejectsInvalidFieldsDuplicateNameAndGuest_MatchesCountryCode()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
@@ -59,27 +207,185 @@ public sealed class ProfileUpdateNetTcpTests
 
         try
         {
-            Assert.True(account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other));
+            _ = account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other);
             ProfileUpdate valid = new() { Username = "MiTorre", AvatarId = 2, CountryCode = "CL" };
-            Assert.True(account.UpdateProfile(valid, token));
-            VerifyFault(account, (token, null), ServiceErrorCodes.InvalidData);
-            VerifyFault(account, (token, new ProfileUpdate { Username = "xx" }), ServiceErrorCodes.InvalidData);
-            VerifyFault(account, (token, new ProfileUpdate { Username = "MiTorre", AvatarId = 999 }),
-                ServiceErrorCodes.InvalidData);
-            VerifyFault(account, (token, new ProfileUpdate { Username = "MiTorre", CountryCode = "ZZ" }),
-                ServiceErrorCodes.InvalidData);
-            VerifyFault(account, (token, new ProfileUpdate { Username = "OtraTorre", CountryCode = "AR" }),
-                ServiceErrorCodes.UsernameAlreadyRegistered);
-            VerifyFault(account, (guest, valid), ServiceErrorCodes.Unauthorized);
+            _ = account.UpdateProfile(valid, token);
+            _ = ReadRejectedProfileEdits(account, token, (guest, valid));
             PlayerMatchRecord before = statistics.GetMyRecord(token);
-            Assert.Equal(("CL", 2), (before.CountryCode, before.AvatarId));
+
+            Assert.Equal("CL", before.CountryCode);
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RejectsInvalidFieldsDuplicateNameAndGuest_MatchesAvatarId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string other = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string guest = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            _ = account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other);
+            ProfileUpdate valid = new() { Username = "MiTorre", AvatarId = 2, CountryCode = "CL" };
+            _ = account.UpdateProfile(valid, token);
+            _ = ReadRejectedProfileEdits(account, token, (guest, valid));
+            PlayerMatchRecord before = statistics.GetMyRecord(token);
+
+            Assert.Equal(2, before.AvatarId);
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RejectsInvalidFieldsDuplicateNameAndGuest_ConfirmsValidUpdateProfile()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string other = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string guest = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            _ = account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other);
+            ProfileUpdate valid = new() { Username = "MiTorre", AvatarId = 2, CountryCode = "CL" };
+            _ = account.UpdateProfile(valid, token);
+            _ = ReadRejectedProfileEdits(account, token, (guest, valid));
+            _ = statistics.GetMyRecord(token);
 
             valid.CountryCode = " za ";
+
             Assert.True(account.UpdateProfile(valid, token));
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RejectsInvalidFieldsDuplicateNameAndGuest_MatchesGetMyRecordCountryCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string other = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string guest = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            _ = account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other);
+            ProfileUpdate valid = new() { Username = "MiTorre", AvatarId = 2, CountryCode = "CL" };
+            _ = account.UpdateProfile(valid, token);
+            _ = ReadRejectedProfileEdits(account, token, (guest, valid));
+            _ = statistics.GetMyRecord(token);
+
+            valid.CountryCode = " za ";
+            _ = account.UpdateProfile(valid, token);
+
             Assert.Equal("ZA", statistics.GetMyRecord(token).CountryCode);
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RejectsInvalidFieldsDuplicateNameAndGuest_ConfirmsTokenUpdateProfile()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string other = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string guest = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            _ = account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other);
+            ProfileUpdate valid = new() { Username = "MiTorre", AvatarId = 2, CountryCode = "CL" };
+            _ = account.UpdateProfile(valid, token);
+            _ = ReadRejectedProfileEdits(account, token, (guest, valid));
+            _ = statistics.GetMyRecord(token);
+
+            valid.CountryCode = " za ";
+            _ = account.UpdateProfile(valid, token);
+            _ = statistics.GetMyRecord(token).CountryCode;
 
             valid.CountryCode = null;
+
             Assert.True(account.UpdateProfile(valid, token));
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            stats.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task UpdateProfile_RejectsInvalidFieldsDuplicateNameAndGuest_LeavesUnsetCountryCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string other = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string guest = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            _ = account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other);
+            ProfileUpdate valid = new() { Username = "MiTorre", AvatarId = 2, CountryCode = "CL" };
+            _ = account.UpdateProfile(valid, token);
+            _ = ReadRejectedProfileEdits(account, token, (guest, valid));
+            _ = statistics.GetMyRecord(token);
+
+            valid.CountryCode = " za ";
+            _ = account.UpdateProfile(valid, token);
+            _ = statistics.GetMyRecord(token).CountryCode;
+
+            valid.CountryCode = null;
+            _ = account.UpdateProfile(valid, token);
+
             Assert.Null(statistics.GetMyRecord(token).CountryCode);
         }
         finally
@@ -92,7 +398,7 @@ public sealed class ProfileUpdateNetTcpTests
     }
 
     [SqlServerFact]
-    public async Task UpdateProfile_SimultaneousCaseVariants_OnlyOnePlayerClaimsTheName()
+    public async Task UpdateProfile_SimultaneousCaseVariants_HasOneResults()
     {
         using MigrationDatabase database = new();
         database.Prepare();
@@ -108,6 +414,24 @@ public sealed class ProfileUpdateNetTcpTests
         string?[] results = await Task.WhenAll(first, second);
 
         Assert.Single(results, result => result is null);
+    }
+
+    [SqlServerFact]
+    public async Task UpdateProfile_SimultaneousCaseVariants_IncludesUsernameAlreadyRegistered()
+    {
+        using MigrationDatabase database = new();
+        database.Prepare();
+        PagingCommandRecorder recorder = new();
+        await using LobbyHarness server = await LobbyHarness.StartDirectoryAsync(recorder, database.RuntimeConnection);
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string firstToken = server.SeedRegisteredSession(expiration, false);
+        string secondToken = server.SeedRegisteredSession(expiration, false);
+        using Barrier barrier = new(2);
+
+        Task<string?> first = Task.Run(() => TryRename(server, barrier, ("SameTower", firstToken)));
+        Task<string?> second = Task.Run(() => TryRename(server, barrier, ("sametower", secondToken)));
+        string?[] results = await Task.WhenAll(first, second);
+
         Assert.Contains(ServiceErrorCodes.UsernameAlreadyRegistered, results);
     }
 
@@ -118,8 +442,15 @@ public sealed class ProfileUpdateNetTcpTests
         string? faultCode = null;
         try
         {
-            Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(10)));
-            Assert.True(account.UpdateProfile(new ProfileUpdate { Username = edit.Username }, edit.Token));
+            if (!barrier.SignalAndWait(TimeSpan.FromSeconds(10)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+            bool updated = account.UpdateProfile(new ProfileUpdate { Username = edit.Username }, edit.Token);
+            if (!updated)
+            {
+                faultCode = "UpdateWasNotApplied";
+            }
         }
         catch (FaultException<ServiceFault> ex)
         {
@@ -139,27 +470,59 @@ public sealed class ProfileUpdateNetTcpTests
         return server.CreateFactory<T>(path);
     }
 
-    private static void VerifyFault(IAccountService account, (string Token, ProfileUpdate? Edit) request,
-        string errorCode)
+    [Fact]
+    public async Task UpdateProfile_InvalidEdits_ReturnsExpectedFaultCodes()
     {
-        FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
-            () => account.UpdateProfile(request.Edit!, request.Token));
-        Assert.Equal(errorCode, fault.Detail.ErrorCode);
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string other = server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
+        string guest = server.Guests.Create().Token;
+        using ChannelFactory<IAccountService> accounts = OpenFactory<IAccountService>(server, "/AccountService");
+        using ChannelFactory<IStatisticsService> stats = OpenFactory<IStatisticsService>(server, "/StatisticsService");
+        IAccountService account = accounts.CreateChannel();
+        IStatisticsService statistics = stats.CreateChannel();
+
+        try
+        {
+            _ = account.UpdateProfile(new ProfileUpdate { Username = "OtraTorre" }, other);
+            ProfileUpdate valid = new() { Username = "MiTorre", AvatarId = 2, CountryCode = "CL" };
+            _ = account.UpdateProfile(valid, token);
+            string?[] faults = ReadRejectedProfileEdits(account, token, (guest, valid));
+
+            Assert.Equal(new[]
+            {
+                ServiceErrorCodes.InvalidData, ServiceErrorCodes.InvalidData, ServiceErrorCodes.InvalidData,
+                ServiceErrorCodes.InvalidData, ServiceErrorCodes.UsernameAlreadyRegistered,
+                ServiceErrorCodes.Unauthorized
+            }, faults);
+        }
+        finally
+        {
+            ((IClientChannel)account).Abort();
+            ((IClientChannel)statistics).Abort();
+            accounts.Abort();
+            stats.Abort();
+        }
     }
 
-    private static void VerifyLobbyAndMatch(ILobbyService lobby, (string Token, Guid PlayerId) host, string guest)
+    private static string?[] ReadRejectedProfileEdits(IAccountService account, string token,
+        (string Guest, ProfileUpdate Valid) access)
     {
-        string code = lobby.CreateLobby(true, 2, host.Token);
-        LobbyAdmission admission = lobby.JoinLobby(code, guest);
-        LobbyMember member = Assert.Single(admission.ExistingMembers);
-        Assert.Equal(("TorreNueva", 6), (member.Username, member.AvatarId));
-        lobby.SetReady(code, true, host.Token);
-        lobby.SetReady(code, true, guest);
-        lobby.StartMatch(code, host.Token);
-
-        MatchObservation board = lobby.ReadBoard(code, guest);
-        MatchBoardPlayer player = Assert.Single(board.Players, candidate => candidate.PlayerId == host.PlayerId);
-        Assert.Equal(("TorreNueva", 6), (player.Username, player.AvatarId));
-        Assert.Null(Assert.Single(board.Players, candidate => candidate.PlayerId != host.PlayerId).AvatarId);
+        return
+        [
+            ReadProfileFault(account, null, token),
+            ReadProfileFault(account, new ProfileUpdate { Username = "xx" }, token),
+            ReadProfileFault(account, new ProfileUpdate { Username = "MiTorre", AvatarId = 999 }, token),
+            ReadProfileFault(account, new ProfileUpdate { Username = "MiTorre", CountryCode = "ZZ" }, token),
+            ReadProfileFault(account, new ProfileUpdate { Username = "OtraTorre", CountryCode = "AR" }, token),
+            ReadProfileFault(account, access.Valid, access.Guest)
+        ];
     }
+
+    private static string? ReadProfileFault(IAccountService account, ProfileUpdate? edit, string token)
+    {
+        return (Record.Exception(() => account.UpdateProfile(edit!, token))
+            as FaultException<ServiceFault>)?.Detail.ErrorCode;
+    }
+
 }

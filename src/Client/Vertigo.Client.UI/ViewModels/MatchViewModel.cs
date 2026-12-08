@@ -74,6 +74,8 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     private bool _hasCurrentHand;
     private bool _hasLegalPlacement;
     private bool _isSubmittingTurn;
+    private bool _isTurnOutcomeUnconfirmed;
+    private string _turnError = string.Empty;
     private string _errorMessage = string.Empty;
     private MatchCardRow? _selectedCard;
     private MatchPileRow? _selectedPile;
@@ -179,7 +181,8 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         ? "Match.Connection.Local.Retry" : "Match.Connection.Reconnect");
 
     public string ConnectionTitle => RecoveryText("Title");
-    public string ConnectionText => RecoveryText("Message");
+    public string ConnectionText => _isTurnOutcomeUnconfirmed && !_isInfrastructureSuspended
+        ? _text.Get("Match.Action.OutcomeUnknown") : RecoveryText("Message");
     public string ConnectionStatus => RecoveryText("Status");
     public string ConfirmPresenceText => _text.Get("Match.Presence.Confirm");
     public bool ShowConfirmPresence => _presenceSeconds is > 0 && !_isMyTurn && !NeedsReconnect && !MatchUnavailable;
@@ -258,6 +261,9 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     }
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+    public string TurnError => _turnError;
+    public bool HasTurnError => _turnError.Length > 0 && !NeedsReconnect && !MatchUnavailable && !IsReturningToMenu;
 
     public MatchCardRow? SelectedCard
     {
@@ -470,6 +476,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         _hasCurrentHand = false;
         _hasLegalPlacement = false;
         _isSubmittingTurn = false;
+        SetTurnError(string.Empty);
         _turnDeadlineUtc = null;
         _hasSpentMasterPlan = false;
         SetMasterPlanCount(0);
@@ -678,10 +685,15 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         {
             if (IsCurrent(session, _matchId, generation) && _matchId != Guid.Empty)
             {
-                _connectionLossCount++;
-                BeginBoardRecovery(replaceChannel: true);
+                ObserveMatchChannelLoss();
             }
         });
+    }
+
+    internal void ObserveMatchChannelLoss()
+    {
+        _connectionLossCount++;
+        BeginBoardRecovery(replaceChannel: true);
     }
 
     private void HandleLobbyMatchBoardUpdated(object? sender, MatchBoardChanged eventArgs)
@@ -786,7 +798,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (IsCurrent(request.Session, request.MatchId, request.Generation))
+                if (IsCurrentBoardReply(request, lossCount))
                 {
                     SetMatchUnavailable(true);
                     SetInfrastructureSuspended(false);
@@ -797,7 +809,13 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         }
         catch (Exception ex)
         {
-            await ReportBoardFailureAsync(ex, request, isBoardRead: !options.Reconnect);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsCurrentBoardReply(request, lossCount))
+                {
+                    ApplyBoardFailure(ex, request.Session, isBoardRead: !options.Reconnect);
+                }
+            });
         }
         finally
         {
@@ -805,27 +823,27 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         }
     }
 
-    private void ApplyLoadedBoard(
+    internal void ApplyLoadedBoard(
         (MatchSyncUpdate Update, long ReceivedAt) response,
         BoardRequestIdentity request,
         (bool Requested, int LossCount) reconnect)
     {
-        if (IsCurrent(request.Session, request.MatchId, request.Generation))
+        if (IsCurrentBoardReply(request, reconnect.LossCount))
         {
-            bool sameConnection = reconnect.LossCount == _connectionLossCount;
             MatchSyncUpdate update = response.Update;
-            MatchSyncCursor? previous = null;
-            if (sameConnection && _syncCursor is { } cached && cached.Session == request.Session)
-            {
-                previous = cached.Cursor;
-            }
-
+            MatchSyncCursor? previous = _syncCursor is { } cached && cached.Session == request.Session
+                ? cached.Cursor : null;
             if (ApplyMatchUpdate(update, response.ReceivedAt, previous) && update.Cursor is { } cursor)
             {
                 _syncCursor = (request.Session, cursor);
-                CompleteBoardRecovery(reconnect.Requested && sameConnection);
+                CompleteBoardRecovery(reconnect.Requested);
             }
         }
+    }
+
+    private bool IsCurrentBoardReply(BoardRequestIdentity request, int lossCount)
+    {
+        return lossCount == _connectionLossCount && IsCurrent(request.Session, request.MatchId, request.Generation);
     }
 
     private void CompleteBoardRecovery(bool reconnected)
@@ -1041,17 +1059,6 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         }
     }
 
-    private async Task ReportBoardFailureAsync(Exception exception, BoardRequestIdentity request, bool isBoardRead)
-    {
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            if (IsCurrent(request.Session, request.MatchId, request.Generation))
-            {
-                ApplyBoardFailure(exception, request.Session, isBoardRead);
-            }
-        });
-    }
-
     private void StopBoardRecovery(Exception exception, long session)
     {
         SetNeedsReconnect(false);
@@ -1066,6 +1073,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private void BeginBoardRecovery(bool replaceChannel)
     {
+        SetTurnError(string.Empty);
         _replaceMatchChannel |= replaceChannel;
         SetNeedsReconnect(true);
         if (_lastNetworkObservation is null)
@@ -1239,6 +1247,8 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
     {
         if (!value)
         {
+            _isTurnOutcomeUnconfirmed = false;
+            NotifyConnectionTextChanged();
             _boardRetry.Reset();
             _replaceMatchChannel = false;
             _lastNetworkObservation = null;
@@ -1488,31 +1498,23 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         {
             BoardRequestIdentity request = new(session, _matchId, _generation);
             _isSubmittingTurn = true;
+            SetTurnError(string.Empty);
             RefreshTurnCommands();
-            ErrorMessage = string.Empty;
             try
             {
                 MatchActionReceipt receipt = await Task.Run(() =>
                     playerSession.RunWithToken(session, token => submit(lobbies, token)));
                 await Dispatcher.UIThread.InvokeAsync(() => ApplyTurnResult(receipt, request));
             }
-            catch (FaultException<ServiceFault> ex)
-                when (ex.Detail.ErrorCode is ServiceErrorCodes.MatchStaleRevision or ServiceErrorCodes.MatchTurnExpired
-                    or ServiceErrorCodes.MatchStaleVote or ServiceErrorCodes.MatchAlreadyVoted)
+            catch (Exception ex)
             {
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (IsCurrent(request.Session, request.MatchId, request.Generation))
                     {
-                        _hasCurrentHand = false;
-                        QueueBoardRefresh();
+                        ApplyTurnFailure(ex, request.Session);
                     }
                 });
-                await ReportBoardFailureAsync(ex, request, isBoardRead: false);
-            }
-            catch (Exception ex)
-            {
-                await ReportBoardFailureAsync(ex, request, isBoardRead: false);
             }
             finally
             {
@@ -1525,6 +1527,46 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
                     }
                 });
             }
+        }
+    }
+
+    internal void ApplyTurnFailure(Exception exception, long session)
+    {
+        if (_errors?.IsUnauthorized(exception) == true)
+        {
+            _guard?.Invalidate(session);
+        }
+        else if (!IsReturningToMenu && !MatchUnavailable)
+        {
+            if (CommunicationFailureClassifier.CanReconnect(CommunicationFailureClassifier.Classify(exception)))
+            {
+                _isTurnOutcomeUnconfirmed |= CommunicationFailureClassifier.HasUnconfirmedOutcome(exception);
+                NotifyConnectionTextChanged();
+                ApplyBoardFailure(exception, session, isBoardRead: false);
+            }
+            else if (!NeedsReconnect && exception is not OperationCanceledException)
+            {
+                SetTurnError(_errors?.FromException(exception, "Error.Unknown") ?? _text.Get("Error.Unknown"));
+                RefreshAfterTurnRejection((exception as FaultException<ServiceFault>)?.Detail?.ErrorCode);
+            }
+        }
+    }
+
+    private void RefreshAfterTurnRejection(string? errorCode)
+    {
+        if (errorCode is ServiceErrorCodes.MatchStaleRevision or ServiceErrorCodes.MatchTurnExpired
+            or ServiceErrorCodes.MatchStaleVote or ServiceErrorCodes.MatchAlreadyVoted)
+        {
+            _hasCurrentHand = false;
+            QueueBoardRefresh();
+        }
+    }
+
+    private void SetTurnError(string value)
+    {
+        if (SetProperty(ref _turnError, value, nameof(TurnError)))
+        {
+            OnPropertyChanged(nameof(HasTurnError));
         }
     }
 
@@ -1596,6 +1638,7 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
 
     private void RefreshTurnCommands()
     {
+        OnPropertyChanged(nameof(HasTurnError));
         OnPropertyChanged(nameof(ShowModulePlacementHint));
         OnPropertyChanged(nameof(IsActionPending));
         OnPropertyChanged(nameof(ShowMasterPlanSelected));
@@ -1932,5 +1975,5 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
         RefreshTurnCommands();
     }
 
-    private sealed record BoardRequestIdentity(long Session, Guid MatchId, int Generation);
+    internal sealed record BoardRequestIdentity(long Session, Guid MatchId, int Generation);
 }

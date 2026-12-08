@@ -17,7 +17,34 @@ namespace Vertigo.Server.Matchmaking.Tests.Statistics;
 public sealed class MatchStatisticsTests
 {
     [Fact]
-    public async Task GetMyRecord_RegisteredOrGuest_ReturnsRegisteredProfileOnly()
+    public async Task GetMyRecord_RegisteredOrGuest_ThrowsServiceFault()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            _ = channel.GetMyRecord(withStatistics);
+            _ = channel.GetMyRecord(withoutStatistics);
+            FaultException<ServiceFault> denied = Assert.Throws<FaultException<ServiceFault>>(
+                () => channel.GetMyRecord(guest));
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_MatchesMatchesPlayed()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         DateTime expiration = DateTime.UtcNow.AddMinutes(5);
@@ -32,16 +59,290 @@ public sealed class MatchStatisticsTests
         try
         {
             PlayerMatchRecord populated = channel.GetMyRecord(withStatistics);
-            PlayerMatchRecord empty = channel.GetMyRecord(withoutStatistics);
-            FaultException<ServiceFault> denied = Assert.Throws<FaultException<ServiceFault>>(
-                () => channel.GetMyRecord(guest));
+            _ = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
 
-            Assert.Equal((8, 2), (populated.MatchesPlayed, populated.MatchesWon));
-            Assert.Equal((2018, 4, "MX"), (populated.CreatedYear, populated.AvatarId, populated.CountryCode));
-            Assert.Equal((0, 0), (empty.MatchesPlayed, empty.MatchesWon));
+            Assert.Equal(8, populated.MatchesPlayed);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_MatchesMatchesWon()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            PlayerMatchRecord populated = channel.GetMyRecord(withStatistics);
+            _ = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
+
+            Assert.Equal(2, populated.MatchesWon);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_MatchesCreatedYear()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            PlayerMatchRecord populated = channel.GetMyRecord(withStatistics);
+            _ = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
+
+            Assert.Equal(2018, populated.CreatedYear);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_MatchesAvatarId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            PlayerMatchRecord populated = channel.GetMyRecord(withStatistics);
+            _ = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
+
+            Assert.Equal(4, populated.AvatarId);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_MatchesCountryCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            PlayerMatchRecord populated = channel.GetMyRecord(withStatistics);
+            _ = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
+
+            Assert.Equal("MX", populated.CountryCode);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_MatchesEmptyMatchesPlayed()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            _ = channel.GetMyRecord(withStatistics);
+            PlayerMatchRecord empty = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
+
+            Assert.Equal(0, empty.MatchesPlayed);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_MatchesEmptyMatchesWon()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            _ = channel.GetMyRecord(withStatistics);
+            PlayerMatchRecord empty = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
+
+            Assert.Equal(0, empty.MatchesWon);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_MatchesEmptyCreatedYear()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            _ = channel.GetMyRecord(withStatistics);
+            PlayerMatchRecord empty = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
+
             Assert.Equal(2021, empty.CreatedYear);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_LeavesUnsetAvatarId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            _ = channel.GetMyRecord(withStatistics);
+            PlayerMatchRecord empty = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
+
             Assert.Null(empty.AvatarId);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_LeavesUnsetCountryCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            _ = channel.GetMyRecord(withStatistics);
+            PlayerMatchRecord empty = channel.GetMyRecord(withoutStatistics);
+            _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.GetMyRecord(guest)))!;
+
             Assert.Null(empty.CountryCode);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task GetMyRecord_RegisteredOrGuest_MatchesErrorCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiration = DateTime.UtcNow.AddMinutes(5);
+        string withStatistics = server.SeedRegisteredSession(expiration, false);
+        string withoutStatistics = server.SeedRegisteredSession(expiration, false);
+        string guest = server.Guests.Create().Token;
+        await SetProfileDataAsync(server, withStatistics, withoutStatistics);
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService channel = factory.CreateChannel();
+
+        try
+        {
+            _ = channel.GetMyRecord(withStatistics);
+            _ = channel.GetMyRecord(withoutStatistics);
+            FaultException<ServiceFault> denied = (FaultException<ServiceFault>)(Record.Exception(() =>
+                channel.GetMyRecord(guest)))!;
+
             Assert.Equal(ServiceErrorCodes.Unauthorized, denied.Detail.ErrorCode);
         }
         finally
@@ -52,7 +353,7 @@ public sealed class MatchStatisticsTests
     }
 
     [Fact]
-    public async Task Record_SharedVictory_CreditsBothAndBreaksRankingTieByUsername()
+    public async Task Record_SharedVictory_MatchesTake()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using IServiceScope scope = server.Services.CreateScope();
@@ -82,16 +383,164 @@ public sealed class MatchStatisticsTests
         recorder.Record(tie, CancellationToken.None);
 
         var ranked = repository.GetRanking(3);
+
         Assert.Equal(new[] { first.Username, second.Username }.Order(StringComparer.Ordinal),
             ranked.Take(2).Select(player => player.Username));
-        Assert.All(ranked.Take(2), player => Assert.Equal(1, player.MatchesWon));
+    }
+
+    [Fact]
+    public async Task Record_SharedVictory_ExcludesTake()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var repository = scope.ServiceProvider.GetRequiredService<IMatchStatisticsRepository>();
+        DateTime expires = DateTime.UtcNow.AddMinutes(5);
+        var first = sessions.Require(server.SeedRegisteredSession(expires, false));
+        var second = sessions.Require(server.SeedRegisteredSession(expires, false));
+        var third = sessions.Require(server.SeedRegisteredSession(expires, false));
+        CompletedMatch tie = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            Players = [
+            new CompletedMatchPlayer { PlayerId = first.PlayerId, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 },
+            new CompletedMatchPlayer { PlayerId = second.PlayerId, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 },
+            new CompletedMatchPlayer { PlayerId = third.PlayerId, IsWinner = false, FloorsBuilt = 20,
+                HighestSkyscraper = 13 }
+        ]
+        };
+
+        recorder.Record(tie, CancellationToken.None);
+
+        var ranked = repository.GetRanking(3);
+        _ = new[] { first.Username, second.Username }.Order(StringComparer.Ordinal);
+        _ = ranked.Take(2).Select(player => player.Username);
+
+        Assert.DoesNotContain(ranked.Take(2), player => player.MatchesWon != 1);
+    }
+
+    [Fact]
+    public async Task Record_SharedVictory_MatchesUsername()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var repository = scope.ServiceProvider.GetRequiredService<IMatchStatisticsRepository>();
+        DateTime expires = DateTime.UtcNow.AddMinutes(5);
+        var first = sessions.Require(server.SeedRegisteredSession(expires, false));
+        var second = sessions.Require(server.SeedRegisteredSession(expires, false));
+        var third = sessions.Require(server.SeedRegisteredSession(expires, false));
+        CompletedMatch tie = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            Players = [
+            new CompletedMatchPlayer { PlayerId = first.PlayerId, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 },
+            new CompletedMatchPlayer { PlayerId = second.PlayerId, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 },
+            new CompletedMatchPlayer { PlayerId = third.PlayerId, IsWinner = false, FloorsBuilt = 20,
+                HighestSkyscraper = 13 }
+        ]
+        };
+
+        recorder.Record(tie, CancellationToken.None);
+
+        var ranked = repository.GetRanking(3);
+        _ = new[] { first.Username, second.Username }.Order(StringComparer.Ordinal);
+        _ = ranked.Take(2).Select(player => player.Username);
+        _ = ranked.Take(2);
+
         Assert.Equal(third.Username, ranked[2].Username);
+    }
+
+    [Fact]
+    public async Task Record_SharedVictory_MatchesMatchesWon()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var repository = scope.ServiceProvider.GetRequiredService<IMatchStatisticsRepository>();
+        DateTime expires = DateTime.UtcNow.AddMinutes(5);
+        var first = sessions.Require(server.SeedRegisteredSession(expires, false));
+        var second = sessions.Require(server.SeedRegisteredSession(expires, false));
+        var third = sessions.Require(server.SeedRegisteredSession(expires, false));
+        CompletedMatch tie = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            Players = [
+            new CompletedMatchPlayer { PlayerId = first.PlayerId, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 },
+            new CompletedMatchPlayer { PlayerId = second.PlayerId, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 },
+            new CompletedMatchPlayer { PlayerId = third.PlayerId, IsWinner = false, FloorsBuilt = 20,
+                HighestSkyscraper = 13 }
+        ]
+        };
+
+        recorder.Record(tie, CancellationToken.None);
+
+        var ranked = repository.GetRanking(3);
+        _ = new[] { first.Username, second.Username }.Order(StringComparer.Ordinal);
+        _ = ranked.Take(2).Select(player => player.Username);
+        _ = ranked.Take(2);
+
         Assert.Equal(0, ranked[2].MatchesWon);
+    }
+
+    [Fact]
+    public async Task Record_SharedVictory_MatchesGetRanking()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var repository = scope.ServiceProvider.GetRequiredService<IMatchStatisticsRepository>();
+        DateTime expires = DateTime.UtcNow.AddMinutes(5);
+        var first = sessions.Require(server.SeedRegisteredSession(expires, false));
+        var second = sessions.Require(server.SeedRegisteredSession(expires, false));
+        var third = sessions.Require(server.SeedRegisteredSession(expires, false));
+        CompletedMatch tie = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            Players = [
+            new CompletedMatchPlayer { PlayerId = first.PlayerId, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 },
+            new CompletedMatchPlayer { PlayerId = second.PlayerId, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 },
+            new CompletedMatchPlayer { PlayerId = third.PlayerId, IsWinner = false, FloorsBuilt = 20,
+                HighestSkyscraper = 13 }
+        ]
+        };
+
+        recorder.Record(tie, CancellationToken.None);
+
+        var ranked = repository.GetRanking(3);
+        _ = new[] { first.Username, second.Username }.Order(StringComparer.Ordinal);
+        _ = ranked.Take(2).Select(player => player.Username);
+        _ = ranked.Take(2);
+
         Assert.Equal(2, repository.GetRanking(2).Count);
     }
 
     [Fact]
-    public async Task Record_RegisteredWinnerAgainstGuestAndGuestWinner_OnlyCountsRegisteredStatistics()
+    public async Task Record_RegisteredWinnerAgainstGuestAndGuestWinner_MatchesPlayerId()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using IServiceScope scope = server.Services.CreateScope();
@@ -129,16 +578,341 @@ public sealed class MatchStatisticsTests
         recorder.Record(won, CancellationToken.None);
 
         var record = await database.PlayerStats.SingleAsync();
+
         Assert.Equal(player, record.PlayerId);
-        Assert.Equal((2, 1, 26, 12), (record.MatchesPlayed, record.MatchesWon, record.TotalFloorsBuilt,
-            record.HighestSkyscraper));
+    }
+
+    [Fact]
+    public async Task Record_RegisteredWinnerAgainstGuestAndGuestWinner_MatchesMatchesPlayed()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        Guid guest = server.Guests.Create().PlayerId;
+        CompletedMatch won = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = false,
+                    FloorsBuilt = 4,
+                    HighestSkyscraper = 4 }]
+        };
+        CompletedMatch lost = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 18,
+            SoleWinner = guest,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = false, FloorsBuilt = 8,
+                HighestSkyscraper = 7 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = true, FloorsBuilt = 10,
+                    HighestSkyscraper = 8 }]
+        };
+
+        recorder.Record(won, CancellationToken.None);
+        recorder.Record(lost, CancellationToken.None);
+        recorder.Record(won, CancellationToken.None);
+
+        var record = await database.PlayerStats.SingleAsync();
+
+        Assert.Equal(2, record.MatchesPlayed);
+    }
+
+    [Fact]
+    public async Task Record_RegisteredWinnerAgainstGuestAndGuestWinner_MatchesMatchesWon()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        Guid guest = server.Guests.Create().PlayerId;
+        CompletedMatch won = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = false,
+                    FloorsBuilt = 4,
+                    HighestSkyscraper = 4 }]
+        };
+        CompletedMatch lost = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 18,
+            SoleWinner = guest,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = false, FloorsBuilt = 8,
+                HighestSkyscraper = 7 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = true, FloorsBuilt = 10,
+                    HighestSkyscraper = 8 }]
+        };
+
+        recorder.Record(won, CancellationToken.None);
+        recorder.Record(lost, CancellationToken.None);
+        recorder.Record(won, CancellationToken.None);
+
+        var record = await database.PlayerStats.SingleAsync();
+
+        Assert.Equal(1, record.MatchesWon);
+    }
+
+    [Fact]
+    public async Task Record_RegisteredWinnerAgainstGuestAndGuestWinner_MatchesTotalFloorsBuilt()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        Guid guest = server.Guests.Create().PlayerId;
+        CompletedMatch won = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = false,
+                    FloorsBuilt = 4,
+                    HighestSkyscraper = 4 }]
+        };
+        CompletedMatch lost = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 18,
+            SoleWinner = guest,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = false, FloorsBuilt = 8,
+                HighestSkyscraper = 7 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = true, FloorsBuilt = 10,
+                    HighestSkyscraper = 8 }]
+        };
+
+        recorder.Record(won, CancellationToken.None);
+        recorder.Record(lost, CancellationToken.None);
+        recorder.Record(won, CancellationToken.None);
+
+        var record = await database.PlayerStats.SingleAsync();
+
+        Assert.Equal(26, record.TotalFloorsBuilt);
+    }
+
+    [Fact]
+    public async Task Record_RegisteredWinnerAgainstGuestAndGuestWinner_MatchesHighestSkyscraper()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        Guid guest = server.Guests.Create().PlayerId;
+        CompletedMatch won = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = false,
+                    FloorsBuilt = 4,
+                    HighestSkyscraper = 4 }]
+        };
+        CompletedMatch lost = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 18,
+            SoleWinner = guest,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = false, FloorsBuilt = 8,
+                HighestSkyscraper = 7 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = true, FloorsBuilt = 10,
+                    HighestSkyscraper = 8 }]
+        };
+
+        recorder.Record(won, CancellationToken.None);
+        recorder.Record(lost, CancellationToken.None);
+        recorder.Record(won, CancellationToken.None);
+
+        var record = await database.PlayerStats.SingleAsync();
+
+        Assert.Equal(12, record.HighestSkyscraper);
+    }
+
+    [Fact]
+    public async Task Record_RegisteredWinnerAgainstGuestAndGuestWinner_MatchesWinnerId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        Guid guest = server.Guests.Create().PlayerId;
+        CompletedMatch won = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = false,
+                    FloorsBuilt = 4,
+                    HighestSkyscraper = 4 }]
+        };
+        CompletedMatch lost = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 18,
+            SoleWinner = guest,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = false, FloorsBuilt = 8,
+                HighestSkyscraper = 7 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = true, FloorsBuilt = 10,
+                    HighestSkyscraper = 8 }]
+        };
+
+        recorder.Record(won, CancellationToken.None);
+        recorder.Record(lost, CancellationToken.None);
+        recorder.Record(won, CancellationToken.None);
+
+        _ = await database.PlayerStats.SingleAsync();
+
         Assert.Equal(player, (await database.MatchHistory.SingleAsync(match => match.MatchId == won.MatchId)).WinnerId);
+    }
+
+    [Fact]
+    public async Task Record_RegisteredWinnerAgainstGuestAndGuestWinner_LeavesUnsetWinnerId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        Guid guest = server.Guests.Create().PlayerId;
+        CompletedMatch won = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = false,
+                    FloorsBuilt = 4,
+                    HighestSkyscraper = 4 }]
+        };
+        CompletedMatch lost = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 18,
+            SoleWinner = guest,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = false, FloorsBuilt = 8,
+                HighestSkyscraper = 7 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = true, FloorsBuilt = 10,
+                    HighestSkyscraper = 8 }]
+        };
+
+        recorder.Record(won, CancellationToken.None);
+        recorder.Record(lost, CancellationToken.None);
+        recorder.Record(won, CancellationToken.None);
+
+        _ = await database.PlayerStats.SingleAsync();
+        _ = (await database.MatchHistory.SingleAsync(match => match.MatchId == won.MatchId)).WinnerId;
+
         Assert.Null((await database.MatchHistory.SingleAsync(match => match.MatchId == lost.MatchId)).WinnerId);
+    }
+
+    [Fact]
+    public async Task Record_RegisteredWinnerAgainstGuestAndGuestWinner_MatchesCountAsync()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        Guid guest = server.Guests.Create().PlayerId;
+        CompletedMatch won = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = false,
+                    FloorsBuilt = 4,
+                    HighestSkyscraper = 4 }]
+        };
+        CompletedMatch lost = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 18,
+            SoleWinner = guest,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = false, FloorsBuilt = 8,
+                HighestSkyscraper = 7 }, new CompletedMatchPlayer { PlayerId = guest, IsWinner = true, FloorsBuilt = 10,
+                    HighestSkyscraper = 8 }]
+        };
+
+        recorder.Record(won, CancellationToken.None);
+        recorder.Record(lost, CancellationToken.None);
+        recorder.Record(won, CancellationToken.None);
+
+        _ = await database.PlayerStats.SingleAsync();
+        _ = (await database.MatchHistory.SingleAsync(match => match.MatchId == won.MatchId)).WinnerId;
+        _ = (await database.MatchHistory.SingleAsync(match => match.MatchId == lost.MatchId)).WinnerId;
+
         Assert.Equal(2, await database.MatchHistory.CountAsync());
     }
 
     [Fact]
-    public async Task Record_CancelledBeforeWrite_LeavesMatchAvailableForRetry()
+    public async Task Record_CancelledBeforeWrite_ThrowsOperationCanceledException()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        _ = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        CompletedMatchRecorder recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        ISessionIdentityResolver sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        CompletedMatch match = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }]
+        };
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() => recorder.Record(match, cancelled.Token));
+    }
+
+    [Fact]
+    public async Task Record_CancelledBeforeWrite_LeavesEmptyMatchHistory()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using IServiceScope scope = server.Services.CreateScope();
@@ -159,14 +933,152 @@ public sealed class MatchStatisticsTests
         using CancellationTokenSource cancelled = new();
         cancelled.Cancel();
 
-        Assert.Throws<OperationCanceledException>(() => recorder.Record(match, cancelled.Token));
+        Record.Exception(() => recorder.Record(match, cancelled.Token));
 
         Assert.Empty(database.MatchHistory);
+    }
+
+    [Fact]
+    public async Task Record_CancelledBeforeWrite_LeavesEmptyPlayerStats()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        CompletedMatchRecorder recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        ISessionIdentityResolver sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        CompletedMatch match = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }]
+        };
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
+
+        Record.Exception(() => recorder.Record(match, cancelled.Token));
+
         Assert.Empty(database.PlayerStats);
+    }
+
+    [Fact]
+    public async Task Record_CancelledBeforeWrite_MatchesMatchId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        CompletedMatchRecorder recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        ISessionIdentityResolver sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        CompletedMatch match = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }]
+        };
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
+
+        Record.Exception(() => recorder.Record(match, cancelled.Token));
         recorder.Record(match, CancellationToken.None);
         recorder.Record(match, CancellationToken.None);
-        Assert.Equal(match.MatchId, Assert.Single(database.MatchHistory).MatchId);
-        Assert.Equal(1, Assert.Single(database.PlayerStats).MatchesPlayed);
+
+        Assert.Equal(match.MatchId, database.MatchHistory.First().MatchId);
+    }
+
+    [Fact]
+    public async Task Record_CancelledBeforeWrite_HasOneMatchHistory()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        CompletedMatchRecorder recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        ISessionIdentityResolver sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        CompletedMatch match = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }]
+        };
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
+
+        Record.Exception(() => recorder.Record(match, cancelled.Token));
+        recorder.Record(match, CancellationToken.None);
+        recorder.Record(match, CancellationToken.None);
+
+        Assert.Single(database.MatchHistory);
+    }
+
+    [Fact]
+    public async Task Record_CancelledBeforeWrite_MatchesMatchesPlayed()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        CompletedMatchRecorder recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        ISessionIdentityResolver sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        CompletedMatch match = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }]
+        };
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
+
+        Record.Exception(() => recorder.Record(match, cancelled.Token));
+        recorder.Record(match, CancellationToken.None);
+        recorder.Record(match, CancellationToken.None);
+
+        Assert.Equal(1, database.PlayerStats.First().MatchesPlayed);
+    }
+
+    [Fact]
+    public async Task Record_CancelledBeforeWrite_HasOnePlayerStats()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        CompletedMatchRecorder recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        ISessionIdentityResolver sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid player = sessions.Require(server.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false)).PlayerId;
+        CompletedMatch match = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 25,
+            SoleWinner = player,
+            Players = [new CompletedMatchPlayer { PlayerId = player, IsWinner = true, FloorsBuilt = 18,
+                HighestSkyscraper = 12 }]
+        };
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
+
+        Record.Exception(() => recorder.Record(match, cancelled.Token));
+        recorder.Record(match, CancellationToken.None);
+        recorder.Record(match, CancellationToken.None);
+
+        Assert.Single(database.PlayerStats);
     }
 
     private static async Task SetProfileDataAsync(LobbyHarness server, string withStatistics, string withoutStatistics)

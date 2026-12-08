@@ -195,17 +195,11 @@ public sealed partial class FriendsViewModel : SocialViewModelBase
         SearchResults.CollectionChanged += (_, _) => NotifySearch();
     }
 
-    public async Task RefreshAsync()
+    public Task RefreshAsync()
     {
-        if (Operation.GetRegisteredGeneration() is { } session)
-        {
-            long generation = _pageGeneration;
-            await FriendsPage.RefreshAsync(session);
-            if (generation == _pageGeneration && Operation.IsCurrent(session))
-            {
-                await RequestsPage.RefreshAsync(session);
-            }
-        }
+        return Operation.GetRegisteredGeneration() is { } session
+            ? Task.WhenAll(FriendsPage.RefreshAsync(session), RequestsPage.RefreshAsync(session))
+            : Task.CompletedTask;
     }
 
     internal Task RefreshRequestsAsync()
@@ -216,6 +210,7 @@ public sealed partial class FriendsViewModel : SocialViewModelBase
 
     internal void ResetPages()
     {
+        ResetMutation();
         _pageGeneration++;
         InvalidateSearch();
         RequestError = string.Empty;
@@ -234,7 +229,6 @@ public sealed partial class FriendsViewModel : SocialViewModelBase
 
     public void Reset()
     {
-        IsBusy = false;
         ResetPages();
         SearchResults.Clear();
         SelectedPlayerId = Guid.Empty;
@@ -373,14 +367,7 @@ public sealed partial class FriendsViewModel : SocialViewModelBase
             {
                 ClientResult<PlayerRelation> result = await Operation.RunAsync(session,
                     token => _client.SendFriendRequest(targetPlayerId, token));
-                if (!Operation.Check(result, session))
-                {
-                    return;
-                }
-                if (navigation == _pageGeneration && search == _searchRevision)
-                {
-                    ApplyFriendRequestResult(targetPlayerId, result);
-                }
+                await ApplyFriendRequestAsync(targetPlayerId, result, (session, navigation, search));
             }
             catch (Exception ex)
             {
@@ -392,7 +379,41 @@ public sealed partial class FriendsViewModel : SocialViewModelBase
             }
             finally
             {
-                CompleteOperation(session);
+                if (navigation == _pageGeneration)
+                {
+                    CompleteOperation(session);
+                }
+            }
+        }
+    }
+
+    private async Task ApplyFriendRequestAsync(Guid target, ClientResult<PlayerRelation> result,
+        (long Session, long Navigation, long Search) request)
+    {
+        if (Operation.Check(result, request.Session) && request.Navigation == _pageGeneration
+            && request.Search == _searchRevision)
+        {
+            ApplyFriendRequestResult(target, result);
+            if (result.HasUnconfirmedOutcome)
+            {
+                await ReconcileSearchResultAsync(target, request);
+            }
+        }
+    }
+
+    private async Task ReconcileSearchResultAsync(Guid target, (long Session, long Navigation, long Search) request)
+    {
+        string query = SearchTerm.Trim();
+        ClientResult<List<PlayerSearchEntry>> reply = await Operation.RunAsync(request.Session,
+            token => _client.SearchPlayers(query, token));
+        if (request.Navigation == _pageGeneration && request.Search == _searchRevision
+            && Operation.Check(reply, request.Session) && reply.IsSuccess
+            && reply.Value?.FirstOrDefault(row => row.PlayerId == target) is { } current)
+        {
+            ApplyFriendRequestResult(target, ClientResult<PlayerRelation>.Success(current.Relation));
+            if (current.Relation is PlayerRelation.RequestSent or PlayerRelation.Friends)
+            {
+                ClearError();
             }
         }
     }

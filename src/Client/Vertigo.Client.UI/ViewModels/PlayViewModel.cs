@@ -40,6 +40,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
     private int _generation;
     private string _existingLobbyCode = string.Empty;
     private bool _isCheckingMembership;
+    private long _membershipRevision;
 
     public PagedDirectory<LobbySummary, PublicLobbiesCursor> PublicLobbiesPage { get; }
     public static IReadOnlyList<int> Capacities { get; } = Array.AsReadOnly(new[] { 2, 3, 4, 5, 6 });
@@ -53,8 +54,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
     public IAsyncRelayCommand<LobbySummary> JoinPublicCommand { get; }
     public ObservableCollection<LobbySummary> PublicLobbies => PublicLobbiesPage.Items;
     public string LoadMoreText => _text.Get("Directory.LoadMore");
-    public bool IsPublicListEmpty => !PublicLobbiesPage.IsLoading && PublicLobbies.Count == 0
-        && string.IsNullOrEmpty(PublicLobbiesPage.Error);
+    public bool IsPublicListEmpty => PublicLobbiesPage.IsConfirmedEmpty;
     public string ExistingLobbyCode
     {
         get
@@ -212,7 +212,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
     {
         _generation++;
         _isCheckingMembership = false;
-        ErrorMessage = _lobby.ConsumeWaitingRoomClosure() ? _text.Get("Lobby.WaitingRoomClosed") : string.Empty;
+        ErrorMessage = _lobby.TakeWaitingRoomExitMessage() is { } key ? _text.Get(key) : string.Empty;
         IsBusy = false;
         OnPropertyChanged(nameof(CanCreateLobby));
         OnPropertyChanged(nameof(ShowCreationNotice));
@@ -301,47 +301,61 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
             if (IsCurrent(current, generation) && !success)
             {
                 ErrorMessage = _lobby.ErrorMessage;
-                await CheckMembershipAsync();
+                await CheckMembershipAsync(replacePending: true);
             }
         }
     }
 
-    private async Task CheckMembershipAsync()
+    private async Task CheckMembershipAsync(bool replacePending = false)
     {
         long? session = _session.Generation;
         int generation = _generation;
-        if (_isCheckingMembership || !_guard.HasActiveSession() || session is null)
+        if ((_isCheckingMembership && !replacePending) || !_guard.HasActiveSession() || session is null)
         {
             return;
         }
 
         _isCheckingMembership = true;
+        long revision = ++_membershipRevision;
         try
         {
             LobbyPreparation? current = await Task.Run(() => _session.RunWithToken(session,
                     token => _lobbies.GetCurrentLobby(token)));
-            if (IsCurrent(session, generation))
+            if (IsCurrentMembership((session.Value, generation, revision)))
             {
                 ExistingLobbyCode = current?.LobbyCode ?? string.Empty;
             }
         }
         catch (Exception ex)
         {
-            if (IsCurrent(session, generation))
+            if (IsCurrentMembership((session.Value, generation, revision)))
             {
-                ExistingLobbyCode = string.Empty;
-                if (IsUnexpectedMembershipFailure(ex))
-                {
-                    ErrorMessage = _errors.FromException(ex, "Error.Unknown");
-                }
+                ApplyMembershipError(ex, session.Value);
             }
         }
         finally
         {
-            if (generation == _generation)
+            if (generation == _generation && revision == _membershipRevision)
             {
                 _isCheckingMembership = false;
             }
+        }
+    }
+
+    private bool IsCurrentMembership((long Session, int Generation, long Revision) request)
+    {
+        return request.Revision == _membershipRevision && IsCurrent(request.Session, request.Generation);
+    }
+
+    private void ApplyMembershipError(Exception exception, long session)
+    {
+        if (_errors.IsUnauthorized(exception))
+        {
+            _guard.Invalidate(session);
+        }
+        else if (IsUnexpectedMembershipFailure(exception))
+        {
+            ErrorMessage = _errors.FromException(exception, "Error.Unknown");
         }
     }
 
@@ -365,7 +379,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
         string code = ExistingLobbyCode;
         if (!IsBusy && LobbyCodeRules.TryNormalize(code, out string normalized))
         {
-            await JoinAsync(normalized);
+            await JoinAsync(normalized, requiresMembership: true);
         }
     }
 
@@ -391,7 +405,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
         }
     }
 
-    private async Task JoinAsync(string code)
+    private async Task JoinAsync(string code, bool requiresMembership = false)
     {
         long? current = _session.Generation;
         int generation = _generation;
@@ -401,10 +415,11 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
             ErrorMessage = string.Empty;
             try
             {
-                bool success = await _lobby.JoinAsync(code, current, () => IsCurrent(current, generation));
+                bool success = await _lobby.JoinAsync(code, current, () => IsCurrent(current, generation),
+                    requiresMembership);
                 if (IsCurrent(current, generation) && !success)
                 {
-                    await RecoverFromJoinRejectionAsync(current.Value);
+                    await RecoverFromJoinRejectionAsync(current.Value, requiresMembership);
                 }
             }
             catch (Exception ex)
@@ -424,9 +439,15 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
         }
     }
 
-    private async Task RecoverFromJoinRejectionAsync(long session)
+    private async Task RecoverFromJoinRejectionAsync(long session, bool requiresMembership)
     {
         ErrorMessage = _lobby.ErrorMessage;
+        if (_lobby.WasJoinOutcomeUnconfirmed)
+        {
+            await CheckMembershipAsync(replacePending: true);
+            return;
+        }
+
         switch (_lobby.LastJoinErrorCode)
         {
             case ServiceErrorCodes.LobbyNotFound:
@@ -434,9 +455,14 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
             case ServiceErrorCodes.LobbyAlreadyStarted:
             case ServiceErrorCodes.LobbyAlreadyInGame:
                 await PublicLobbiesPage.RefreshAsync(session);
+                if (requiresMembership)
+                {
+                    await CheckMembershipAsync(replacePending: true);
+                }
                 break;
+            case ServiceErrorCodes.LobbyNotMember when requiresMembership:
             case ServiceErrorCodes.PlayerAlreadyInLobby:
-                await CheckMembershipAsync();
+                await CheckMembershipAsync(replacePending: true);
                 break;
         }
     }

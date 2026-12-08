@@ -8,13 +8,35 @@ public sealed class JsonUserSettingsStoreTests
     [Theory]
     [InlineData("es")]
     [InlineData("en")]
-    public void TrySave_ValidLanguage_Persists(string language)
+    public void TrySave_ValidLanguage_ConfirmsTrySave(string language)
     {
         string folder = Path.Combine(Path.GetTempPath(), "vertigo-settings-" + Guid.NewGuid().ToString("N"));
         try
         {
             JsonUserSettingsStore store = new(Path.Combine(folder, "settings.json"));
+
             Assert.True(store.TrySave(new UserSettings { Language = language }));
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("es")]
+    [InlineData("en")]
+    public void TrySave_ValidLanguage_MatchesLanguage(string language)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "vertigo-settings-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            JsonUserSettingsStore store = new(Path.Combine(folder, "settings.json"));
+            _ = store.TrySave(new UserSettings { Language = language });
+
             Assert.Equal(language, store.Load().Language);
         }
         finally
@@ -27,7 +49,7 @@ public sealed class JsonUserSettingsStoreTests
     }
 
     [Fact]
-    public void TrySave_ConnectionSettings_PreservesLanguageAndDestination()
+    public void TrySave_ConnectionSettings_ConfirmsTrySave()
     {
         string path = Path.GetTempFileName();
         try
@@ -36,8 +58,65 @@ public sealed class JsonUserSettingsStoreTests
             UserSettings settings = new() { Language = "en", ServerHost = "192.168.1.100", ServerPort = 8081 };
 
             Assert.True(store.TrySave(settings));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void TrySave_ConnectionSettings_MatchesLoad()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            JsonUserSettingsStore store = new(path);
+            UserSettings settings = new() { Language = "en", ServerHost = "192.168.1.100", ServerPort = 8081 };
+
+            _ = store.TrySave(settings);
+
             Assert.Equal(settings, store.Load());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void TrySave_ConnectionSettings_ConfirmsLoadTrySave()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            JsonUserSettingsStore store = new(path);
+            UserSettings settings = new() { Language = "en", ServerHost = "192.168.1.100", ServerPort = 8081 };
+
+            _ = store.TrySave(settings);
+            _ = store.Load();
+
             Assert.True(store.TrySave(store.Load() with { Language = "es" }));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void TrySave_ConnectionSettings_MatchesStoreLoad()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            JsonUserSettingsStore store = new(path);
+            UserSettings settings = new() { Language = "en", ServerHost = "192.168.1.100", ServerPort = 8081 };
+
+            _ = store.TrySave(settings);
+            _ = store.Load();
+            _ = store.TrySave(store.Load() with { Language = "es" });
+
             Assert.Equal(settings with { Language = "es" }, store.Load());
         }
         finally
@@ -63,7 +142,7 @@ public sealed class JsonUserSettingsStoreTests
     }
 
     [Fact]
-    public void Load_LegacyLanguageOnly_LeavesConnectionUnset()
+    public void Load_LegacyLanguageOnly_MatchesLanguage()
     {
         string path = Path.GetTempFileName();
         try
@@ -74,7 +153,43 @@ public sealed class JsonUserSettingsStoreTests
             UserSettings settings = store.Load();
 
             Assert.Equal("en", settings.Language);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_LegacyLanguageOnly_LeavesUnsetServerHost()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"Language":"en"}""");
+            JsonUserSettingsStore store = new(path);
+
+            UserSettings settings = store.Load();
+
             Assert.Null(settings.ServerHost);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_LegacyLanguageOnly_LeavesUnsetServerPort()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"Language":"en"}""");
+            JsonUserSettingsStore store = new(path);
+
+            UserSettings settings = store.Load();
+
             Assert.Null(settings.ServerPort);
         }
         finally
@@ -84,18 +199,58 @@ public sealed class JsonUserSettingsStoreTests
     }
 
     [Fact]
-    public async Task Save_IndependentEditsRunConcurrently_KeepsBothPreferences()
+    public async Task Save_IndependentEditsRunConcurrently_ConfirmsTrySave()
     {
         string path = Path.GetTempFileName();
         try
         {
             JsonUserSettingsStore store = new(path);
+
             Assert.True(store.TrySave(new UserSettings()));
+
+            _ = await Task.WhenAll(Task.Run(() => store.TrySaveLanguage("en")),
+                Task.Run(() => store.TrySaveDestination("vertigo.lan", 18081)));
+            _ = store.Load();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Save_IndependentEditsRunConcurrently_ExcludesSaved()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            JsonUserSettingsStore store = new(path);
+            _ = store.TrySave(new UserSettings());
 
             bool[] saved = await Task.WhenAll(Task.Run(() => store.TrySaveLanguage("en")),
                 Task.Run(() => store.TrySaveDestination("vertigo.lan", 18081)));
 
-            Assert.All(saved, value => Assert.True(value));
+            Assert.DoesNotContain(saved, value => !(value));
+            _ = store.Load();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Save_IndependentEditsRunConcurrently_MatchesLoad()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            JsonUserSettingsStore store = new(path);
+            _ = store.TrySave(new UserSettings());
+
+            _ = await Task.WhenAll(Task.Run(() => store.TrySaveLanguage("en")),
+                Task.Run(() => store.TrySaveDestination("vertigo.lan", 18081)));
+
             Assert.Equal(new UserSettings { Language = "en", ServerHost = "vertigo.lan", ServerPort = 18081 },
                 store.Load());
         }
@@ -106,14 +261,27 @@ public sealed class JsonUserSettingsStoreTests
     }
 
     [Fact]
-    public void Save_DirectoryIsReadOnly_LeavesPreviousFileIntact()
+    public void Save_DirectoryIsReadOnly_ConfirmsTrySave()
     {
         DirectoryInfo folder = Directory.CreateTempSubdirectory();
         string path = Path.Combine(folder.FullName, "settings.json");
         JsonUserSettingsStore store = new(path);
         UserSettings before = new() { ServerHost = "first.example", ServerPort = 8081 };
-        Assert.True(store.TrySave(before));
 
+        Assert.True(store.TrySave(before));
+    }
+
+    [Fact]
+    public void Save_DirectoryIsReadOnly_RejectsSaved()
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(folder.FullName, "settings.json");
+        JsonUserSettingsStore store = new(path);
+        UserSettings before = new() { ServerHost = "first.example", ServerPort = 8081 };
+        _ = store.TrySave(before);
+
+        bool saved;
+        UserSettings observed;
         if (!OperatingSystem.IsWindows())
         {
             UnixFileMode original = File.GetUnixFileMode(folder.FullName);
@@ -121,8 +289,8 @@ public sealed class JsonUserSettingsStoreTests
             {
                 File.SetUnixFileMode(folder.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
-                Assert.False(store.TrySaveDestination("second.example", 18081));
-                Assert.Equal(before, store.Load());
+                saved = store.TrySaveDestination("second.example", 18081);
+                observed = store.Load();
             }
             finally
             {
@@ -133,11 +301,60 @@ public sealed class JsonUserSettingsStoreTests
         {
             using FileStream locked = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-            Assert.False(store.TrySaveDestination("second.example", 18081));
-            Assert.Equal(before, store.Load());
+            saved = store.TrySaveDestination("second.example", 18081);
+            observed = store.Load();
         }
 
         folder.Delete(recursive: true);
+
+        Assert.False(saved);
+    }
+
+    [Fact]
+    public void Save_DirectoryIsReadOnly_MatchesObserved()
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(folder.FullName, "settings.json");
+        JsonUserSettingsStore store = new(path);
+        UserSettings before = new() { ServerHost = "first.example", ServerPort = 8081 };
+        _ = store.TrySave(before);
+
+        bool saved;
+        UserSettings observed;
+        if (!OperatingSystem.IsWindows())
+        {
+            UnixFileMode original = File.GetUnixFileMode(folder.FullName);
+            try
+            {
+                File.SetUnixFileMode(folder.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+                saved = store.TrySaveDestination("second.example", 18081);
+                observed = store.Load();
+            }
+            finally
+            {
+                File.SetUnixFileMode(folder.FullName, original);
+            }
+        }
+        else
+        {
+            using FileStream locked = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+            saved = store.TrySaveDestination("second.example", 18081);
+            observed = store.Load();
+        }
+
+        folder.Delete(recursive: true);
+
+        Assert.Equal(before, observed);
+    }
+
+    [Fact]
+    public void TrySave_UnsupportedLanguage_RejectsSave()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "settings.json");
+        JsonUserSettingsStore store = new(path);
+        Assert.False(store.TrySave(new UserSettings { Language = "fr" }));
     }
 
     [Fact]
@@ -145,7 +362,9 @@ public sealed class JsonUserSettingsStoreTests
     {
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "settings.json");
         JsonUserSettingsStore store = new(path);
-        Assert.False(store.TrySave(new UserSettings { Language = "fr" }));
+
+        store.TrySave(new UserSettings { Language = "fr" });
+
         Assert.False(File.Exists(path));
     }
 

@@ -29,12 +29,19 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
 
     public IReadOnlyList<HomeNotification> Items => _items;
     public int Count => _items.Count;
-    public bool HasItems => _state == LoadState.Ready && Count > 0;
-    public bool ShowStatus => !HasItems;
+    public bool HasItems => Count > 0;
+    public bool ShowStatus => _state != LoadState.Ready || !HasItems;
     public string Title => Text("Home.Notifications");
     public string RefreshText => Text("Home.NotificationsRefresh");
-    public string AutomationName => Count == 0 ? Title
-        : string.Format(CultureInfo.CurrentUICulture, Text("Home.NotificationsCount"), Count);
+    public string AutomationName
+    {
+        get
+        {
+            string label = HasItems
+                ? string.Format(CultureInfo.CurrentUICulture, Text("Home.NotificationsCount"), Count) : Title;
+            return ShowStatus ? string.Concat(label, ". ", StatusText) : label;
+        }
+    }
     public string StatusText => Text(_state switch
     {
         LoadState.Ready => "Home.NotificationsEmpty",
@@ -72,7 +79,7 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
         _activeGeneration = null;
         _revision++;
         _refreshRequested = false;
-        Present(LoadState.Idle);
+        Present(LoadState.Idle, Array.Empty<HomeNotification>());
     }
 
     internal Task RefreshAsync()
@@ -122,18 +129,14 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
     {
         try
         {
-            bool subscribed = await _subscription.EnsureAsync(generation);
-            if (IsCurrent(generation, revision) && subscribed)
+            bool isSubscribed = await EnsureSubscribedAsync(generation, revision);
+            if (IsCurrent(generation, revision))
             {
                 ClientResult<List<HomeNotification>> result = await _pending.ReadAsync(generation);
                 if (IsCurrent(generation, revision) && !_refreshRequested)
                 {
-                    ApplyResult(generation, result);
+                    ApplyResult(generation, result, isSubscribed);
                 }
-            }
-            else if (IsCurrent(generation, revision))
-            {
-                Present(LoadState.Failed);
             }
         }
         catch (Exception ex)
@@ -141,19 +144,36 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
             SocialOperation.RecordUnexpected(ex, nameof(ReadAsync));
             if (IsCurrent(generation, revision))
             {
-                if (_context.Ui.Services.Errors.IsUnauthorized(ex))
-                {
-                    _context.Ui.Services.SessionGuard.Invalidate(generation);
-                }
-                else
-                {
-                    Present(LoadState.Failed);
-                }
+                Present(LoadState.Failed);
             }
         }
     }
 
-    private void ApplyResult(long generation, ClientResult<List<HomeNotification>> result)
+    private async Task<bool> EnsureSubscribedAsync(long generation, int revision)
+    {
+        try
+        {
+            return await _subscription.EnsureAsync(generation);
+        }
+        catch (Exception ex)
+        {
+            if (_context.Ui.Services.Errors.IsUnauthorized(ex))
+            {
+                if (IsCurrent(generation, revision))
+                {
+                    _context.Ui.Services.SessionGuard.Invalidate(generation);
+                }
+            }
+            else
+            {
+                SocialOperation.RecordUnexpected(ex, nameof(EnsureSubscribedAsync));
+            }
+
+            return false;
+        }
+    }
+
+    private void ApplyResult(long generation, ClientResult<List<HomeNotification>> result, bool isSubscribed)
     {
         if (_context.Ui.Services.Errors.IsUnauthorized(result))
         {
@@ -161,7 +181,7 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
         }
         else if (result.IsSuccess && result.Value is { } items)
         {
-            Present(LoadState.Ready, items);
+            Present(isSubscribed ? LoadState.Ready : LoadState.Stale, items);
         }
         else
         {
@@ -178,7 +198,7 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
     private void Present(LoadState state, IReadOnlyList<HomeNotification>? items = null)
     {
         _state = state;
-        _items = items ?? Array.Empty<HomeNotification>();
+        _items = items ?? _items;
         OnPropertyChanged(nameof(Items));
         OnPropertyChanged(nameof(Count));
         OnPropertyChanged(nameof(HasItems));

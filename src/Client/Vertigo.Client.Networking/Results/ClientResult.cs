@@ -13,6 +13,11 @@ public sealed class ClientResult<TValue>
 
     public FailureKind Failure { get; private set; }
 
+    public bool WasRequestSuppressed { get; private set; }
+
+    public bool HasUnconfirmedOutcome => !IsSuccess && !WasRequestSuppressed
+        && Failure is not (FailureKind.Business or FailureKind.ConfigurationFailure);
+
     public string ErrorCode { get; private set; } = string.Empty;
 
     public string MessageKey { get; private set; } = string.Empty;
@@ -37,9 +42,9 @@ public sealed class ClientResult<TValue>
         };
     }
 
-    public static ClientResult<TValue> TechnicalFailure(FailureKind failure)
+    public static ClientResult<TValue> TechnicalFailure(FailureKind failure, bool wasRequestSuppressed = false)
     {
-        return new ClientResult<TValue> { Failure = failure };
+        return new ClientResult<TValue> { Failure = failure, WasRequestSuppressed = wasRequestSuppressed };
     }
 
     public override string ToString()

@@ -17,7 +17,294 @@ public sealed class MatchReconnectDeadlineNetTcpTests
     [InlineData(-1L, true)]
     [InlineData(0L, false)]
     [InlineData(1L, false)]
-    public async Task ReconnectMatch_DisconnectedDuringTurn_EnforcesGraceDeadline(long offset, bool canReconnect)
+    public async Task ReconnectMatch_DisconnectedDuringTurn_KeepsRevisionUntilTurnDeadline(
+        long offset, bool canReconnect)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect);
+
+        Assert.Equal(trace.Started.Revision, trace.BeforeDeadline);
+    }
+
+    [Theory]
+    [InlineData(-1L, true)]
+    [InlineData(0L, false)]
+    [InlineData(1L, false)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_SkipsDisconnectedTurnAtDeadline(
+        long offset, bool canReconnect)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect);
+
+        Assert.Equal(MatchBoardActionKind.TurnSkipped, trace.Skipped.RecentMoves.Last().ActionKind);
+    }
+
+    [Theory]
+    [InlineData(-1L, true)]
+    [InlineData(0L, false)]
+    [InlineData(1L, false)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_HandsTurnToAnotherPlayer(long offset, bool canReconnect)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect);
+
+        Assert.NotEqual(trace.PlayerId, trace.Skipped.CurrentTurnPlayerId);
+    }
+
+    [Theory]
+    [InlineData(-1L, true)]
+    [InlineData(0L, false)]
+    [InlineData(1L, false)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ReservesThirtySecondGracePeriod(
+        long offset, bool canReconnect)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect);
+
+        Assert.Equal(TestValue.Require(trace.Started.TurnDeadlineUtc).AddSeconds(30), trace.GraceDeadline);
+    }
+
+    [Theory]
+    [InlineData(-1L, true)]
+    [InlineData(0L, false)]
+    [InlineData(1L, false)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_KeepsSameMatch(long offset, bool canReconnect)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect);
+
+        Assert.Equal(trace.Started.MatchId, trace.After.MatchId);
+    }
+
+    [Theory]
+    [InlineData(-1L, true)]
+    [InlineData(0L, false)]
+    [InlineData(1L, false)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_LeavesMatchRunning(long offset, bool canReconnect)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect);
+
+        Assert.Equal(MatchEndReason.None, trace.After.EndReason);
+    }
+
+    [Theory]
+    [InlineData(-1L, true)]
+    [InlineData(0L, false)]
+    [InlineData(1L, false)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ExpelsOnlyAfterGracePeriod(long offset, bool canReconnect)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect);
+
+        Assert.Equal(!canReconnect, trace.After.ExpelledPlayerIds.Contains(trace.PlayerId));
+    }
+
+    [Theory]
+    [InlineData(-1L, true)]
+    [InlineData(0L, false)]
+    [InlineData(1L, false)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_KeepsEligiblePlayers(long offset, bool canReconnect)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect);
+
+        Assert.Equal(canReconnect ? 3 : 2, trace.After.Players.Count);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ReturnsOriginalRoom()
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(-1, canReconnect: true);
+
+        Assert.Equal(trace.Request.LobbyCode, TestValue.Require(trace.Accepted).LobbyCode);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ReturnsOwnersHand()
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(-1, canReconnect: true);
+
+        Assert.Equal(trace.Original.PlayerId, TestValue.Require(trace.Accepted).Hand.PlayerId);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_RestoresOriginalCards()
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(-1, canReconnect: true);
+
+        Assert.Equal(trace.Original.Cards, TestValue.Require(trace.Accepted).Hand.Cards);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ConfirmsCurrentRevision()
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(-1, canReconnect: true);
+        AcceptedConnection confirmed = TestValue.Require(trace.Accepted);
+
+        Assert.Equal(confirmed.Receipt.Revision, confirmed.Board.Revision);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ConfirmsReceiptMatch()
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(-1, canReconnect: true);
+        AcceptedConnection confirmed = TestValue.Require(trace.Accepted);
+
+        Assert.Equal(confirmed.Receipt.MatchId, confirmed.Board.MatchId);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ConfirmsOriginalMatch()
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(-1, canReconnect: true);
+
+        Assert.Equal(trace.Request.MatchId, TestValue.Require(trace.Accepted).Board.MatchId);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ClearsPresenceDeadline()
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(-1, canReconnect: true);
+
+        Assert.DoesNotContain(trace.Original.PlayerId,
+            TestValue.Require(trace.Accepted).Board.PresenceDeadlinesUtc.Keys);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_RejectsWithServiceFault(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.IsType<FaultException<ServiceFault>>(trace.Denied);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ReturnsMissingLobbyCode(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Equal(ServiceErrorCodes.LobbyNotFound, Fault(trace.Denied)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ReturnsMissingLobbyMessage(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Equal(ServiceMessageKeys.LobbyNotFound, Fault(trace.Denied)?.MessageKey);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_RejectsNormalJoinWithServiceFault(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.IsType<FaultException<ServiceFault>>(trace.Join);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_RejectsNormalJoinAfterStart(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Equal(ServiceErrorCodes.LobbyAlreadyStarted, Fault(trace.Join)?.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_RecordsExpiredTurn(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Equal(MatchBoardActionKind.TurnExpired, trace.After.RecentMoves.Last().ActionKind);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ReturnsOriginalRoomToSpectator(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Equal(trace.Request.LobbyCode, TestValue.Require(trace.Expelled).LobbyCode);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ReturnsOriginalMatchToSpectator(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Equal(trace.Request.MatchId, TestValue.Require(trace.Expelled).Board.MatchId);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_MarksSpectatorInactive(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Contains(trace.PlayerId, TestValue.Require(trace.Expelled).Board.InactivePlayerIds);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_OmitsSpectatorFromActivePlayers(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.DoesNotContain(TestValue.Require(trace.Expelled).Board.Players,
+            player => player.PlayerId == trace.PlayerId);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ClearsSpectatorPrivateCards(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Empty(TestValue.Require(trace.Expelled).Hand.Cards);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_SynchronizesSpectatorToOriginalMatch(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Equal(trace.Request.MatchId, TestValue.Require(trace.Expelled).Synced.Board.MatchId);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_SynchronizesInactiveSpectator(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Contains(trace.PlayerId, TestValue.Require(trace.Expelled).Synced.Board.InactivePlayerIds);
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(1L)]
+    public async Task ReconnectMatch_DisconnectedDuringTurn_OmitsSpectatorHandFromSynchronization(long offset)
+    {
+        DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect: false);
+
+        Assert.Null(TestValue.Require(trace.Expelled).Synced.Hand);
+    }
+
+    private static async Task<DeadlineObservation> ReadGraceDeadlineAsync(long offset, bool canReconnect)
     {
         MatchClock clock = new();
         await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
@@ -41,15 +328,12 @@ public sealed class MatchReconnectDeadlineNetTcpTests
             DateTimeOffset turnDeadline = TestValue.Require(started.TurnDeadlineUtc);
             clock.Set(turnDeadline.AddTicks(-1));
             lobby.ProcessExpiredMatchTurns();
-            Assert.Equal(started.Revision, observer.Channel.ReadBoard(code, observer.Session.Token).Revision);
+            long beforeDeadline = observer.Channel.ReadBoard(code, observer.Session.Token).Revision;
 
             clock.Set(turnDeadline);
             lobby.ProcessExpiredMatchTurns();
             MatchObservation skipped = observer.Channel.ReadBoard(code, observer.Session.Token);
-            Assert.Equal(MatchBoardActionKind.TurnSkipped, skipped.RecentMoves.Last().ActionKind);
-            Assert.NotEqual(target.Session.PlayerId, skipped.CurrentTurnPlayerId);
             DateTimeOffset graceDeadline = skipped.PresenceDeadlinesUtc[target.Session.PlayerId];
-            Assert.Equal(turnDeadline.AddSeconds(30), graceDeadline);
             clock.Set(graceDeadline.AddTicks(offset));
             ILobbyService reconnecting = channels.CreateChannel();
             try
@@ -58,27 +342,31 @@ public sealed class MatchReconnectDeadlineNetTcpTests
                 {
                     LobbyCode = code, MatchId = started.MatchId, SessionToken = target.Session.Token
                 };
-                if (canReconnect)
-                {
-                    VerifyAccepted(reconnecting, request, original);
-                }
-                else
-                {
-                    VerifyRejected(reconnecting, request);
-                }
+                AcceptedConnection? accepted = canReconnect ? ReadAccepted(reconnecting, request) : null;
+                Exception? denied = canReconnect ? null : Record.Exception(() => reconnecting.ReconnectMatch(request));
+                Exception? join = canReconnect ? null : Record.Exception(() =>
+                    reconnecting.JoinLobby(request.LobbyCode, request.SessionToken));
 
                 clock.Set(graceDeadline.AddTicks(Math.Max(offset, 0)));
                 lobby.ProcessExpiredMatchTurns();
                 MatchObservation after = observer.Channel.ReadBoard(code, observer.Session.Token);
-                Assert.Equal(started.MatchId, after.MatchId);
-                Assert.Equal(MatchEndReason.None, after.EndReason);
-                Assert.Equal(!canReconnect, after.ExpelledPlayerIds.Contains(target.Session.PlayerId));
-                Assert.Equal(canReconnect ? 3 : 2, after.Players.Count);
-                if (!canReconnect)
+                ExpelledConnection? expelled = canReconnect ? null : ReadExpelled(reconnecting, request,
+                    target.Session.PlayerId);
+                return new DeadlineObservation
                 {
-                    Assert.Equal(MatchBoardActionKind.TurnExpired, after.RecentMoves.Last().ActionKind);
-                    VerifyExpelled(reconnecting, request, target.Session.PlayerId);
-                }
+                    Started = started,
+                    BeforeDeadline = beforeDeadline,
+                    Skipped = skipped,
+                    GraceDeadline = graceDeadline,
+                    PlayerId = target.Session.PlayerId,
+                    After = after,
+                    Original = original,
+                    Request = request,
+                    Accepted = accepted,
+                    Denied = denied,
+                    Join = join,
+                    Expelled = expelled
+                };
             }
             finally
             {
@@ -97,7 +385,127 @@ public sealed class MatchReconnectDeadlineNetTcpTests
     }
 
     [Fact]
-    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_UsesPreviousCursor()
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_KeepsOriginalCursorRevision()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.Equal(trace.Previous.Board.Revision, trace.Update.BaseRevision);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_IncludesVoteRevision()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.Equal(trace.Vote.Revision, trace.Update.Revision);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_IncludesAccumulatedRevisions()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.True(trace.Update.Revision >= trace.Previous.Board.Revision + 5);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_KeepsOriginalCursorInstance()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.Equal(TestValue.Require(trace.Previous.Cursor).Instance, trace.Update.Cursor?.Instance);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_IncludesRecentMoves()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.NotNull(trace.Update.RecentMoves);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_IncludesTurnChanges()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.NotNull(trace.Update.Turn);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_IncludesOneExpulsionVote()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.Single(trace.Received.Board.ExpulsionVotes);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_IncludesVoteAgainstDisconnectedPlayer()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.Equal(trace.PlayerId, trace.Received.Board.ExpulsionVotes.First().TargetPlayerId);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_OmitsUnchangedRounds()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.Null(trace.Update.Rounds);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_IncludesPrivateHand()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.NotNull(trace.Update.Hand);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_IncludesOnlyOwnHand()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.Equal(trace.PlayerId, trace.Update.Hand?.PlayerId);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_KeepsOriginalCards()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.Equal(TestValue.Require(trace.Previous.Hand).Cards, TestValue.Require(trace.Received.Hand).Cards);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_KeepsRecyclesRemaining()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.Equal(TestValue.Require(trace.Previous.Hand).RecyclesRemaining, trace.Received.Hand?.RecyclesRemaining);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_KeepsInversionAvailability()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        bool wasInversionAvailable = TestValue.Require(trace.Previous.Hand).IsInversionAvailable;
+        Assert.Equal(wasInversionAvailable, trace.Received.Hand?.IsInversionAvailable);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_SeveralTurnsAndVoteWhileAway_StartsARealMatch()
+    {
+        ResumedConnection trace = await ReadResumedMatchAsync();
+
+        Assert.NotEqual(Guid.Empty, trace.Previous.Board.MatchId);
+    }
+
+    private static async Task<ResumedConnection> ReadResumedMatchAsync()
     {
         MatchClock clock = new();
         await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
@@ -127,7 +535,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
             });
             resumedChannel = channels.CreateChannel();
 
-            VerifyResumedGroups(resumedChannel, (code, target.Session, vote), previous);
+            return ReadResumedGroups(resumedChannel, (code, target.Session, vote), previous);
         }
         finally
         {
@@ -180,7 +588,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
         }
     }
 
-    private static void VerifyResumedGroups(ILobbyService channel,
+    private static ResumedConnection ReadResumedGroups(ILobbyService channel,
         (string Code, AuthenticatedSession Player, MatchActionReceipt Vote) access, MatchRead previous)
     {
         Guid matchId = previous.Board.MatchId;
@@ -195,69 +603,95 @@ public sealed class MatchReconnectDeadlineNetTcpTests
         });
         MatchRead received = MatchReads.Apply(update, previous, access.Player.PlayerId);
 
-        Assert.Equal(previous.Board.Revision, update.BaseRevision);
-        Assert.Equal(access.Vote.Revision, update.Revision);
-        Assert.True(update.Revision >= previous.Board.Revision + 5);
-        Assert.Equal(TestValue.Require(previous.Cursor).Instance, TestValue.Require(update.Cursor).Instance);
-        Assert.NotNull(update.RecentMoves);
-        Assert.NotNull(update.Turn);
-        Assert.Equal(access.Player.PlayerId, Assert.Single(received.Board.ExpulsionVotes).TargetPlayerId);
-        Assert.Null(update.Rounds);
-        Assert.NotNull(update.Hand);
-        Assert.Equal(access.Player.PlayerId, update.Hand.PlayerId);
-        Assert.Equal(TestValue.Require(previous.Hand).Cards, TestValue.Require(received.Hand).Cards);
-        Assert.Equal(TestValue.Require(previous.Hand).RecyclesRemaining, TestValue.Require(
-            received.Hand).RecyclesRemaining);
-        Assert.Equal(TestValue.Require(previous.Hand).IsInversionAvailable, TestValue.Require(
-            received.Hand).IsInversionAvailable);
+        return new ResumedConnection
+        {
+            PlayerId = access.Player.PlayerId,
+            Previous = previous,
+            Vote = access.Vote,
+            Update = update,
+            Received = received
+        };
     }
 
-    private static void VerifyAccepted(ILobbyService channel, MatchPresenceRequest request, MatchPrivateHand original)
+    private sealed record ResumedConnection
     {
-        Assert.Equal(request.LobbyCode, channel.ReconnectMatch(request).LobbyCode);
-        MatchPrivateHand resumed = channel.GetMatchPrivateHand(request.LobbyCode, request.SessionToken);
-        Assert.Equal(original.PlayerId, resumed.PlayerId);
-        Assert.Equal(original.Cards, resumed.Cards);
+        public required Guid PlayerId { get; init; }
+        public required MatchRead Previous { get; init; }
+        public required MatchActionReceipt Vote { get; init; }
+        public required MatchSyncUpdate Update { get; init; }
+        public required MatchRead Received { get; init; }
+    }
+
+    private static AcceptedConnection ReadAccepted(ILobbyService channel, MatchPresenceRequest request)
+    {
+        string code = channel.ReconnectMatch(request).LobbyCode;
+        MatchPrivateHand hand = channel.GetMatchPrivateHand(request.LobbyCode, request.SessionToken);
         MatchActionReceipt receipt = channel.ConfirmMatchPresence(request);
-        MatchObservation confirmed = channel.ReadBoard(request.LobbyCode, request.SessionToken);
-        Assert.Equal(receipt.Revision, confirmed.Revision);
-        Assert.Equal(receipt.MatchId, confirmed.MatchId);
-        Assert.Equal(request.MatchId, confirmed.MatchId);
-        Assert.DoesNotContain(original.PlayerId, confirmed.PresenceDeadlinesUtc.Keys);
+        MatchObservation board = channel.ReadBoard(request.LobbyCode, request.SessionToken);
+        return new AcceptedConnection
+        {
+            LobbyCode = code,
+            Hand = hand,
+            Receipt = receipt,
+            Board = board
+        };
     }
 
-    private static void VerifyRejected(ILobbyService channel, MatchPresenceRequest request)
+    private static ServiceFault? Fault(Exception? exception)
     {
-        FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
-            () => channel.ReconnectMatch(request));
-        Assert.Equal(ServiceErrorCodes.LobbyNotFound, fault.Detail.ErrorCode);
-        Assert.Equal(ServiceMessageKeys.LobbyNotFound, fault.Detail.MessageKey);
-
-        FaultException<ServiceFault> joinFault = Assert.Throws<FaultException<ServiceFault>>(
-            () => channel.JoinLobby(request.LobbyCode, request.SessionToken));
-        Assert.Equal(ServiceErrorCodes.LobbyAlreadyStarted, joinFault.Detail.ErrorCode);
+        return (exception as FaultException<ServiceFault>)?.Detail;
     }
 
-    private static void VerifyExpelled(ILobbyService channel, MatchPresenceRequest request, Guid playerId)
+    private static ExpelledConnection ReadExpelled(ILobbyService channel, MatchPresenceRequest request, Guid playerId)
     {
-        Assert.Equal(request.LobbyCode, channel.ReconnectMatch(request).LobbyCode);
+        string code = channel.ReconnectMatch(request).LobbyCode;
         MatchObservation board = channel.ReadBoard(request.LobbyCode, request.SessionToken);
         MatchPrivateHand hand = channel.GetMatchPrivateHand(request.LobbyCode, request.SessionToken);
-        Assert.Equal(request.MatchId, board.MatchId);
-        Assert.Contains(playerId, board.InactivePlayerIds);
-        Assert.DoesNotContain(board.Players, player => player.PlayerId == playerId);
-        Assert.Empty(hand.Cards);
-
         MatchSyncUpdate update = channel.GetMatchUpdate(new MatchSyncRequest
         {
             MatchId = request.MatchId,
             LobbyCode = request.LobbyCode,
             SessionToken = request.SessionToken
         });
-        MatchRead synced = MatchReads.Apply(update, null, playerId);
-        Assert.Equal(request.MatchId, synced.Board.MatchId);
-        Assert.Contains(playerId, synced.Board.InactivePlayerIds);
-        Assert.Null(synced.Hand);
+        return new ExpelledConnection
+        {
+            LobbyCode = code,
+            Board = board,
+            Hand = hand,
+            Synced = MatchReads.Apply(update, null, playerId)
+        };
+    }
+
+    private sealed record DeadlineObservation
+    {
+        public required MatchObservation Started { get; init; }
+        public required long BeforeDeadline { get; init; }
+        public required MatchObservation Skipped { get; init; }
+        public required DateTimeOffset GraceDeadline { get; init; }
+        public required Guid PlayerId { get; init; }
+        public required MatchObservation After { get; init; }
+        public required MatchPrivateHand Original { get; init; }
+        public required MatchPresenceRequest Request { get; init; }
+        public required AcceptedConnection? Accepted { get; init; }
+        public required Exception? Denied { get; init; }
+        public required Exception? Join { get; init; }
+        public required ExpelledConnection? Expelled { get; init; }
+    }
+
+    private sealed record AcceptedConnection
+    {
+        public required string LobbyCode { get; init; }
+        public required MatchPrivateHand Hand { get; init; }
+        public required MatchActionReceipt Receipt { get; init; }
+        public required MatchObservation Board { get; init; }
+    }
+
+    private sealed record ExpelledConnection
+    {
+        public required string LobbyCode { get; init; }
+        public required MatchObservation Board { get; init; }
+        public required MatchPrivateHand Hand { get; init; }
+        public required MatchRead Synced { get; init; }
     }
 
     private static string StartMatch(Player[] players)
@@ -274,7 +708,7 @@ public sealed class MatchReconnectDeadlineNetTcpTests
             player.Channel.SetReady(code, true, player.Session.Token);
         }
 
-        Assert.NotEqual(Guid.Empty, host.Channel.StartMatch(code, host.Session.Token).MatchId);
+        host.Channel.StartMatch(code, host.Session.Token);
         return code;
     }
 

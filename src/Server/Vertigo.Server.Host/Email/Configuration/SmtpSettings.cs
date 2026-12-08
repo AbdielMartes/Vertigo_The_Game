@@ -1,4 +1,5 @@
 using System.Net;
+using Vertigo.Server.CrossCutting.Configuration;
 using Vertigo.Server.CrossCutting.Email.Models;
 
 namespace Vertigo.Server.Host.Email.Configuration;
@@ -92,6 +93,6 @@ internal sealed class SmtpSettings
 
     private static InvalidOperationException InvalidSetting(string key, string requirement)
     {
-        return new InvalidOperationException($"Invalid SMTP configuration ({SectionName}:{key}): {requirement}.");
+        return StartupConfigurationError.Create($"Invalid SMTP configuration ({SectionName}:{key}): {requirement}.");
     }
 }

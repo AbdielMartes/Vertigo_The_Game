@@ -235,6 +235,24 @@ public sealed class LobbyInvitePicker : SocialViewModelBase
             }
 
             await RefreshIfOpenAsync();
+            if (result.HasUnconfirmedOutcome && CanApplyInviteRefresh(request))
+            {
+                ApplyConfirmedCooldown(friend.PlayerId);
+            }
+        }
+    }
+    private bool CanApplyInviteRefresh((long Session, long RoomGeneration) request)
+    {
+        return request.RoomGeneration == _roomGeneration && IsOpen && Operation.IsCurrent(request.Session);
+    }
+
+    private void ApplyConfirmedCooldown(Guid playerId)
+    {
+        if (Page.Error.Length == 0 && Page.Items.FirstOrDefault(entry => entry.PlayerId == playerId
+            && entry.InvitationAvailableAt > DateTimeOffset.UtcNow) is { } confirmed)
+        {
+            ErrorMessage = string.Empty;
+            Confirmation = string.Format(Text.Get("Lobby.InviteSent"), confirmed.Username);
         }
     }
 }

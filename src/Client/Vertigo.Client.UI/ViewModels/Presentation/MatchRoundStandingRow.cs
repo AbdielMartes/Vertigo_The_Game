@@ -12,5 +12,5 @@ public sealed record MatchRoundStandingRow
     public int TotalFloors { get; init; }
     public int BonusFloors { get; init; }
     public bool IsLocal { get; init; }
-    public bool IsRoundLeader => BonusFloors > 0;
+    public bool IsRoundLeader { get; init; }
 }

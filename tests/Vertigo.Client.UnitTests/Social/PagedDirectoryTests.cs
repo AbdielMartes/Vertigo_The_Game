@@ -10,7 +10,7 @@ namespace Vertigo.Client.UnitTests.Social;
 public sealed class PagedDirectoryTests
 {
     [Fact]
-    public async Task LoadMore_TransientFailure_PreservesPageAndAllowsRetry()
+    public async Task LoadMore_TransientFailure_MatchesItems()
     {
         Fixture fixture = new();
         PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
@@ -23,17 +23,167 @@ public sealed class PagedDirectoryTests
         await pager.LoadMoreCommand.ExecuteAsync(null);
 
         Assert.Equal(25, pager.Items.Count);
+    }
+
+    [Fact]
+    public async Task LoadMore_TransientFailure_ConfirmsHasMore()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        fixture.Read = _ => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.TechnicalFailure(
+            FailureKind.Timeout);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+
         Assert.True(pager.HasMore);
+    }
+
+    [Fact]
+    public async Task LoadMore_TransientFailure_ConfirmsCanExecute()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        fixture.Read = _ => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.TechnicalFailure(
+            FailureKind.Timeout);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+
         Assert.True(pager.LoadMoreCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task LoadMore_TransientFailure_RetainsError()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        fixture.Read = _ => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.TechnicalFailure(
+            FailureKind.Timeout);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+        _ = pager.LoadMoreCommand.CanExecute(null);
+
         Assert.NotEmpty(pager.Error);
+    }
+
+    [Fact]
+    public async Task LoadMore_TransientFailure_MatchesPagerItems()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        fixture.Read = _ => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.TechnicalFailure(
+            FailureKind.Timeout);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+        _ = pager.LoadMoreCommand.CanExecute(null);
 
         FriendEntry extra = CreateRow("lastfriend");
         fixture.Read = _ => Succeed([entries[^1], extra]);
         await pager.LoadMoreCommand.ExecuteAsync(null);
 
         Assert.Equal(26, pager.Items.Count);
+    }
+
+    [Fact]
+    public async Task LoadMore_TransientFailure_RejectsHasMore()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        fixture.Read = _ => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.TechnicalFailure(
+            FailureKind.Timeout);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+        _ = pager.LoadMoreCommand.CanExecute(null);
+
+        FriendEntry extra = CreateRow("lastfriend");
+        fixture.Read = _ => Succeed([entries[^1], extra]);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+
         Assert.False(pager.HasMore);
+    }
+
+    [Fact]
+    public async Task LoadMore_TransientFailure_LeavesEmptyError()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        fixture.Read = _ => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.TechnicalFailure(
+            FailureKind.Timeout);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+        _ = pager.LoadMoreCommand.CanExecute(null);
+
+        FriendEntry extra = CreateRow("lastfriend");
+        fixture.Read = _ => Succeed([entries[^1], extra]);
+        await pager.LoadMoreCommand.ExecuteAsync(null);
+
         Assert.Empty(pager.Error);
+    }
+
+    [Fact]
+    public async Task Refresh_TransientFailure_MatchesItems()
+    {
+        Fixture fixture = new();
+        var pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+        fixture.Read = _ => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.TechnicalFailure(
+            FailureKind.DependencyUnavailable);
+
+        await pager.RefreshAsync(fixture.Session);
+
+        Assert.Equal(25, pager.Items.Count);
+    }
+
+    [Fact]
+    public async Task Refresh_TransientFailure_MatchesCanExecute()
+    {
+        Fixture fixture = new();
+        var pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+        fixture.Read = _ => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.TechnicalFailure(
+            FailureKind.DependencyUnavailable);
+
+        await pager.RefreshAsync(fixture.Session);
+
+        Assert.True(pager.LoadMoreCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Refresh_TransientFailure_MatchesIsConfirmedEmpty()
+    {
+        Fixture fixture = new();
+        var pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+        fixture.Read = _ => ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.TechnicalFailure(
+            FailureKind.DependencyUnavailable);
+
+        await pager.RefreshAsync(fixture.Session);
+        _ = pager.LoadMoreCommand.CanExecute(null);
+
+        Assert.False(pager.IsConfirmedEmpty);
     }
 
     [Fact]
@@ -85,7 +235,7 @@ public sealed class PagedDirectoryTests
     }
 
     [Fact]
-    public async Task Refresh_ScreenOrSessionChanges_DiscardsLatePageAndLoadsNewContextOnce()
+    public async Task Refresh_ScreenOrSessionChanges_ReusesSingle()
     {
         Fixture fixture = new();
         PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
@@ -100,7 +250,10 @@ public sealed class PagedDirectoryTests
             if (scope == "first")
             {
                 started.SetResult();
-                Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
             }
 
             return Succeed(scope == "first" ? [previous] : [current]);
@@ -115,12 +268,85 @@ public sealed class PagedDirectoryTests
         release.Set();
         await pending;
 
-        Assert.Same(current, Assert.Single(pager.Items));
+        Assert.Same(current, pager.Items.First());
+    }
+
+    [Fact]
+    public async Task Refresh_ScreenOrSessionChanges_HasOneItems()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        FriendEntry previous = CreateRow("previous");
+        FriendEntry current = CreateRow("current");
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        fixture.Read = scope =>
+        {
+            Interlocked.Increment(ref calls);
+            if (scope == "first")
+            {
+                started.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+            }
+
+            return Succeed(scope == "first" ? [previous] : [current]);
+        };
+
+        Task pending = pager.RefreshAsync(fixture.Session, "first");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        pager.Reset();
+        fixture.ReplaceSession();
+        await pager.RefreshAsync(fixture.Session, "second");
+        await pager.RefreshAsync(fixture.Session, "second");
+        release.Set();
+        await pending;
+
+        Assert.Single(pager.Items);
+    }
+
+    [Fact]
+    public async Task Refresh_ScreenOrSessionChanges_MatchesCalls()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        FriendEntry previous = CreateRow("previous");
+        FriendEntry current = CreateRow("current");
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        fixture.Read = scope =>
+        {
+            Interlocked.Increment(ref calls);
+            if (scope == "first")
+            {
+                started.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+            }
+
+            return Succeed(scope == "first" ? [previous] : [current]);
+        };
+
+        Task pending = pager.RefreshAsync(fixture.Session, "first");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        pager.Reset();
+        fixture.ReplaceSession();
+        await pager.RefreshAsync(fixture.Session, "second");
+        await pager.RefreshAsync(fixture.Session, "second");
+        release.Set();
+        await pending;
+
         Assert.Equal(2, calls);
     }
 
     [Fact]
-    public async Task Refresh_InvalidationDuringLoadMore_ReplacesPreviousCursor()
+    public async Task Refresh_InvalidationDuringLoadMore_ReusesSingle()
     {
         Fixture fixture = new();
         PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
@@ -135,7 +361,10 @@ public sealed class PagedDirectoryTests
         fixture.Read = _ =>
         {
             started.SetResult();
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
             return Succeed([stale]);
         };
         Task pending = pager.LoadMoreCommand.ExecuteAsync(null);
@@ -146,12 +375,77 @@ public sealed class PagedDirectoryTests
         release.Set();
         await pending;
 
-        Assert.Same(current, Assert.Single(pager.Items));
+        Assert.Same(current, pager.Items.First());
+    }
+
+    [Fact]
+    public async Task Refresh_InvalidationDuringLoadMore_HasOneItems()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        FriendEntry current = CreateRow("current");
+        FriendEntry stale = CreateRow("stale");
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        fixture.Read = _ =>
+        {
+            started.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+            return Succeed([stale]);
+        };
+        Task pending = pager.LoadMoreCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        fixture.Read = _ => Succeed([current]);
+        await pager.RefreshAsync(fixture.Session);
+        release.Set();
+        await pending;
+
+        Assert.Single(pager.Items);
+    }
+
+    [Fact]
+    public async Task Refresh_InvalidationDuringLoadMore_RejectsHasMore()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        FriendEntry current = CreateRow("current");
+        FriendEntry stale = CreateRow("stale");
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+
+        fixture.Read = _ =>
+        {
+            started.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+            return Succeed([stale]);
+        };
+        Task pending = pager.LoadMoreCommand.ExecuteAsync(null);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        fixture.Read = _ => Succeed([current]);
+        await pager.RefreshAsync(fixture.Session);
+        release.Set();
+        await pending;
+
         Assert.False(pager.HasMore);
     }
 
     [Fact]
-    public async Task LoadMore_ProfileChanges_PreservesPendingPage()
+    public async Task LoadMore_ProfileChanges_MatchesItems()
     {
         Fixture fixture = new();
         PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
@@ -163,7 +457,10 @@ public sealed class PagedDirectoryTests
         fixture.Read = _ =>
         {
             started.SetResult();
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
             return Succeed([CreateRow("continued")]);
         };
         Task pending = pager.LoadMoreCommand.ExecuteAsync(null);
@@ -174,6 +471,34 @@ public sealed class PagedDirectoryTests
         await pending;
 
         Assert.Equal(26, pager.Items.Count);
+    }
+
+    [Fact]
+    public async Task LoadMore_ProfileChanges_MatchesUsername()
+    {
+        Fixture fixture = new();
+        PagedDirectory<FriendEntry, PlayerDirectoryCursor> pager = fixture.CreatePager();
+        List<FriendEntry> entries = CreateRows();
+        fixture.Read = _ => Succeed(entries, entries[^1]);
+        await pager.RefreshAsync(fixture.Session);
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Read = _ =>
+        {
+            started.SetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+            return Succeed([CreateRow("continued")]);
+        };
+        Task pending = pager.LoadMoreCommand.ExecuteAsync(null);
+
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        fixture.UpdateProfile();
+        release.Set();
+        await pending;
+
         Assert.Equal("continued", pager.Items[^1].Username);
     }
 

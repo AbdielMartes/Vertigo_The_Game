@@ -28,19 +28,74 @@ public sealed class NetTcpTlsTests
     }
 
     [Fact]
-    public async Task Connect_WithUnknownAuthority_RejectsAndKeepsServiceAvailable()
+    public async Task Connect_WithUnknownAuthority_ConfirmsIsSuccess()
     {
         using TestCertificates otherAuthority = new();
         await using LobbyHarness server = await LobbyHarness.StartAsync();
+
         Assert.True(CreateGuest(server.Transport).IsSuccess);
+    }
+
+    [Fact]
+    public async Task Connect_WithUnknownAuthority_ThrowsCommunicationException()
+    {
+        using TestCertificates otherAuthority = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        _ = CreateGuest(server.Transport).IsSuccess;
         Uri address = server.Address.Uri;
         ClientNetTcpTransport untrusted = new(address.Host, address.Port, otherAuthority.RootPath);
 
         CommunicationException failure = Assert.ThrowsAny<CommunicationException>(
             () => Connect(untrusted, untrusted.CreateBinding()));
+    }
+
+    [Fact]
+    public async Task Connect_WithUnknownAuthority_ConfirmsHasValidationFailure()
+    {
+        using TestCertificates otherAuthority = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        _ = CreateGuest(server.Transport).IsSuccess;
+        Uri address = server.Address.Uri;
+        ClientNetTcpTransport untrusted = new(address.Host, address.Port, otherAuthority.RootPath);
+
+        CommunicationException failure = (CommunicationException)(Record.Exception(() => Connect(untrusted,
+            untrusted.CreateBinding())))!;
 
         Assert.True(HasValidationFailure(failure), failure.ToString());
+    }
+
+    [Fact]
+    public async Task Connect_WithUnknownAuthority_MatchesFailure()
+    {
+        using TestCertificates otherAuthority = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        _ = CreateGuest(server.Transport).IsSuccess;
+        Uri address = server.Address.Uri;
+        ClientNetTcpTransport untrusted = new(address.Host, address.Port, otherAuthority.RootPath);
+
+        CommunicationException failure = (CommunicationException)(Record.Exception(() => Connect(untrusted,
+            untrusted.CreateBinding())))!;
+
+        _ = HasValidationFailure(failure);
+
         Assert.Equal(FailureKind.CertificateFailure, CreateGuest(untrusted).Failure);
+    }
+
+    [Fact]
+    public async Task Connect_WithUnknownAuthority_ConfirmsTransportIsSuccess()
+    {
+        using TestCertificates otherAuthority = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        _ = CreateGuest(server.Transport).IsSuccess;
+        Uri address = server.Address.Uri;
+        ClientNetTcpTransport untrusted = new(address.Host, address.Port, otherAuthority.RootPath);
+
+        CommunicationException failure = (CommunicationException)(Record.Exception(() => Connect(untrusted,
+            untrusted.CreateBinding())))!;
+
+        _ = HasValidationFailure(failure);
+        _ = CreateGuest(untrusted).Failure;
+
         Assert.True(CreateGuest(server.Transport).IsSuccess);
     }
 
@@ -50,21 +105,52 @@ public sealed class NetTcpTlsTests
     [InlineData(TestCertificates.Expired)]
     [InlineData(TestCertificates.Future)]
     [InlineData(TestCertificates.WrongUsage)]
-    public async Task Connect_WithInvalidServerCertificate_RejectsHandshake(string certificateCase)
+    public async Task Connect_WithInvalidServerCertificate_ThrowsCommunicationException(string certificateCase)
     {
         await using LobbyHarness server = await LobbyHarness.StartWithCertificateAsync(certificateCase);
 
         CommunicationException failure = Assert.ThrowsAny<CommunicationException>(
             () => Connect(server.Transport, server.Transport.CreateBinding()));
+    }
+
+    [Theory]
+    [InlineData(TestCertificates.WrongName)]
+    [InlineData(TestCertificates.CommonNameOnly)]
+    [InlineData(TestCertificates.Expired)]
+    [InlineData(TestCertificates.Future)]
+    [InlineData(TestCertificates.WrongUsage)]
+    public async Task Connect_WithInvalidServerCertificate_ConfirmsHasValidationFailure(string certificateCase)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartWithCertificateAsync(certificateCase);
+
+        CommunicationException failure = (CommunicationException)(Record.Exception(() =>
+            Connect(server.Transport, server.Transport.CreateBinding())))!;
 
         Assert.True(HasValidationFailure(failure), failure.ToString());
+    }
+
+    [Theory]
+    [InlineData(TestCertificates.WrongName)]
+    [InlineData(TestCertificates.CommonNameOnly)]
+    [InlineData(TestCertificates.Expired)]
+    [InlineData(TestCertificates.Future)]
+    [InlineData(TestCertificates.WrongUsage)]
+    public async Task Connect_WithInvalidServerCertificate_MatchesFailure(string certificateCase)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartWithCertificateAsync(certificateCase);
+
+        CommunicationException failure = (CommunicationException)(Record.Exception(() =>
+            Connect(server.Transport, server.Transport.CreateBinding())))!;
+
+        _ = HasValidationFailure(failure);
         FailureKind expected = certificateCase is TestCertificates.WrongName or TestCertificates.CommonNameOnly
             ? FailureKind.ServerIdentityFailure : FailureKind.CertificateFailure;
+
         Assert.Equal(expected, CreateGuest(server.Transport).Failure);
     }
 
     [Fact]
-    public async Task Connect_WithoutTls_RejectsAndKeepsServiceAvailable()
+    public async Task Connect_WithoutTls_ThrowsCommunicationException()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         NetTcpBinding unencrypted = new(SecurityMode.None)
@@ -74,6 +160,19 @@ public sealed class NetTcpTlsTests
         };
 
         Assert.ThrowsAny<CommunicationException>(() => Connect(server.Transport, unencrypted));
+    }
+
+    [Fact]
+    public async Task Connect_WithoutTls_ConfirmsIsSuccess()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        NetTcpBinding unencrypted = new(SecurityMode.None)
+        {
+            OpenTimeout = TimeSpan.FromSeconds(3),
+            SendTimeout = TimeSpan.FromSeconds(3)
+        };
+
+        Record.Exception(() => Connect(server.Transport, unencrypted));
 
         Assert.True(CreateGuest(server.Transport).IsSuccess);
     }

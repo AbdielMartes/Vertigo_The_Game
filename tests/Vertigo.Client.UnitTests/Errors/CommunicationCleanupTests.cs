@@ -8,7 +8,7 @@ namespace Vertigo.Client.UnitTests.Errors;
 public sealed class CommunicationCleanupTests
 {
     [Fact]
-    public void CloseChannelAndFactory_ChannelCloseAndAbortFail_StillClosesFactory()
+    public void CloseChannelAndFactory_ChannelCloseAndAbortFail_MatchesCloses()
     {
         using CleanupEvents events = new();
         StubCommunication channel = new() { HasFailure = true };
@@ -19,10 +19,63 @@ public sealed class CommunicationCleanupTests
         CommunicationCleanup.CloseChannelAndFactory(channel, factory);
 
         Assert.Equal(1, channel.Closes);
+    }
+
+    [Fact]
+    public void CloseChannelAndFactory_ChannelCloseAndAbortFail_ConfirmsAborts()
+    {
+        using CleanupEvents events = new();
+        StubCommunication channel = new() { HasFailure = true };
+        StubCommunication factory = new();
+        channel.Open();
+        factory.Open();
+
+        CommunicationCleanup.CloseChannelAndFactory(channel, factory);
+
         Assert.True(channel.Aborts > 0);
+    }
+
+    [Fact]
+    public void CloseChannelAndFactory_ChannelCloseAndAbortFail_MatchesFactoryCloses()
+    {
+        using CleanupEvents events = new();
+        StubCommunication channel = new() { HasFailure = true };
+        StubCommunication factory = new();
+        channel.Open();
+        factory.Open();
+
+        CommunicationCleanup.CloseChannelAndFactory(channel, factory);
+
         Assert.Equal(1, factory.Closes);
+    }
+
+    [Fact]
+    public void CloseChannelAndFactory_ChannelCloseAndAbortFail_RetainsFailures()
+    {
+        using CleanupEvents events = new();
+        StubCommunication channel = new() { HasFailure = true };
+        StubCommunication factory = new();
+        channel.Open();
+        factory.Open();
+
+        CommunicationCleanup.CloseChannelAndFactory(channel, factory);
+
         Assert.NotEmpty(events.Failures);
-        Assert.All(events.Failures, payload => Assert.DoesNotContain(StubCommunication.Secret, payload));
+    }
+
+    [Fact]
+    public void CloseChannelAndFactory_ChannelCloseAndAbortFail_ExcludesFailures()
+    {
+        using CleanupEvents events = new();
+        StubCommunication channel = new() { HasFailure = true };
+        StubCommunication factory = new();
+        channel.Open();
+        factory.Open();
+
+        CommunicationCleanup.CloseChannelAndFactory(channel, factory);
+
+        Assert.DoesNotContain(events.Failures,
+            payload => payload.Contains(StubCommunication.Secret, StringComparison.Ordinal));
     }
 
     private sealed class CleanupEvents : EventListener

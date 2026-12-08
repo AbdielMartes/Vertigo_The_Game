@@ -36,7 +36,7 @@ public sealed class MatchBoardUpdateTests
     }
 
     [Fact]
-    public void Validate_NinthOrRepeatedPosition_RejectsTheDelta()
+    public void Validate_NinthOrRepeatedPosition_ThrowsInvalidDataException()
     {
         MatchSyncCursor known = CreateCursor();
         MatchSyncUpdate ninth = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles + 1);
@@ -48,11 +48,79 @@ public sealed class MatchBoardUpdateTests
         var identity = (known.MatchId, known.PlayerId);
         InvalidDataException badCount = Assert.Throws<InvalidDataException>(() =>
             MatchUpdateRules.Validate(ninth, identity, known));
+    }
+
+    [Fact]
+    public void Validate_NinthOrRepeatedPosition_RejectsValidate()
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate ninth = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles + 1);
+        MatchSyncUpdate legacy = CreateBoardDelta(known, MatchBoardLimits.LegacyMaximumPiles + 1);
+        legacy.PileLimit = MatchBoardLimits.LegacyMaximumPiles;
+        MatchSyncUpdate repeated = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles);
+        TestValue.Require(repeated.Piles)[^1].Position = 1;
+
+        var identity = (known.MatchId, known.PlayerId);
+        _ = (InvalidDataException)(Record.Exception(() =>
+            MatchUpdateRules.Validate(ninth, identity, known)))!;
         InvalidDataException badPosition = Assert.Throws<InvalidDataException>(() =>
             MatchUpdateRules.Validate(repeated, identity, known));
+    }
+
+    [Fact]
+    public void Validate_NinthOrRepeatedPosition_MatchesMessage()
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate ninth = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles + 1);
+        MatchSyncUpdate legacy = CreateBoardDelta(known, MatchBoardLimits.LegacyMaximumPiles + 1);
+        legacy.PileLimit = MatchBoardLimits.LegacyMaximumPiles;
+        MatchSyncUpdate repeated = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles);
+        TestValue.Require(repeated.Piles)[^1].Position = 1;
+
+        var identity = (known.MatchId, known.PlayerId);
+        InvalidDataException badCount = (InvalidDataException)(Record.Exception(() =>
+            MatchUpdateRules.Validate(ninth, identity, known)))!;
+        _ = (InvalidDataException)(Record.Exception(() =>
+            MatchUpdateRules.Validate(repeated, identity, known)))!;
 
         Assert.Equal("The match update contains invalid or contradictory groups.", badCount.Message);
+    }
+
+    [Fact]
+    public void Validate_NinthOrRepeatedPosition_MatchesBadPositionMessage()
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate ninth = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles + 1);
+        MatchSyncUpdate legacy = CreateBoardDelta(known, MatchBoardLimits.LegacyMaximumPiles + 1);
+        legacy.PileLimit = MatchBoardLimits.LegacyMaximumPiles;
+        MatchSyncUpdate repeated = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles);
+        TestValue.Require(repeated.Piles)[^1].Position = 1;
+
+        var identity = (known.MatchId, known.PlayerId);
+        InvalidDataException badCount = (InvalidDataException)(Record.Exception(() =>
+            MatchUpdateRules.Validate(ninth, identity, known)))!;
+        InvalidDataException badPosition = (InvalidDataException)(Record.Exception(() =>
+            MatchUpdateRules.Validate(repeated, identity, known)))!;
+
         Assert.Equal(badCount.Message, badPosition.Message);
+    }
+
+    [Fact]
+    public void Validate_NinthOrRepeatedPosition_RejectsMatchUpdateRulesValidate()
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate ninth = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles + 1);
+        MatchSyncUpdate legacy = CreateBoardDelta(known, MatchBoardLimits.LegacyMaximumPiles + 1);
+        legacy.PileLimit = MatchBoardLimits.LegacyMaximumPiles;
+        MatchSyncUpdate repeated = CreateBoardDelta(known, MatchBoardLimits.MaximumPiles);
+        TestValue.Require(repeated.Piles)[^1].Position = 1;
+
+        var identity = (known.MatchId, known.PlayerId);
+        _ = (InvalidDataException)(Record.Exception(() =>
+            MatchUpdateRules.Validate(ninth, identity, known)))!;
+        _ = (InvalidDataException)(Record.Exception(() =>
+            MatchUpdateRules.Validate(repeated, identity, known)))!;
+
         Assert.Throws<InvalidDataException>(() => MatchUpdateRules.Validate(legacy, identity, known));
     }
 
@@ -98,7 +166,7 @@ public sealed class MatchBoardUpdateTests
     }
 
     [Fact]
-    public void ApplyMatchUpdate_ContradictoryBoard_RecordsLocalFailureOnce()
+    public void ApplyMatchUpdate_ContradictoryBoard_ThrowsInvalidDataException()
     {
         MatchSyncCursor known = CreateCursor();
         MatchSyncUpdate update = CreateBoardDelta(known, 1);
@@ -108,10 +176,72 @@ public sealed class MatchBoardUpdateTests
         using LocalBoardEvents events = new();
 
         Assert.Throws<InvalidDataException>(() => model.ApplyMatchUpdate(update, null, known));
+    }
+
+    [Fact]
+    public void ApplyMatchUpdate_ContradictoryBoard_HasOneFailures()
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate update = CreateBoardDelta(known, 1);
+        update.Turn = new MatchTurn { CurrentTurnPlayerId = known.PlayerId, DeadlineUtc = DateTimeOffset.UtcNow };
+        MatchViewModel model = new(new TextLocalizer());
+        model.Activate(known.MatchId, "BOARD");
+        using LocalBoardEvents events = new();
+
+        Record.Exception(() => model.ApplyMatchUpdate(update, null, known));
 
         IReadOnlyList<object?> entry = Assert.Single(events.Failures);
+    }
+
+    [Fact]
+    public void ApplyMatchUpdate_ContradictoryBoard_MatchesEntry()
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate update = CreateBoardDelta(known, 1);
+        update.Turn = new MatchTurn { CurrentTurnPlayerId = known.PlayerId, DeadlineUtc = DateTimeOffset.UtcNow };
+        MatchViewModel model = new(new TextLocalizer());
+        model.Activate(known.MatchId, "BOARD");
+        using LocalBoardEvents events = new();
+
+        Record.Exception(() => model.ApplyMatchUpdate(update, null, known));
+
+        IReadOnlyList<object?> entry = events.Failures.First();
+
         Assert.Equal("ApplyMatchUpdate", entry[0]);
+    }
+
+    [Fact]
+    public void ApplyMatchUpdate_ContradictoryBoard_MatchesEntryInvalidDataException()
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate update = CreateBoardDelta(known, 1);
+        update.Turn = new MatchTurn { CurrentTurnPlayerId = known.PlayerId, DeadlineUtc = DateTimeOffset.UtcNow };
+        MatchViewModel model = new(new TextLocalizer());
+        model.Activate(known.MatchId, "BOARD");
+        using LocalBoardEvents events = new();
+
+        Record.Exception(() => model.ApplyMatchUpdate(update, null, known));
+
+        IReadOnlyList<object?> entry = events.Failures.First();
+
         Assert.Equal(nameof(InvalidDataException), entry[1]);
+    }
+
+    [Fact]
+    public void ApplyMatchUpdate_ContradictoryBoard_ReturnsEntry()
+    {
+        MatchSyncCursor known = CreateCursor();
+        MatchSyncUpdate update = CreateBoardDelta(known, 1);
+        update.Turn = new MatchTurn { CurrentTurnPlayerId = known.PlayerId, DeadlineUtc = DateTimeOffset.UtcNow };
+        MatchViewModel model = new(new TextLocalizer());
+        model.Activate(known.MatchId, "BOARD");
+        using LocalBoardEvents events = new();
+
+        Record.Exception(() => model.ApplyMatchUpdate(update, null, known));
+
+        IReadOnlyList<object?> entry = events.Failures.First();
+        _ = nameof(InvalidDataException);
+
         Assert.IsType<int>(entry[2]);
     }
 

@@ -57,7 +57,7 @@ public sealed class SessionCoordinatorTests
     }
 
     [Fact]
-    public void Logout_Failed_MatchesPlayerIdPlayerId()
+    public void Logout_ServerUnreachable_ClearsLocalSession()
     {
         PlayerSession state = new(TimeProvider.System);
         UserSession active = PlayerSessionTests.CreateSession("current");
@@ -68,11 +68,43 @@ public sealed class SessionCoordinatorTests
 
         ClientResult<bool> result = coordinator.Logout();
 
-        Assert.Equal(active.PlayerId, state.PlayerId);
+        Assert.Null(state.PlayerId);
     }
 
     [Fact]
-    public async Task Logout_LateSuccess_DoesNotClearReplacementSession()
+    public async Task Logout_LateSuccess_ConfirmsWait()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        UserSession oldSession = PlayerSessionTests.CreateSession("old");
+        _ = PlayerSessionTests.CreateSession("new");
+        state.SetSession(oldSession);
+        using ManualResetEventSlim started = new(false);
+        using ManualResetEventSlim release = new(false);
+        FakeAuthClient client = new()
+        {
+            OnLogout = _ =>
+            {
+                started.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("Test synchronization timed out.");
+                }
+                return ClientResult<bool>.Success(true);
+            }
+        };
+        SessionCoordinator coordinator = new(client, state);
+
+        var pending = Task.Run(() => coordinator.Logout());
+
+        bool reached = started.Wait(TimeSpan.FromSeconds(5));
+        release.Set();
+        await pending;
+
+        Assert.True(reached);
+    }
+
+    [Fact]
+    public async Task Logout_LateSuccess_ConfirmsIsSuccess()
     {
         PlayerSession state = new(TimeProvider.System);
         UserSession oldSession = PlayerSessionTests.CreateSession("old");
@@ -95,7 +127,7 @@ public sealed class SessionCoordinatorTests
         SessionCoordinator coordinator = new(client, state);
 
         Task<ClientResult<bool>> pending = Task.Run(() => coordinator.Logout());
-        Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
+        _ = started.Wait(TimeSpan.FromSeconds(5));
         try
         {
             state.SetSession(newSession);
@@ -107,11 +139,48 @@ public sealed class SessionCoordinatorTests
         ClientResult<bool> result = await pending;
 
         Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task Logout_LateSuccess_MatchesPlayerId()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        UserSession oldSession = PlayerSessionTests.CreateSession("old");
+        UserSession newSession = PlayerSessionTests.CreateSession("new");
+        state.SetSession(oldSession);
+        using ManualResetEventSlim started = new(false);
+        using ManualResetEventSlim release = new(false);
+        FakeAuthClient client = new()
+        {
+            OnLogout = _ =>
+            {
+                started.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("Test synchronization timed out.");
+                }
+                return ClientResult<bool>.Success(true);
+            }
+        };
+        SessionCoordinator coordinator = new(client, state);
+
+        Task<ClientResult<bool>> pending = Task.Run(() => coordinator.Logout());
+        _ = started.Wait(TimeSpan.FromSeconds(5));
+        try
+        {
+            state.SetSession(newSession);
+        }
+        finally
+        {
+            release.Set();
+        }
+        _ = await pending;
+
         Assert.Equal(newSession.PlayerId, state.PlayerId);
     }
 
     [Fact]
-    public async Task Login_LateSuccess_DoesNotReplaceNewerGuestSession()
+    public async Task Login_LateSuccess_ConfirmsIsSuccess()
     {
         PlayerSession state = new(TimeProvider.System);
         UserSession oldSession = CreateSession("old");
@@ -124,7 +193,49 @@ public sealed class SessionCoordinatorTests
             OnLogin = _ =>
             {
                 started.Set();
-                Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+                return ClientResult<UserSession>.Success(oldSession);
+            }
+        };
+        SessionCoordinator coordinator = new(client, state);
+
+        _ = Task.Run(() => coordinator.Login("old", "old"));
+        try
+        {
+            if (!started.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+
+            Assert.True(coordinator.CreateGuestSession().IsSuccess);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
+    public async Task Login_LateSuccess_RejectsIsSuccess()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        UserSession oldSession = CreateSession("old");
+        UserSession newSession = CreateSession("new");
+        using ManualResetEventSlim started = new(false);
+        using ManualResetEventSlim release = new(false);
+        FakeAuthClient client = new()
+        {
+            LoginResult = ClientResult<UserSession>.Success(newSession),
+            OnLogin = _ =>
+            {
+                started.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
                 return ClientResult<UserSession>.Success(oldSession);
             }
         };
@@ -133,8 +244,11 @@ public sealed class SessionCoordinatorTests
         Task<ClientResult<UserSession>> pending = Task.Run(() => coordinator.Login("old", "old"));
         try
         {
-            Assert.True(started.Wait(TimeSpan.FromSeconds(5)));
-            Assert.True(coordinator.CreateGuestSession().IsSuccess);
+            if (!started.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+            _ = coordinator.CreateGuestSession().IsSuccess;
         }
         finally
         {
@@ -142,11 +256,50 @@ public sealed class SessionCoordinatorTests
         }
 
         Assert.False((await pending).IsSuccess);
+    }
+
+    [Fact]
+    public async Task Login_LateSuccess_MatchesPlayerId()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        UserSession oldSession = CreateSession("old");
+        UserSession newSession = CreateSession("new");
+        using ManualResetEventSlim started = new(false);
+        using ManualResetEventSlim release = new(false);
+        FakeAuthClient client = new()
+        {
+            LoginResult = ClientResult<UserSession>.Success(newSession),
+            OnLogin = _ =>
+            {
+                started.Set();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+                return ClientResult<UserSession>.Success(oldSession);
+            }
+        };
+        SessionCoordinator coordinator = new(client, state);
+
+        _ = Task.Run(() => coordinator.Login("old", "old"));
+        try
+        {
+            if (!started.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+            _ = coordinator.CreateGuestSession().IsSuccess;
+        }
+        finally
+        {
+            release.Set();
+        }
+
         Assert.Equal(newSession.PlayerId, state.PlayerId);
     }
 
     [Fact]
-    public async Task Login_InvalidationDuringRequest_DoesNotResurrectSession()
+    public async Task Login_InvalidationDuringRequest_RejectsIsAuthenticated()
     {
         PlayerSession state = new(TimeProvider.System);
         state.SetSession(PlayerSessionTests.CreateSession("old"));
@@ -158,7 +311,41 @@ public sealed class SessionCoordinatorTests
             OnLogin = _ =>
             {
                 arrived.SetResult();
-                Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+                return ClientResult<UserSession>.Success(CreateSession("late"));
+            }
+        };
+        SessionCoordinator coordinator = new(client, state);
+        _ = Task.Run(() => coordinator.Login("fixture", "test"));
+
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using (state.TryBeginRetirement(generation))
+        {
+            Assert.False(state.IsAuthenticated);
+        }
+        release.Set();
+    }
+
+    [Fact]
+    public async Task Login_InvalidationDuringRequest_RejectsIsSuccess()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        state.SetSession(PlayerSessionTests.CreateSession("old"));
+        long generation = TestValue.Require(state.Generation);
+        TaskCompletionSource arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new(false);
+        FakeAuthClient client = new()
+        {
+            OnLogin = _ =>
+            {
+                arrived.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
                 return ClientResult<UserSession>.Success(CreateSession("late"));
             }
         };
@@ -168,16 +355,48 @@ public sealed class SessionCoordinatorTests
         await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
         using (state.TryBeginRetirement(generation))
         {
-            Assert.False(state.IsAuthenticated);
         }
         release.Set();
 
         Assert.False((await pending).IsSuccess);
+    }
+
+    [Fact]
+    public async Task Login_InvalidationDuringRequest_RejectsStateIsAuthenticated()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        state.SetSession(PlayerSessionTests.CreateSession("old"));
+        long generation = TestValue.Require(state.Generation);
+        TaskCompletionSource arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new(false);
+        FakeAuthClient client = new()
+        {
+            OnLogin = _ =>
+            {
+                arrived.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+                return ClientResult<UserSession>.Success(CreateSession("late"));
+            }
+        };
+        SessionCoordinator coordinator = new(client, state);
+        Task pending = Task.Run(() => coordinator.Login("fixture", "test"));
+
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using (state.TryBeginRetirement(generation))
+        {
+        }
+        release.Set();
+
+        await pending;
+
         Assert.False(state.IsAuthenticated);
     }
 
     [Fact]
-    public void BeginSignIn_ProvisionalChallenge_SetsSessionOnlyAfterConfirmation()
+    public void BeginSignIn_ProvisionalChallenge_ReusesBeginSignIn()
     {
         PlayerSession state = new(TimeProvider.System);
         AccessChallenge challenge = new() { OperationId = Guid.NewGuid(), ChallengeId = Guid.NewGuid() };
@@ -190,15 +409,106 @@ public sealed class SessionCoordinatorTests
         SessionCoordinator coordinator = new(remote, state);
 
         Assert.Same(challenge, coordinator.BeginSignIn(new LoginCredentials()).Value?.Challenge);
+    }
+
+    [Fact]
+    public void BeginSignIn_ProvisionalChallenge_RejectsIsAuthenticated()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        AccessChallenge challenge = new() { OperationId = Guid.NewGuid(), ChallengeId = Guid.NewGuid() };
+        UserSession completed = CreateSession("Builder");
+        FakeAuthClient remote = new()
+        {
+            BeginResult = ClientResult<SignInStep>.Success(new SignInStep { Challenge = challenge }),
+            OnConfirm = _ => ClientResult<SignInStep>.Success(new SignInStep { Session = completed })
+        };
+        SessionCoordinator coordinator = new(remote, state);
+
+        _ = coordinator.BeginSignIn(new LoginCredentials()).Value?.Challenge;
+
         Assert.False(state.IsAuthenticated);
+    }
+
+    [Fact]
+    public void BeginSignIn_ProvisionalChallenge_ConfirmsIsSuccess()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        AccessChallenge challenge = new() { OperationId = Guid.NewGuid(), ChallengeId = Guid.NewGuid() };
+        UserSession completed = CreateSession("Builder");
+        FakeAuthClient remote = new()
+        {
+            BeginResult = ClientResult<SignInStep>.Success(new SignInStep { Challenge = challenge }),
+            OnConfirm = _ => ClientResult<SignInStep>.Success(new SignInStep { Session = completed })
+        };
+        SessionCoordinator coordinator = new(remote, state);
+
+        _ = coordinator.BeginSignIn(new LoginCredentials()).Value?.Challenge;
+
         Assert.True(coordinator.ResendAccess(challenge.OperationId).IsSuccess);
+    }
+
+    [Fact]
+    public void BeginSignIn_ProvisionalChallenge_ConfirmsCancelAccessIsSuccess()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        AccessChallenge challenge = new() { OperationId = Guid.NewGuid(), ChallengeId = Guid.NewGuid() };
+        UserSession completed = CreateSession("Builder");
+        FakeAuthClient remote = new()
+        {
+            BeginResult = ClientResult<SignInStep>.Success(new SignInStep { Challenge = challenge }),
+            OnConfirm = _ => ClientResult<SignInStep>.Success(new SignInStep { Session = completed })
+        };
+        SessionCoordinator coordinator = new(remote, state);
+
+        _ = coordinator.BeginSignIn(new LoginCredentials()).Value?.Challenge;
+        _ = coordinator.ResendAccess(challenge.OperationId).IsSuccess;
+
         Assert.True(coordinator.CancelAccess(challenge.OperationId).IsSuccess);
+    }
+
+    [Fact]
+    public void BeginSignIn_ProvisionalChallenge_ConfirmsConfirmSignInIsSuccess()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        AccessChallenge challenge = new() { OperationId = Guid.NewGuid(), ChallengeId = Guid.NewGuid() };
+        UserSession completed = CreateSession("Builder");
+        FakeAuthClient remote = new()
+        {
+            BeginResult = ClientResult<SignInStep>.Success(new SignInStep { Challenge = challenge }),
+            OnConfirm = _ => ClientResult<SignInStep>.Success(new SignInStep { Session = completed })
+        };
+        SessionCoordinator coordinator = new(remote, state);
+
+        _ = coordinator.BeginSignIn(new LoginCredentials()).Value?.Challenge;
+        _ = coordinator.ResendAccess(challenge.OperationId).IsSuccess;
+        _ = coordinator.CancelAccess(challenge.OperationId).IsSuccess;
+
         Assert.True(coordinator.ConfirmSignIn(new AccessConfirmation()).IsSuccess);
+    }
+
+    [Fact]
+    public void BeginSignIn_ProvisionalChallenge_MatchesPlayerId()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        AccessChallenge challenge = new() { OperationId = Guid.NewGuid(), ChallengeId = Guid.NewGuid() };
+        UserSession completed = CreateSession("Builder");
+        FakeAuthClient remote = new()
+        {
+            BeginResult = ClientResult<SignInStep>.Success(new SignInStep { Challenge = challenge }),
+            OnConfirm = _ => ClientResult<SignInStep>.Success(new SignInStep { Session = completed })
+        };
+        SessionCoordinator coordinator = new(remote, state);
+
+        _ = coordinator.BeginSignIn(new LoginCredentials()).Value?.Challenge;
+        _ = coordinator.ResendAccess(challenge.OperationId).IsSuccess;
+        _ = coordinator.CancelAccess(challenge.OperationId).IsSuccess;
+        _ = coordinator.ConfirmSignIn(new AccessConfirmation()).IsSuccess;
+
         Assert.Equal(completed.PlayerId, state.PlayerId);
     }
 
     [Fact]
-    public async Task ConfirmSignIn_AfterCancellation_DiscardsLateServerSession()
+    public async Task ConfirmSignIn_AfterCancellation_RejectsIsSuccess()
     {
         PlayerSession state = new(TimeProvider.System);
         TaskCompletionSource arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -209,7 +519,10 @@ public sealed class SessionCoordinatorTests
             OnConfirm = _ =>
             {
                 arrived.SetResult();
-                Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
                 return ClientResult<SignInStep>.Success(new SignInStep { Session = late });
             }
         };
@@ -226,12 +539,82 @@ public sealed class SessionCoordinatorTests
         }
 
         Assert.False((await pending).IsSuccess);
+    }
+
+    [Fact]
+    public async Task ConfirmSignIn_AfterCancellation_RejectsIsAuthenticated()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        TaskCompletionSource arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new(false);
+        UserSession late = CreateSession("Builder");
+        FakeAuthClient remote = new()
+        {
+            OnConfirm = _ =>
+            {
+                arrived.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+                return ClientResult<SignInStep>.Success(new SignInStep { Session = late });
+            }
+        };
+        SessionCoordinator coordinator = new(remote, state);
+        Task pending = Task.Run(() => coordinator.ConfirmSignIn(new AccessConfirmation()));
+        try
+        {
+            await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            coordinator.InvalidatePendingAccess();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await pending;
+
         Assert.False(state.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task ConfirmSignIn_AfterCancellation_MatchesDiscarded()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        TaskCompletionSource arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new(false);
+        UserSession late = CreateSession("Builder");
+        FakeAuthClient remote = new()
+        {
+            OnConfirm = _ =>
+            {
+                arrived.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+                return ClientResult<SignInStep>.Success(new SignInStep { Session = late });
+            }
+        };
+        SessionCoordinator coordinator = new(remote, state);
+        Task pending = Task.Run(() => coordinator.ConfirmSignIn(new AccessConfirmation()));
+        try
+        {
+            await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            coordinator.InvalidatePendingAccess();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await pending;
+
         Assert.Equal(late.Token, remote.Discarded);
     }
 
     [Fact]
-    public void BeginSignIn_UnverifiedDestination_RejectsWithoutRemoteCall()
+    public void BeginSignIn_UnverifiedDestination_MatchesFailure()
     {
         PlayerSession state = new(TimeProvider.System);
         FakeAuthClient remote = new();
@@ -239,6 +622,18 @@ public sealed class SessionCoordinatorTests
             new Vertigo.Client.Networking.Transport.ActiveServerConnection(state));
 
         Assert.Equal(FailureKind.ConfigurationFailure, coordinator.BeginSignIn(new LoginCredentials()).Failure);
+    }
+
+    [Fact]
+    public void BeginSignIn_UnverifiedDestination_RejectsIsAuthenticated()
+    {
+        PlayerSession state = new(TimeProvider.System);
+        FakeAuthClient remote = new();
+        SessionCoordinator coordinator = new(remote, state,
+            new Vertigo.Client.Networking.Transport.ActiveServerConnection(state));
+
+        _ = coordinator.BeginSignIn(new LoginCredentials()).Failure;
+
         Assert.False(state.IsAuthenticated);
     }
 

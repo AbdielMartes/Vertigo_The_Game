@@ -26,36 +26,52 @@ public sealed class AccessLocalizationTests
         }
     }
 
-    [Theory]
-    [InlineData("es-MX")]
-    [InlineData("en-US")]
-    public void Get_AccessKeys_AreNotEmpty(string cultureName)
-    {
-        CultureInfo previousCulture = CultureInfo.CurrentUICulture;
-        try
-        {
-            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultureName);
-            TextLocalizer localizer = new();
-            string[] keys =
-            [
-                "Access.Title", "Access.Description", "Access.Username",
-                "Access.Password", "Access.Login", "Access.Guest",
-                "Connection.Check", "Connection.SaveSettings", "Connection.Cancel",
-                "Access.Progress", "Access.Help", "Access.VisualCaption",
-                "Access.SecurityNote", "Access.Brand", "Access.GameSubtitle", "Access.SignInTitle",
-                "Access.Exit", "Access.TogglePassword", "Access.Closing"
-            ];
+    private static readonly string[] Keys =
+    [
+        "Access.Title", "Access.Description", "Access.Username",
+        "Access.Password", "Access.Login", "Access.Guest",
+        "Connection.Check", "Connection.SaveSettings", "Connection.Cancel",
+        "Access.Progress", "Access.Help", "Access.VisualCaption",
+        "Access.SecurityNote", "Access.Brand", "Access.GameSubtitle", "Access.SignInTitle",
+        "Access.Exit", "Access.TogglePassword", "Access.Closing"
+    ];
 
-            foreach (string key in keys)
-            {
-                string value = localizer.Get(key);
-                Assert.False(string.IsNullOrWhiteSpace(value));
-                Assert.NotEqual(localizer.Get("Error.Unknown"), value);
-            }
-        }
-        finally
+    public static TheoryData<string, string> ResourceCases
+    {
+        get
         {
-            CultureInfo.CurrentUICulture = previousCulture;
+            TheoryData<string, string> cases = new();
+            foreach (string key in Keys)
+            {
+                cases.Add("es-MX", key);
+                cases.Add("en-US", key);
+            }
+
+            return cases;
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(ResourceCases))]
+    public void Get_AccessResource_ReturnsNonBlankText(string cultureName, string key)
+    {
+        CultureInfo culture = CultureInfo.GetCultureInfo(cultureName);
+        TextLocalizer localizer = new(() => culture);
+
+        string actual = localizer.Get(key);
+
+        Assert.False(string.IsNullOrWhiteSpace(actual));
+    }
+
+    [Theory]
+    [MemberData(nameof(ResourceCases))]
+    public void Get_AccessResource_ReturnsDedicatedText(string cultureName, string key)
+    {
+        CultureInfo culture = CultureInfo.GetCultureInfo(cultureName);
+        TextLocalizer localizer = new(() => culture);
+
+        string actual = localizer.Get(key);
+
+        Assert.NotEqual(localizer.Get("Error.Unknown"), actual);
     }
 }

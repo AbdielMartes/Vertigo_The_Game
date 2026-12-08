@@ -119,7 +119,25 @@ public sealed class ServiceCallerTests
     }
 
     [Fact]
-    public void Call_MutationTimesOut_InvokesItOnceAndReturnsTimeout()
+    public void Call_MutationTimesOut_MatchesCalls()
+    {
+        ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
+        int calls = 0;
+
+        _ = caller.Call<IAuthService, string, bool>(
+            ServiceEndpoints.AuthServicePath, TimeOutLogout, string.Empty);
+
+        Assert.Equal(1, calls);
+
+        bool TimeOutLogout(IAuthService channel, string token)
+        {
+            calls++;
+            throw new TimeoutException("The response was not received.");
+        }
+    }
+
+    [Fact]
+    public void Call_MutationTimesOut_MatchesFailure()
     {
         ServiceCaller caller = new(new ClientNetTcpTransport("127.0.0.1", 1));
         int calls = 0;
@@ -127,7 +145,6 @@ public sealed class ServiceCallerTests
         ClientResult<bool> result = caller.Call<IAuthService, string, bool>(
             ServiceEndpoints.AuthServicePath, TimeOutLogout, string.Empty);
 
-        Assert.Equal(1, calls);
         Assert.Equal(FailureKind.Timeout, result.Failure);
 
         bool TimeOutLogout(IAuthService channel, string token)

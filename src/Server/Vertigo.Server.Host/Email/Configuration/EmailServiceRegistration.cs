@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Vertigo.Server.CrossCutting.Configuration;
 using Vertigo.Server.CrossCutting.Email.Interfaces;
 using Vertigo.Server.CrossCutting.Email.Templates;
 using Vertigo.Server.Host.Email.Transport;
@@ -35,7 +36,7 @@ internal static class EmailServiceRegistration
         }
         catch (InvalidOperationException)
         {
-            throw new InvalidOperationException(
+            throw StartupConfigurationError.Create(
                 $"Invalid SMTP configuration ({SmtpSettings.SectionName}). "
                 + "Check the port, security and timeout values.");
         }

@@ -1,3 +1,4 @@
+using Vertigo.Testing;
 using System.Reflection;
 using System.Runtime.Serialization;
 using System.ServiceModel;
@@ -23,7 +24,7 @@ public sealed class FriendshipCallbackHandlerTests
     }
 
     [Fact]
-    public void Notify_SerializedFriendRequest_RaisesFriendRequestReceived()
+    public void Notify_SerializedFriendRequest_EmitsOneCallback()
     {
         Guid senderId = Guid.NewGuid();
         FriendshipNotification notification = new()
@@ -35,12 +36,44 @@ public sealed class FriendshipCallbackHandlerTests
         _callback.Notify(RoundTrip(notification));
 
         object payload = Assert.Single(_received);
+    }
+
+    [Fact]
+    public void Notify_SerializedFriendRequest_ReturnsPayload()
+    {
+        Guid senderId = Guid.NewGuid();
+        FriendshipNotification notification = new()
+        {
+            Kind = FriendshipNotificationKind.FriendRequestReceived,
+            FriendRequest = new FriendshipInvitationEntry { SenderId = senderId, SenderUsername = "friend" }
+        };
+
+        _callback.Notify(RoundTrip(notification));
+
+        object payload = _received.First();
         FriendshipInvitationEntry request = Assert.IsType<FriendshipInvitationEntry>(payload);
+    }
+
+    [Fact]
+    public void Notify_SerializedFriendRequest_MatchesSenderId()
+    {
+        Guid senderId = Guid.NewGuid();
+        FriendshipNotification notification = new()
+        {
+            Kind = FriendshipNotificationKind.FriendRequestReceived,
+            FriendRequest = new FriendshipInvitationEntry { SenderId = senderId, SenderUsername = "friend" }
+        };
+
+        _callback.Notify(RoundTrip(notification));
+
+        object payload = _received.First();
+        FriendshipInvitationEntry request = ((FriendshipInvitationEntry)payload!);
+
         Assert.Equal(senderId, request.SenderId);
     }
 
     [Fact]
-    public void Notify_SerializedFriendship_RaisesFriendshipEstablished()
+    public void Notify_SerializedFriendship_EmitsOneCallback()
     {
         Guid playerId = Guid.NewGuid();
         FriendshipNotification notification = new()
@@ -52,12 +85,44 @@ public sealed class FriendshipCallbackHandlerTests
         _callback.Notify(RoundTrip(notification));
 
         object payload = Assert.Single(_received);
+    }
+
+    [Fact]
+    public void Notify_SerializedFriendship_ReturnsPayload()
+    {
+        Guid playerId = Guid.NewGuid();
+        FriendshipNotification notification = new()
+        {
+            Kind = FriendshipNotificationKind.FriendshipEstablished,
+            Friend = new FriendEntry { PlayerId = playerId, Username = "friend" }
+        };
+
+        _callback.Notify(RoundTrip(notification));
+
+        object payload = _received.First();
         FriendEntry friend = Assert.IsType<FriendEntry>(payload);
+    }
+
+    [Fact]
+    public void Notify_SerializedFriendship_MatchesPlayerId()
+    {
+        Guid playerId = Guid.NewGuid();
+        FriendshipNotification notification = new()
+        {
+            Kind = FriendshipNotificationKind.FriendshipEstablished,
+            Friend = new FriendEntry { PlayerId = playerId, Username = "friend" }
+        };
+
+        _callback.Notify(RoundTrip(notification));
+
+        object payload = _received.First();
+        FriendEntry friend = ((FriendEntry)payload!);
+
         Assert.Equal(playerId, friend.PlayerId);
     }
 
     [Fact]
-    public void Notify_SerializedLobbyInvitation_RaisesLobbyInvitationReceived()
+    public void Notify_SerializedLobbyInvitation_EmitsOneCallback()
     {
         const string LobbyCode = "ABC234";
         FriendshipNotification notification = new()
@@ -73,12 +138,52 @@ public sealed class FriendshipCallbackHandlerTests
         _callback.Notify(RoundTrip(notification));
 
         object payload = Assert.Single(_received);
+    }
+
+    [Fact]
+    public void Notify_SerializedLobbyInvitation_ReturnsPayload()
+    {
+        const string LobbyCode = "ABC234";
+        FriendshipNotification notification = new()
+        {
+            Kind = FriendshipNotificationKind.LobbyInvitationReceived,
+            LobbyInvitation = new LobbyInvitationEntry
+            {
+                LobbyCode = LobbyCode, SenderId = Guid.NewGuid(), SenderUsername = "friend",
+                CurrentPlayers = 1, MaxPlayers = 2
+            }
+        };
+
+        _callback.Notify(RoundTrip(notification));
+
+        object payload = _received.First();
         LobbyInvitationEntry invitation = Assert.IsType<LobbyInvitationEntry>(payload);
+    }
+
+    [Fact]
+    public void Notify_SerializedLobbyInvitation_MatchesLobbyCode()
+    {
+        const string LobbyCode = "ABC234";
+        FriendshipNotification notification = new()
+        {
+            Kind = FriendshipNotificationKind.LobbyInvitationReceived,
+            LobbyInvitation = new LobbyInvitationEntry
+            {
+                LobbyCode = LobbyCode, SenderId = Guid.NewGuid(), SenderUsername = "friend",
+                CurrentPlayers = 1, MaxPlayers = 2
+            }
+        };
+
+        _callback.Notify(RoundTrip(notification));
+
+        object payload = _received.First();
+        LobbyInvitationEntry invitation = ((LobbyInvitationEntry)payload!);
+
         Assert.Equal(LobbyCode, invitation.LobbyCode);
     }
 
     [Fact]
-    public void Notify_SerializedLobbyWithdrawal_RaisesLobbyInvitationWithdrawn()
+    public void Notify_SerializedLobbyWithdrawal_EmitsOneCallback()
     {
         const string LobbyCode = "ABC234";
         FriendshipNotification notification = new()
@@ -90,7 +195,40 @@ public sealed class FriendshipCallbackHandlerTests
         _callback.Notify(RoundTrip(notification));
 
         object payload = Assert.Single(_received);
-        Assert.Equal(LobbyCode, Assert.IsType<string>(payload));
+    }
+
+    [Fact]
+    public void Notify_SerializedLobbyWithdrawal_MatchesIsType()
+    {
+        const string LobbyCode = "ABC234";
+        FriendshipNotification notification = new()
+        {
+            Kind = FriendshipNotificationKind.LobbyInvitationWithdrawn,
+            WithdrawnLobbyCode = LobbyCode
+        };
+
+        _callback.Notify(RoundTrip(notification));
+
+        object payload = _received.First();
+
+        Assert.Equal(LobbyCode, ((string)payload!));
+    }
+
+    [Fact]
+    public void Notify_SerializedLobbyWithdrawal_ReturnsPayload()
+    {
+        const string LobbyCode = "ABC234";
+        FriendshipNotification notification = new()
+        {
+            Kind = FriendshipNotificationKind.LobbyInvitationWithdrawn,
+            WithdrawnLobbyCode = LobbyCode
+        };
+
+        _callback.Notify(RoundTrip(notification));
+
+        object payload = _received.First();
+
+        Assert.IsType<string>(payload);
     }
 
     [Fact]
@@ -109,14 +247,60 @@ public sealed class FriendshipCallbackHandlerTests
     }
 
     [Fact]
-    public void FriendshipCallback_Contract_DeclaresOneTypedOneWayOperation()
+    public void FriendshipCallback_Contract_HasOneGetMethods()
     {
         MethodInfo method = Assert.Single(typeof(IFriendshipCallback).GetMethods());
+    }
+
+    [Fact]
+    public void FriendshipCallback_Contract_MatchesName()
+    {
+        MethodInfo method = typeof(IFriendshipCallback).GetMethods().First();
 
         Assert.Equal(nameof(IFriendshipCallback.Notify), method.Name);
+    }
+
+    [Fact]
+    public void FriendshipCallback_Contract_ConfirmsGetCustomAttribute()
+    {
+        MethodInfo method = typeof(IFriendshipCallback).GetMethods().First();
+
+        _ = nameof(IFriendshipCallback.Notify);
+
         Assert.True(method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay);
+    }
+
+    [Fact]
+    public void FriendshipCallback_Contract_MatchesReturnType()
+    {
+        MethodInfo method = typeof(IFriendshipCallback).GetMethods().First();
+
+        _ = nameof(IFriendshipCallback.Notify);
+        _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
+
         Assert.Equal(typeof(void), method.ReturnType);
-        Assert.Equal(typeof(FriendshipNotification), Assert.Single(method.GetParameters()).ParameterType);
+    }
+
+    [Fact]
+    public void FriendshipCallback_Contract_MatchesParameterType()
+    {
+        MethodInfo method = typeof(IFriendshipCallback).GetMethods().First();
+
+        _ = nameof(IFriendshipCallback.Notify);
+        _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
+
+        Assert.Equal(typeof(FriendshipNotification), method.GetParameters().First().ParameterType);
+    }
+
+    [Fact]
+    public void FriendshipCallback_Contract_HasOneGetParameters()
+    {
+        MethodInfo method = typeof(IFriendshipCallback).GetMethods().First();
+
+        _ = nameof(IFriendshipCallback.Notify);
+        _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
+
+        Assert.Single(method.GetParameters());
     }
 
     [Theory]
@@ -144,6 +328,6 @@ public sealed class FriendshipCallbackHandlerTests
         serializer.WriteObject(stream, notification);
         stream.Position = 0;
 
-        return Assert.IsType<FriendshipNotification>(serializer.ReadObject(stream));
+        return TestValue.Require(serializer.ReadObject(stream) as FriendshipNotification);
     }
 }

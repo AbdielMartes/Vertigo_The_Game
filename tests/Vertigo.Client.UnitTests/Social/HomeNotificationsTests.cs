@@ -15,7 +15,7 @@ namespace Vertigo.Client.UnitTests.Social;
 public sealed class HomeNotificationsTests
 {
     [Fact]
-    public async Task RefreshAsync_PendingAcrossPages_CountsDistinctItemsAndReusesSubscription()
+    public async Task RefreshAsync_PendingAcrossPages_MatchesModel()
     {
         using Fixture fixture = new();
         fixture.SignIn();
@@ -31,35 +31,206 @@ public sealed class HomeNotificationsTests
         await fixture.Model.RefreshAsync();
 
         Assert.Equal(3, fixture.Model.Count);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_PendingAcrossPages_MatchesSubscriptions()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        FriendshipInvitationEntry request = Request("Builder");
+        fixture.Services.Friends = cursor => cursor is null
+            ? Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([request], new PlayerDirectoryCursor())
+            : Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([request, Request("Engineer")]);
+        fixture.Services.Invitations = _ => Page<LobbyInvitationEntry, LobbyInvitationCursor>(
+            [new LobbyInvitationEntry { LobbyCode = "ABC234", SenderUsername = "Builder",
+                SenderId = request.SenderId, CurrentPlayers = 1, MaxPlayers = 3 }]);
+
+        await fixture.Model.ActivateAsync();
+        await fixture.Model.RefreshAsync();
+
         Assert.Equal(1, fixture.Services.Subscriptions);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_PendingAcrossPages_HasOneItems()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        FriendshipInvitationEntry request = Request("Builder");
+        fixture.Services.Friends = cursor => cursor is null
+            ? Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([request], new PlayerDirectoryCursor())
+            : Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([request, Request("Engineer")]);
+        fixture.Services.Invitations = _ => Page<LobbyInvitationEntry, LobbyInvitationCursor>(
+            [new LobbyInvitationEntry { LobbyCode = "ABC234", SenderUsername = "Builder",
+                SenderId = request.SenderId, CurrentPlayers = 1, MaxPlayers = 3 }]);
+
+        await fixture.Model.ActivateAsync();
+        await fixture.Model.RefreshAsync();
+
         Assert.Single(fixture.Model.Items, item => item.IsInvitation && item.LobbyCode == "ABC234");
     }
 
     [Fact]
-    public async Task RefreshAsync_FailedOrEmptyQuery_ClearsPreviousCountAndShowsDistinctStatus()
+    public async Task RefreshAsync_FailedOrEmptyQuery_ConfirmsHasItems()
     {
         using Fixture fixture = new();
         fixture.SignIn();
         fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
         await fixture.Model.ActivateAsync();
+
         Assert.True(fixture.Model.HasItems);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_FailedOrEmptyQuery_MatchesModel()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        await fixture.Model.ActivateAsync();
 
         fixture.Services.Friends = _ => ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>>
             .TechnicalFailure(FailureKind.ServerUnreachable);
         await fixture.Model.RefreshAsync();
-        string failed = fixture.Model.StatusText;
-        Assert.Equal(0, fixture.Model.Count);
+
+        Assert.Equal(1, fixture.Model.Count);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_FailedOrEmptyQuery_LeavesEmptyItems()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        await fixture.Model.ActivateAsync();
+
+        fixture.Services.Friends = _ => ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.ServerUnreachable);
+        await fixture.Model.RefreshAsync();
 
         fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([]);
         await fixture.Model.RefreshAsync();
 
         Assert.Empty(fixture.Model.Items);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_FailedOrEmptyQuery_MatchesStatusText()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        await fixture.Model.ActivateAsync();
+
+        fixture.Services.Friends = _ => ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.ServerUnreachable);
+        await fixture.Model.RefreshAsync();
+
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([]);
+        await fixture.Model.RefreshAsync();
+
         Assert.Equal("You have no pending notifications.", fixture.Model.StatusText);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_FailedOrEmptyQuery_MatchesFailed()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        await fixture.Model.ActivateAsync();
+
+        fixture.Services.Friends = _ => ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>>
+            .TechnicalFailure(FailureKind.ServerUnreachable);
+        await fixture.Model.RefreshAsync();
+        string failed = fixture.Model.StatusText;
+
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([]);
+        await fixture.Model.RefreshAsync();
+
         Assert.Equal("Could not load notifications.", failed);
     }
 
     [Fact]
-    public async Task RefreshAsync_RepeatedInvalidationsDuringLoad_ReReadsOnce()
+    public async Task RefreshAsync_SubscriptionUnavailable_KeepsUnreadCount()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        fixture.Services.IsSubscriptionAvailable = false;
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        await fixture.Model.ActivateAsync();
+        var disconnected = fixture.Model.Count;
+        fixture.Services.IsSubscriptionAvailable = true;
+
+        await fixture.Model.RefreshAsync();
+
+        Assert.Equal(1, disconnected);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_SubscriptionUnavailable_ShowsConnectionNotice()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        fixture.Services.IsSubscriptionAvailable = false;
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        await fixture.Model.ActivateAsync();
+        var disconnected = fixture.Model.ShowStatus;
+        fixture.Services.IsSubscriptionAvailable = true;
+
+        await fixture.Model.RefreshAsync();
+
+        Assert.True(disconnected);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_SubscriptionUnavailable_MatchesModel()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        fixture.Services.IsSubscriptionAvailable = false;
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        await fixture.Model.ActivateAsync();
+        fixture.Services.IsSubscriptionAvailable = true;
+
+        await fixture.Model.RefreshAsync();
+
+        Assert.Equal(1, fixture.Model.Count);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_SubscriptionUnavailable_MatchesShowStatus()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        fixture.Services.IsSubscriptionAvailable = false;
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        await fixture.Model.ActivateAsync();
+        fixture.Services.IsSubscriptionAvailable = true;
+
+        await fixture.Model.RefreshAsync();
+
+        Assert.False(fixture.Model.ShowStatus);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_SubscriptionUnavailable_MatchesSubscriptions()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        fixture.Services.IsSubscriptionAvailable = false;
+        fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        await fixture.Model.ActivateAsync();
+        fixture.Services.IsSubscriptionAvailable = true;
+
+        await fixture.Model.RefreshAsync();
+
+        Assert.Equal(2, fixture.Services.Subscriptions);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_RepeatedInvalidationsDuringLoad_MatchesReads()
     {
         using Fixture fixture = new();
         fixture.SignIn();
@@ -71,7 +242,10 @@ public sealed class HomeNotificationsTests
             if (Interlocked.Increment(ref reads) == 1)
             {
                 entered.SetResult();
-                Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
             }
 
             return Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
@@ -91,11 +265,48 @@ public sealed class HomeNotificationsTests
         await work.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(2, reads);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_RepeatedInvalidationsDuringLoad_MatchesModel()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        fixture.Services.Friends = _ =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+            {
+                entered.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new TimeoutException("The test did not reach its synchronization point.");
+                }
+            }
+
+            return Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
+        };
+        Task work = fixture.Model.ActivateAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await fixture.Model.RefreshAsync();
+            await fixture.Model.RefreshAsync();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await work.WaitAsync(TimeSpan.FromSeconds(5));
+
         Assert.Equal(1, fixture.Model.Count);
     }
 
     [Fact]
-    public async Task ActivateAsync_DifferentGeneration_IgnoresLateResponseFromEarlierAccount()
+    public async Task ActivateAsync_DifferentGeneration_LeavesEmptyItems()
     {
         using Fixture fixture = new();
         fixture.SignIn();
@@ -104,7 +315,10 @@ public sealed class HomeNotificationsTests
         fixture.Services.Friends = _ =>
         {
             entered.TrySetResult();
-            Assert.True(release.Wait(TimeSpan.FromSeconds(5)));
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
             return Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("OldAccount")]);
         };
 
@@ -125,7 +339,77 @@ public sealed class HomeNotificationsTests
         await first.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Empty(fixture.Model.Items);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_DifferentGeneration_MatchesSubscriptions()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Services.Friends = _ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+            return Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("OldAccount")]);
+        };
+
+        Task first = fixture.Model.ActivateAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.Model.Deactivate();
+            fixture.SignIn();
+            fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([]);
+            await fixture.Model.ActivateAsync();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await first.WaitAsync(TimeSpan.FromSeconds(5));
+
         Assert.Equal(2, fixture.Services.Subscriptions);
+    }
+
+    [Fact]
+    public async Task ActivateAsync_DifferentGeneration_MatchesStatusText()
+    {
+        using Fixture fixture = new();
+        fixture.SignIn();
+        using ManualResetEventSlim release = new(false);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Services.Friends = _ =>
+        {
+            entered.TrySetResult();
+            if (!release.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The test did not reach its synchronization point.");
+            }
+            return Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("OldAccount")]);
+        };
+
+        Task first = fixture.Model.ActivateAsync();
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.Model.Deactivate();
+            fixture.SignIn();
+            fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([]);
+            await fixture.Model.ActivateAsync();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await first.WaitAsync(TimeSpan.FromSeconds(5));
+
         Assert.Equal("You have no pending notifications.", fixture.Model.StatusText);
     }
 
@@ -209,7 +493,7 @@ public sealed class HomeNotificationsTests
         }
     }
 
-    private sealed class Guard(PlayerSession session) : ISessionGuard
+    internal sealed class Guard(PlayerSession session) : ISessionGuard
     {
         public bool HasActiveSession()
         {
@@ -229,9 +513,11 @@ public sealed class HomeNotificationsTests
         }
     }
 
-    private sealed class ServicesStub : IFriendshipClient, ILobbyInvitationClient, IFriendshipNotificationClient
+    internal sealed class ServicesStub : IFriendshipClient, ILobbyInvitationClient, IFriendshipNotificationClient,
+        IBlockedPlayerClient
     {
         internal int Subscriptions { get; private set; }
+        internal bool IsSubscriptionAvailable { get; set; } = true;
         internal int FriendReads { get; private set; }
         internal Func<PlayerDirectoryCursor?, ClientResult<DirectoryPage<FriendshipInvitationEntry,
             PlayerDirectoryCursor>>> Friends { get; set; } =
@@ -239,6 +525,27 @@ public sealed class HomeNotificationsTests
         internal Func<LobbyInvitationCursor?, ClientResult<DirectoryPage<LobbyInvitationEntry,
             LobbyInvitationCursor>>> Invitations { get; set; } =
             _ => Page<LobbyInvitationEntry, LobbyInvitationCursor>([]);
+
+        public ClientResult<List<BlockedPlayerSummary>> GetBlockedPlayers(string sessionToken)
+        {
+            return ClientResult<List<BlockedPlayerSummary>>.Success([]);
+        }
+
+        public ClientResult<DirectoryPage<BlockedPlayerSummary, BlockedPlayersCursor>> GetBlockedPlayersPage(
+            BlockedPlayersPageRequest request, string sessionToken)
+        {
+            return Page<BlockedPlayerSummary, BlockedPlayersCursor>([]);
+        }
+
+        public ClientResult<bool> BlockPlayer(Guid otherPlayerId, string sessionToken)
+        {
+            throw new NotSupportedException();
+        }
+
+        public ClientResult<bool> UnblockPlayer(Guid otherPlayerId, string sessionToken)
+        {
+            throw new NotSupportedException();
+        }
 
         public event EventHandler<FriendshipInvitationEntry>? FriendRequestReceived { add { } remove { } }
         public event EventHandler<FriendEntry>? FriendshipEstablished { add { } remove { } }
@@ -249,7 +556,7 @@ public sealed class HomeNotificationsTests
         public bool Subscribe(string sessionToken)
         {
             Subscriptions++;
-            return true;
+            return IsSubscriptionAvailable;
         }
 
         public ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>>

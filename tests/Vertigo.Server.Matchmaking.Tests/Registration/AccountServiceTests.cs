@@ -17,7 +17,7 @@ public sealed class AccountServiceTests
     private const string Username = "Player";
 
     [Fact]
-    public void RegisterAccount_LegacyRequest_RequiresVerificationWithoutWriting()
+    public void RegisterAccount_LegacyRequest_ThrowsServiceFault()
     {
         RecordingPlayerRepository repository = new();
         AccountService service = CreateService(repository);
@@ -28,8 +28,36 @@ public sealed class AccountServiceTests
 
         FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
             () => service.RegisterAccount(request));
+    }
+
+    [Fact]
+    public void RegisterAccount_LegacyRequest_MatchesErrorCode()
+    {
+        RecordingPlayerRepository repository = new();
+        AccountService service = CreateService(repository);
+        AccountRegistration request = new()
+        {
+            Username = "Tester", Email = "tester@example.test", Password = "Strong1!"
+        };
+
+        FaultException<ServiceFault> fault = (FaultException<ServiceFault>)(Record.Exception(() =>
+            service.RegisterAccount(request)))!;
 
         Assert.Equal(ServiceErrorCodes.AccessVerificationRequired, fault.Detail.ErrorCode);
+    }
+
+    [Fact]
+    public void RegisterAccount_LegacyRequest_LeavesEmptySavedPlayers()
+    {
+        RecordingPlayerRepository repository = new();
+        AccountService service = CreateService(repository);
+        AccountRegistration request = new()
+        {
+            Username = "Tester", Email = "tester@example.test", Password = "Strong1!"
+        };
+
+        _ = (FaultException<ServiceFault>)(Record.Exception(() => service.RegisterAccount(request)))!;
+
         Assert.Empty(repository.SavedPlayers);
     }
 
@@ -39,7 +67,7 @@ public sealed class AccountServiceTests
     [InlineData("Player", "player@example", ValidPassword)]
     [InlineData("Player", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg@example.com", ValidPassword)]
     [InlineData("Player", "player@example.com", "short")]
-    public void RegisterAccount_InvalidInput_RejectsWithoutWriting(string username, string email, string password)
+    public void RegisterAccount_InvalidInput_ThrowsServiceFault(string username, string email, string password)
     {
         RecordingPlayerRepository repository = new();
         AccountService service = CreateService(repository);
@@ -47,8 +75,40 @@ public sealed class AccountServiceTests
 
         FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
             () => service.RegisterAccount(request));
+    }
+
+    [Theory]
+    [InlineData("Invalid_Name", "player@example.com", ValidPassword)]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTU", "player@example.com", ValidPassword)]
+    [InlineData("Player", "player@example", ValidPassword)]
+    [InlineData("Player", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg@example.com", ValidPassword)]
+    [InlineData("Player", "player@example.com", "short")]
+    public void RegisterAccount_InvalidInput_MatchesErrorCode(string username, string email, string password)
+    {
+        RecordingPlayerRepository repository = new();
+        AccountService service = CreateService(repository);
+        AccountRegistration request = new() { Username = username, Email = email, Password = password };
+
+        FaultException<ServiceFault> fault = (FaultException<ServiceFault>)(Record.Exception(() =>
+            service.RegisterAccount(request)))!;
 
         Assert.Equal(ServiceErrorCodes.InvalidRegistrationData, fault.Detail.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("Invalid_Name", "player@example.com", ValidPassword)]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTU", "player@example.com", ValidPassword)]
+    [InlineData("Player", "player@example", ValidPassword)]
+    [InlineData("Player", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefg@example.com", ValidPassword)]
+    [InlineData("Player", "player@example.com", "short")]
+    public void RegisterAccount_InvalidInput_LeavesEmptySavedPlayers(string username, string email, string password)
+    {
+        RecordingPlayerRepository repository = new();
+        AccountService service = CreateService(repository);
+        AccountRegistration request = new() { Username = username, Email = email, Password = password };
+
+        _ = (FaultException<ServiceFault>)(Record.Exception(() => service.RegisterAccount(request)))!;
+
         Assert.Empty(repository.SavedPlayers);
     }
 
@@ -57,7 +117,7 @@ public sealed class AccountServiceTests
     [InlineData("Player", "WrongClave2026!")]
     [InlineData("OtherPlayer", ValidPassword)]
     [InlineData("", "")]
-    public void ChangePassword_LegacyRoute_AlwaysRequiresVerifiedFlow(string username, string password)
+    public void ChangePassword_LegacyRoute_ThrowsServiceFault(string username, string password)
     {
         RecordingPlayerRepository repository = new();
         AccountService service = new(new PlayerProfileService(repository, new RecordingSessionResolver(Guid.NewGuid(
@@ -69,8 +129,46 @@ public sealed class AccountServiceTests
 
         FaultException<ServiceFault> fault = Assert.Throws<FaultException<ServiceFault>>(
             () => service.ChangePassword(change, "session"));
+    }
+
+    [Theory]
+    [InlineData("Player", ValidPassword)]
+    [InlineData("Player", "WrongClave2026!")]
+    [InlineData("OtherPlayer", ValidPassword)]
+    [InlineData("", "")]
+    public void ChangePassword_LegacyRoute_MatchesErrorCode(string username, string password)
+    {
+        RecordingPlayerRepository repository = new();
+        AccountService service = new(new PlayerProfileService(repository, new RecordingSessionResolver(Guid.NewGuid(
+            ))));
+        PasswordChange change = new()
+        {
+            Username = username, CurrentPassword = password, NewPassword = UpdatedPassword
+        };
+
+        FaultException<ServiceFault> fault = (FaultException<ServiceFault>)(Record.Exception(() =>
+            service.ChangePassword(change, "session")))!;
 
         Assert.Equal(ServiceErrorCodes.AccessVerificationRequired, fault.Detail.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("Player", ValidPassword)]
+    [InlineData("Player", "WrongClave2026!")]
+    [InlineData("OtherPlayer", ValidPassword)]
+    [InlineData("", "")]
+    public void ChangePassword_LegacyRoute_LeavesEmptySavedPlayers(string username, string password)
+    {
+        RecordingPlayerRepository repository = new();
+        AccountService service = new(new PlayerProfileService(repository, new RecordingSessionResolver(Guid.NewGuid(
+            ))));
+        PasswordChange change = new()
+        {
+            Username = username, CurrentPassword = password, NewPassword = UpdatedPassword
+        };
+
+        _ = (FaultException<ServiceFault>)(Record.Exception(() => service.ChangePassword(change, "session")))!;
+
         Assert.Empty(repository.SavedPlayers);
     }
 

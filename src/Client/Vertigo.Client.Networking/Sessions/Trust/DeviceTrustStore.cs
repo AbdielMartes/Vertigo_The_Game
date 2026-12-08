@@ -84,6 +84,7 @@ public sealed class DeviceTrustStore
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or ExternalException)
         {
+            return default;
         }
 
         return result;

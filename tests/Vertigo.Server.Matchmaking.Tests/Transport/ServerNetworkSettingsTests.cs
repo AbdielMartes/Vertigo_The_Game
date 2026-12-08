@@ -28,11 +28,28 @@ public sealed class ServerNetworkSettingsTests
     [InlineData("::ffff:192.168.1.10", "192.168.1.10")]
     [InlineData("::1", "::1")]
     [InlineData("::ffff:127.0.0.1", "127.0.0.1")]
-    public void Read_WithValidOverrides_UsesConfiguredAddressAndPort(string configuredAddress, string expectedAddress)
+    public void Read_WithValidOverrides_MatchesListenAddress(string configuredAddress, string expectedAddress)
     {
         IConfiguration configuration = BuildConfiguration(configuredAddress, "18081");
         ServerNetworkSettings settings = ServerNetworkSettings.Read(configuration);
+
         Assert.Equal(IPAddress.Parse(expectedAddress), settings.ListenAddress);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.2", "127.0.0.2")]
+    [InlineData("0.0.0.0", "0.0.0.0")]
+    [InlineData("::", "::")]
+    [InlineData("192.168.1.10", "192.168.1.10")]
+    [InlineData("::ffff:192.168.1.10", "192.168.1.10")]
+    [InlineData("::1", "::1")]
+    [InlineData("::ffff:127.0.0.1", "127.0.0.1")]
+    public void Read_WithValidOverrides_MatchesPort(string configuredAddress, string expectedAddress)
+    {
+        IConfiguration configuration = BuildConfiguration(configuredAddress, "18081");
+        ServerNetworkSettings settings = ServerNetworkSettings.Read(configuration);
+        _ = IPAddress.Parse(expectedAddress);
+
         Assert.Equal(18081, settings.Port);
     }
 

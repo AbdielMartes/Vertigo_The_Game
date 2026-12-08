@@ -15,7 +15,7 @@ namespace Vertigo.Server.Matchmaking.Tests.Statistics;
 public sealed class RankingProfileTests
 {
     [Fact]
-    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_AndExposePublicProfile()
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesPlayerId()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         DateTime expiry = DateTime.UtcNow.AddMinutes(5);
@@ -38,27 +38,691 @@ public sealed class RankingProfileTests
         try
         {
             RankingEntry[] friends = statistics.GetFriendsRanking(viewer).ToArray();
+
             Assert.Equal(new[] { friendId, viewerId }, friends.Select(entry => entry.PlayerId));
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesAvatarId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            RankingEntry[] friends = statistics.GetFriendsRanking(viewer).ToArray();
+
             Assert.Equal(6, friends[0].AvatarId);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_ExcludesGetRanking()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+
             Assert.DoesNotContain(statistics.GetRanking(viewer), entry => entry.PlayerId == blockerId);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesErrorCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
             string guest = server.Guests.Create().Token;
-            Assert.Equal(ServiceErrorCodes.Unauthorized, Assert.Throws<FaultException<ServiceFault>>(
-                () => statistics.GetFriendsRanking(guest)).Detail.ErrorCode);
-            Assert.Equal(ServiceErrorCodes.Unauthorized, Assert.Throws<FaultException<ServiceFault>>(
-                () => statistics.GetCountryRanking(guest)).Detail.ErrorCode);
+
+            Assert.Equal(ServiceErrorCodes.Unauthorized, ((FaultException<ServiceFault>)(Record.Exception(() =>
+                statistics.GetFriendsRanking(guest)))!).Detail.ErrorCode);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_ThrowsServiceFault()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            string guest = server.Guests.Create().Token;
+
+            Assert.Throws<FaultException<ServiceFault>>(
+                () => statistics.GetFriendsRanking(guest));
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesDetailErrorCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            string guest = server.Guests.Create().Token;
+
+            Assert.Equal(ServiceErrorCodes.Unauthorized, ((FaultException<ServiceFault>)(Record.Exception(() =>
+                statistics.GetCountryRanking(guest)))!).Detail.ErrorCode);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_RejectsGetCountryRanking()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            string guest = server.Guests.Create().Token;
+
+            Assert.Throws<FaultException<ServiceFault>>(
+                () => statistics.GetCountryRanking(guest));
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_HasOneGetCountryRanking()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
             RankingEntry country = Assert.Single(statistics.GetCountryRanking(viewer));
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesCountryPlayerId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            RankingEntry country = statistics.GetCountryRanking(viewer).First();
+
             Assert.Equal(strangerId, country.PlayerId);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesUsername()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            RankingEntry[] friends = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
             PublicPlayerProfile profile = statistics.GetPlayerProfile(friendId, viewer);
-            Assert.Equal((friends[0].Username, "AR", 6, 5), (profile.Username, profile.Record.CountryCode,
-                profile.Record.AvatarId, profile.Record.MatchesPlayed));
-            Assert.Equal(ServiceErrorCodes.UserNotFound, Assert.Throws<FaultException<ServiceFault>>(
-                () => statistics.GetPlayerProfile(blockerId, viewer)).Detail.ErrorCode);
+
+            Assert.Equal(friends[0].Username, profile.Username);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesCountryCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
+            PublicPlayerProfile profile = statistics.GetPlayerProfile(friendId, viewer);
+
+            Assert.Equal("AR", profile.Record.CountryCode);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesRecordAvatarId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
+            PublicPlayerProfile profile = statistics.GetPlayerProfile(friendId, viewer);
+
+            Assert.Equal(6, profile.Record.AvatarId);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesMatchesPlayed()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
+            PublicPlayerProfile profile = statistics.GetPlayerProfile(friendId, viewer);
+
+            Assert.Equal(5, profile.Record.MatchesPlayed);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesThrowsErrorCode()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
+            _ = statistics.GetPlayerProfile(friendId, viewer);
+
+            Assert.Equal(ServiceErrorCodes.UserNotFound, ((FaultException<ServiceFault>)(Record.Exception(() =>
+                statistics.GetPlayerProfile(blockerId, viewer)))!).Detail.ErrorCode);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_RejectsGetPlayerProfile()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
+            _ = statistics.GetPlayerProfile(friendId, viewer);
+
+            Assert.Throws<FaultException<ServiceFault>>(
+                () => statistics.GetPlayerProfile(blockerId, viewer));
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesSinglePlayerId()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
+            _ = statistics.GetPlayerProfile(friendId, viewer);
 
             SetCountry(database, viewerId, "AR");
-            Assert.Equal(friendId, Assert.Single(statistics.GetCountryRanking(viewer)).PlayerId);
+
+            Assert.Equal(friendId, statistics.GetCountryRanking(viewer).First().PlayerId);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_HasOneStatisticsGetCountryRanking()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
+            _ = statistics.GetPlayerProfile(friendId, viewer);
+
+            SetCountry(database, viewerId, "AR");
+
+            Assert.Single(statistics.GetCountryRanking(viewer));
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_MatchesMessageKey()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
+            _ = statistics.GetPlayerProfile(friendId, viewer);
+
+            SetCountry(database, viewerId, "AR");
             SetCountry(database, viewerId, null);
-            Assert.Equal(ServiceMessageKeys.RankingCountryRequired, Assert.Throws<FaultException<ServiceFault>>(
-                () => statistics.GetCountryRanking(viewer)).Detail.MessageKey);
+
+            Assert.Equal(ServiceMessageKeys.RankingCountryRequired,
+                ((FaultException<ServiceFault>)(Record.Exception(() =>
+                    statistics.GetCountryRanking(viewer)))!).Detail.MessageKey);
+        }
+        finally
+        {
+            ((IClientChannel)statistics).Abort();
+            factory.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task Rankings_UseAcceptedFriendsAndSavedCountry_RejectsStatisticsGetCountryRanking()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        DateTime expiry = DateTime.UtcNow.AddMinutes(5);
+        string viewer = server.SeedRegisteredSession(expiry, false);
+        string friend = server.SeedRegisteredSession(expiry, false);
+        string stranger = server.SeedRegisteredSession(expiry, false);
+        string blocker = server.SeedRegisteredSession(expiry, false);
+        using IServiceScope scope = server.Services.CreateScope();
+        VertigoDatabaseContext database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        ISessionIdentityResolver identities = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        Guid viewerId = identities.RequireRegistered(viewer).PlayerId;
+        Guid friendId = identities.RequireRegistered(friend).PlayerId;
+        Guid strangerId = identities.RequireRegistered(stranger).PlayerId;
+        Guid blockerId = identities.RequireRegistered(blocker).PlayerId;
+        SeedRanking(database, viewerId, (friendId, strangerId, blockerId));
+        using ChannelFactory<IStatisticsService> factory =
+            server.CreateFactory<IStatisticsService>("/StatisticsService");
+        IStatisticsService statistics = factory.CreateChannel();
+
+        try
+        {
+            _ = statistics.GetFriendsRanking(viewer).ToArray();
+            _ = statistics.GetRanking(viewer);
+            _ = server.Guests.Create().Token;
+            _ = statistics.GetCountryRanking(viewer).First();
+            _ = statistics.GetPlayerProfile(friendId, viewer);
+
+            SetCountry(database, viewerId, "AR");
+            SetCountry(database, viewerId, null);
+
+            Assert.Throws<FaultException<ServiceFault>>(
+                () => statistics.GetCountryRanking(viewer));
         }
         finally
         {

@@ -4,6 +4,8 @@ using System.Security.Cryptography;
 using System.ServiceModel;
 using System.Text;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking.Diagnostics;
+using Vertigo.Client.Networking.Results;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 
@@ -11,7 +13,12 @@ namespace Vertigo.Client.Networking.Transport;
 
 public sealed class ActiveServerConnection : IClientTransportSource
 {
+    private static readonly TimeSpan AvailabilityRetryInterval = TimeSpan.FromSeconds(5);
     private readonly PlayerSession _sessions;
+    private readonly TimeProvider _clock;
+    private readonly IServerAvailabilityProbe _probe;
+    private readonly Availability _transportAvailability = new("NetTCP");
+    private readonly Availability _databaseAvailability = new("SQL");
 
     private readonly object _sync = new();
     private readonly Dictionary<string, ServerDestination> _issuedTokens = new(StringComparer.Ordinal);
@@ -31,9 +38,12 @@ public sealed class ActiveServerConnection : IClientTransportSource
         }
     }
 
-    public ActiveServerConnection(PlayerSession sessions)
+    public ActiveServerConnection(PlayerSession sessions, TimeProvider? clock = null,
+        IServerAvailabilityProbe? probe = null)
     {
         _sessions = sessions;
+        _clock = clock ?? TimeProvider.System;
+        _probe = probe ?? new ServerAvailabilityProbe();
     }
 
     public bool IsLocalNetworkUnavailable()
@@ -52,6 +62,7 @@ public sealed class ActiveServerConnection : IClientTransportSource
             }
             catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
             {
+                return false;
             }
         }
 
@@ -93,7 +104,7 @@ public sealed class ActiveServerConnection : IClientTransportSource
 
             long? generation = ValidateOperation(sessionToken);
             _calls++;
-            return new TransportOperation(_current, ReleaseCall, generation);
+            return new TransportOperation(_current, ReleaseCall, generation) { Owner = this };
         }
     }
 
@@ -129,6 +140,8 @@ public sealed class ActiveServerConnection : IClientTransportSource
             }
 
             _current = transport;
+            _transportAvailability.Reset();
+            _databaseAvailability.Reset();
         }
     }
 
@@ -151,6 +164,146 @@ public sealed class ActiveServerConnection : IClientTransportSource
     internal bool IsCurrent(long? generation)
     {
         return generation is long value && _sessions.IsCurrent(value);
+    }
+
+    internal void EnsureAvailable(TransportOperation lease, bool requiresDatabase)
+    {
+        CheckConfirmedOutage(lease, _transportAvailability, candidate => _probe.Check(candidate));
+        if (requiresDatabase && !_sessions.IsGuest)
+        {
+            CheckConfirmedOutage(lease, _databaseAvailability, _probe.CheckDatabase);
+        }
+    }
+
+    internal void ObserveFailure(TransportOperation lease, FailureKind failure, bool isDuplex)
+    {
+        lock (_sync)
+        {
+            if (!ReferenceEquals(lease.Transport, _current))
+            {
+                return;
+            }
+
+            if (failure == FailureKind.DependencyUnavailable)
+            {
+                ConfirmOutage(_databaseAvailability, failure);
+            }
+            else if (!isDuplex && failure == FailureKind.ServerUnreachable)
+            {
+                ConfirmOutage(_transportAvailability, failure);
+            }
+        }
+    }
+
+    private void CheckConfirmedOutage(TransportOperation lease, Availability state,
+        Func<IClientNetTcpTransport, ClientResult<bool>> probe)
+    {
+        FailureKind previous;
+        lock (_sync)
+        {
+            previous = state.Failure;
+            if (previous == FailureKind.None)
+            {
+                return;
+            }
+
+            if (state.IsChecking || _clock.GetUtcNow() < state.RetryAfter)
+            {
+                throw new ConfirmedOutage(previous);
+            }
+
+            state.IsChecking = true;
+        }
+
+        CompleteAvailabilityCheck(lease, state, probe, previous);
+    }
+
+    private void CompleteAvailabilityCheck(TransportOperation lease, Availability state,
+        Func<IClientNetTcpTransport, ClientResult<bool>> probe, FailureKind previous)
+    {
+        FailureKind remaining = previous;
+        try
+        {
+            ClientResult<bool> result = probe(lease.Transport);
+            remaining = result.IsSuccess
+                ? (result.Value ? FailureKind.None : previous)
+                : result.Failure;
+        }
+        finally
+        {
+            UpdateAvailability(lease, state, remaining);
+        }
+
+        if (remaining != FailureKind.None)
+        {
+            throw new ConfirmedOutage(remaining);
+        }
+    }
+
+    private void UpdateAvailability(TransportOperation lease, Availability state, FailureKind remaining)
+    {
+        lock (_sync)
+        {
+            if (!ReferenceEquals(lease.Transport, _current))
+            {
+                return;
+            }
+
+            state.IsChecking = false;
+            if (remaining == FailureKind.None)
+            {
+                state.Reset();
+                ClientDiagnostics.Log.ChannelChanged(state.Name, "Available");
+            }
+            else
+            {
+                state.RetryAfter = _clock.GetUtcNow() + AvailabilityRetryInterval;
+                if (state == _transportAvailability)
+                {
+                    state.Failure = remaining;
+                }
+                else if (IsConnectionFailure(remaining))
+                {
+                    ConfirmOutage(_transportAvailability, remaining);
+                }
+            }
+        }
+    }
+
+    private static bool IsConnectionFailure(FailureKind failure)
+    {
+        return failure is FailureKind.ServerUnreachable or FailureKind.SecurityFailure or FailureKind.CertificateFailure
+            or FailureKind.ServerIdentityFailure or FailureKind.ConfigurationFailure;
+    }
+
+    private void ConfirmOutage(Availability state, FailureKind failure)
+    {
+        if (state.Failure == FailureKind.None)
+        {
+            state.Failure = failure;
+            state.RetryAfter = _clock.GetUtcNow() + AvailabilityRetryInterval;
+            ClientDiagnostics.Log.ChannelChanged(state.Name, failure.ToString());
+        }
+    }
+
+    internal sealed class ConfirmedOutage(FailureKind failure) : Exception
+    {
+        internal FailureKind Failure { get; } = failure;
+    }
+
+    private sealed class Availability(string name)
+    {
+        internal string Name { get; } = name;
+        internal FailureKind Failure { get; set; }
+        internal DateTimeOffset RetryAfter { get; set; }
+        internal bool IsChecking { get; set; }
+
+        internal void Reset()
+        {
+            Failure = FailureKind.None;
+            RetryAfter = default;
+            IsChecking = false;
+        }
     }
 
     private static bool IsLoopback(string host)

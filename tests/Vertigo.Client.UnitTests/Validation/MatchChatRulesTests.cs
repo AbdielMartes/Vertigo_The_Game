@@ -41,6 +41,28 @@ public sealed class MatchChatRulesTests
     }
 
     [Theory]
+    [InlineData("Hola.")]
+    [InlineData("Hello.")]
+    [InlineData("¿Cómo estás?")]
+    [InlineData("¡Buena partida!")]
+    [InlineData("Mañana jugamos.")]
+    [InlineData("Torre 25.")]
+    [InlineData("Buena suerte :)")]
+    [InlineData("I'm ready.")]
+    [InlineData("Sí, vamos.")]
+    [InlineData("  A  B  ")]
+    [InlineData("ÁÉÍÓÚ áéíóú Ññ Üü")]
+    [InlineData("¿Co\u0301mo? Me llamo Mu\u0308n\u0303oz.")]
+    [InlineData("(A-B); 1, 2: :(")]
+    [InlineData("select a tower")]
+    public void Validate_AllowedConversation_ConfirmsIsValid(string draft)
+    {
+        ChatValidation result = MatchChatRules.Validate(draft);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
     [InlineData("Hola.", "Hola.")]
     [InlineData("Hello.", "Hello.")]
     [InlineData("¿Cómo estás?", "¿Cómo estás?")]
@@ -55,12 +77,32 @@ public sealed class MatchChatRulesTests
     [InlineData("¿Co\u0301mo? Me llamo Mu\u0308n\u0303oz.", "¿Cómo? Me llamo Müñoz.")]
     [InlineData("(A-B); 1, 2: :(", "(A-B); 1, 2: :(")]
     [InlineData("select a tower", "select a tower")]
-    public void Validate_AllowedConversation_ReturnsNormalizedTextAndCount(string draft, string expected)
+    public void Validate_AllowedConversation_MatchesText(string draft, string expected)
     {
         ChatValidation result = MatchChatRules.Validate(draft);
 
-        Assert.True(result.IsValid);
         Assert.Equal(expected, result.Text);
+    }
+
+    [Theory]
+    [InlineData("Hola.", "Hola.")]
+    [InlineData("Hello.", "Hello.")]
+    [InlineData("¿Cómo estás?", "¿Cómo estás?")]
+    [InlineData("¡Buena partida!", "¡Buena partida!")]
+    [InlineData("Mañana jugamos.", "Mañana jugamos.")]
+    [InlineData("Torre 25.", "Torre 25.")]
+    [InlineData("Buena suerte :)", "Buena suerte :)")]
+    [InlineData("I'm ready.", "I'm ready.")]
+    [InlineData("Sí, vamos.", "Sí, vamos.")]
+    [InlineData("  A  B  ", "A  B")]
+    [InlineData("ÁÉÍÓÚ áéíóú Ññ Üü", "ÁÉÍÓÚ áéíóú Ññ Üü")]
+    [InlineData("¿Co\u0301mo? Me llamo Mu\u0308n\u0303oz.", "¿Cómo? Me llamo Müñoz.")]
+    [InlineData("(A-B); 1, 2: :(", "(A-B); 1, 2: :(")]
+    [InlineData("select a tower", "select a tower")]
+    public void Validate_AllowedConversation_MatchesResult(string draft, string expected)
+    {
+        ChatValidation result = MatchChatRules.Validate(draft);
+
         Assert.Equal(expected.Length, result.Length);
     }
 
@@ -150,24 +192,51 @@ public sealed class MatchChatRulesTests
     [InlineData(29, true)]
     [InlineData(30, true)]
     [InlineData(31, false)]
-    public void Validate_DecomposedAccentedLetters_CountsAfterNfc(int count, bool accepted)
+    public void Validate_DecomposedAccentedLetters_MatchesIsValid(int count, bool accepted)
     {
         string draft = " " + string.Concat(Enumerable.Repeat("a\u0301", count)) + " ";
 
         ChatValidation result = MatchChatRules.Validate(draft);
 
         Assert.Equal(accepted, result.IsValid);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(29)]
+    [InlineData(30)]
+    [InlineData(31)]
+    public void Validate_DecomposedAccentedLetters_MatchesResult(int count)
+    {
+        string draft = " " + string.Concat(Enumerable.Repeat("a\u0301", count)) + " ";
+
+        ChatValidation result = MatchChatRules.Validate(draft);
+
         Assert.Equal(count, result.Length);
     }
 
     [Fact]
-    public void Validate_MalformedSurrogateAndExtremelyLargeInput_DoNotNormalize()
+    public void Validate_MalformedSurrogateAndExtremelyLargeInput_MatchesMessageKey()
     {
         Assert.Equal(ServiceMessageKeys.ChatInvalidCharacters,
             MatchChatRules.Validate(new string((char)0xd800, 1)).MessageKey);
+    }
+
+    [Fact]
+    public void Validate_MalformedSurrogateAndExtremelyLargeInput_MatchesResultMessageKey()
+    {
+        _ = MatchChatRules.Validate(new string((char)0xd800, 1)).MessageKey;
         ChatValidation result = MatchChatRules.Validate(new string('x', 200_000));
 
         Assert.Equal(ServiceMessageKeys.ChatTooLong, result.MessageKey);
+    }
+
+    [Fact]
+    public void Validate_MalformedSurrogateAndExtremelyLargeInput_LeavesUnsetResult()
+    {
+        _ = MatchChatRules.Validate(new string((char)0xd800, 1)).MessageKey;
+        ChatValidation result = MatchChatRules.Validate(new string('x', 200_000));
+
         Assert.Null(result.Length);
     }
 }

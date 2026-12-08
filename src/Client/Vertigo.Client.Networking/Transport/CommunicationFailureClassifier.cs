@@ -16,13 +16,25 @@ public static class CommunicationFailureClassifier
     public static FailureKind Classify(Exception exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        return exception is FaultException<ServiceFault> { Detail.ErrorCode: ServiceErrorCodes.DependencyUnavailable }
-            ? FailureKind.DependencyUnavailable : ClassifyTransportChain(exception);
+        return exception switch
+        {
+            ActiveServerConnection.ConfirmedOutage outage => outage.Failure,
+            FaultException<ServiceFault> { Detail.ErrorCode: ServiceErrorCodes.DependencyUnavailable }
+                => FailureKind.DependencyUnavailable,
+            _ => ClassifyTransportChain(exception)
+        };
     }
 
     public static bool IsTransportFailure(Exception exception)
     {
         return Classify(exception) is not (FailureKind.Unexpected or FailureKind.DependencyUnavailable);
+    }
+
+    public static bool HasUnconfirmedOutcome(Exception exception)
+    {
+        return exception is not ActiveServerConnection.ConfirmedOutage
+            && (Classify(exception) is FailureKind.Timeout or FailureKind.TransportFailure
+                or FailureKind.ChannelClosed or FailureKind.ChannelFaulted or FailureKind.DependencyUnavailable);
     }
 
     public static bool CanReconnect(FailureKind failure)

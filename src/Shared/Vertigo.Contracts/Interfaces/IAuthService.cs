@@ -10,6 +10,9 @@ public interface IAuthService
     bool CheckAvailability();
 
     [OperationContract]
+    bool CheckDatabaseAvailability();
+
+    [OperationContract]
     [FaultContract(typeof(ServiceFault))]
     UserSession Login(LoginCredentials credentials);
 

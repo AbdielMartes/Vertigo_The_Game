@@ -9,15 +9,51 @@ public sealed class ProfileCountryOptionTests
     [InlineData(null, 31)]
     [InlineData("MX", 31)]
     [InlineData("JP", 32)]
-    public void Build_HistoricalCountry_KeepsTheStoredChoiceWithoutExpandingTheCatalog(string? country, int count)
+    public void Build_HistoricalCountry_MatchesChoices(string? country, int count)
     {
         TextLocalizer localizer = new();
 
         IReadOnlyList<ProfileCountryOption> choices = ProfileCountryChoices.Build(country, localizer);
 
         Assert.Equal(count, choices.Count);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("MX")]
+    [InlineData("JP")]
+    public void Build_HistoricalCountry_LeavesUnsetCode(string? country)
+    {
+        TextLocalizer localizer = new();
+
+        IReadOnlyList<ProfileCountryOption> choices = ProfileCountryChoices.Build(country, localizer);
+
         Assert.Null(choices[0].Code);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("MX")]
+    [InlineData("JP")]
+    public void Build_HistoricalCountry_HasOneChoices(string? country)
+    {
+        TextLocalizer localizer = new();
+
+        IReadOnlyList<ProfileCountryOption> choices = ProfileCountryChoices.Build(country, localizer);
+
         Assert.Single(choices, option => option.Code == country);
+    }
+
+    [Theory]
+    [InlineData(null, 31)]
+    [InlineData("MX", 31)]
+    [InlineData("JP", 32)]
+    public void Build_HistoricalCountry_MatchesDistinct(string? country, int count)
+    {
+        TextLocalizer localizer = new();
+
+        IReadOnlyList<ProfileCountryOption> choices = ProfileCountryChoices.Build(country, localizer);
+
         Assert.Equal(count, choices.Select(option => option.Code).Distinct().Count());
     }
 

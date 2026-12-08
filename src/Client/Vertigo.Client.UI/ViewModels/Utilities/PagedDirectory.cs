@@ -26,6 +26,7 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
     private bool _refreshRequested;
     private bool _canRetry = true;
     private bool _isLoading;
+    private bool _hasConfirmedPage;
     private string _error = string.Empty;
 
     internal event EventHandler? PageApplying;
@@ -39,6 +40,8 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
     public bool HasMore => _next is not null;
 
     public bool IsLoading => _isLoading;
+
+    public bool IsConfirmedEmpty => _hasConfirmedPage && !IsLoading && Items.Count == 0 && Error.Length == 0;
 
     public string Error
     {
@@ -78,7 +81,6 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
         _scope = scope;
         _generation++;
         _refreshRequested = true;
-        SetCursor(null);
         return IsLoading ? Task.CompletedTask : DrainRefreshesAsync();
     }
 
@@ -89,10 +91,12 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
         _scope = string.Empty;
         _refreshRequested = false;
         _canRetry = true;
+        _hasConfirmedPage = false;
         SetCursor(null);
         Items.Clear();
         _keys.Clear();
         Error = string.Empty;
+        OnPropertyChanged(nameof(IsConfirmedEmpty));
     }
 
     private async Task LoadMoreAsync()
@@ -227,6 +231,7 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
         }
 
         _canRetry = true;
+        _hasConfirmedPage = true;
         Error = string.Empty;
         SetCursor(page.NextCursor);
         PageApplied?.Invoke(this, EventArgs.Empty);
@@ -236,12 +241,14 @@ public sealed class PagedDirectory<TItem, TCursor> : ObservableObject where TIte
     {
         _canRetry = result.IsConnectionFailure;
         Error = _operation.Error(result, _fallbackKey);
+        OnPropertyChanged(nameof(IsConfirmedEmpty));
         LoadMoreCommand.NotifyCanExecuteChanged();
     }
 
     private void SetLoading(bool value)
     {
         SetProperty(ref _isLoading, value, nameof(IsLoading));
+        OnPropertyChanged(nameof(IsConfirmedEmpty));
         LoadMoreCommand.NotifyCanExecuteChanged();
     }
 
