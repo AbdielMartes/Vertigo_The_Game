@@ -24,13 +24,13 @@ public sealed class FriendshipCallbackHandler(long? sessionGeneration = null) : 
         {
             case { Kind: FriendshipNotificationKind.FriendRequestReceived, FriendRequest: { } request,
                 Friend: null, LobbyInvitation: null, WithdrawnLobbyCode: null }
-                when request.SenderId != Guid.Empty && !string.IsNullOrWhiteSpace(request.SenderUsername):
+                when HasPlayerIdentity(request.SenderId, request.SenderUsername):
                 FriendRequestReceived?.Invoke(this, request);
                 break;
 
             case { Kind: FriendshipNotificationKind.FriendshipEstablished, Friend: { } friend,
                 FriendRequest: null, LobbyInvitation: null, WithdrawnLobbyCode: null }
-                when friend.PlayerId != Guid.Empty && !string.IsNullOrWhiteSpace(friend.Username):
+                when HasPlayerIdentity(friend.PlayerId, friend.Username):
                 FriendshipEstablished?.Invoke(this, friend);
                 break;
 
@@ -54,10 +54,14 @@ public sealed class FriendshipCallbackHandler(long? sessionGeneration = null) : 
     private static bool IsValidInvitation(LobbyInvitationEntry invitation)
     {
         return LobbyCodeRules.TryNormalize(invitation.LobbyCode, out _)
-            && invitation.SenderId != Guid.Empty
-            && !string.IsNullOrWhiteSpace(invitation.SenderUsername)
+            && HasPlayerIdentity(invitation.SenderId, invitation.SenderUsername)
             && invitation.MaxPlayers is >= 2 and <= 6
             && invitation.CurrentPlayers > 0
             && invitation.CurrentPlayers < invitation.MaxPlayers;
+    }
+
+    private static bool HasPlayerIdentity(Guid playerId, string? username)
+    {
+        return playerId != Guid.Empty && !string.IsNullOrWhiteSpace(username);
     }
 }

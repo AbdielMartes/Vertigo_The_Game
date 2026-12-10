@@ -20,16 +20,16 @@ public sealed class ServerAvailabilityProbe : IServerAvailabilityProbe
 
     public ClientResult<bool> Check(IClientNetTcpTransport candidate, CancellationToken cancellation)
     {
-        return Check(candidate, cancellation, isDatabaseCheck: false);
+        return Check(candidate, isDatabaseCheck: false, cancellation);
     }
 
     internal static ClientResult<bool> CheckDatabase(IClientNetTcpTransport candidate)
     {
-        return Check(candidate, CancellationToken.None, isDatabaseCheck: true);
+        return Check(candidate, isDatabaseCheck: true, CancellationToken.None);
     }
 
-    private static ClientResult<bool> Check(IClientNetTcpTransport candidate, CancellationToken cancellation,
-        bool isDatabaseCheck)
+    private static ClientResult<bool> Check(IClientNetTcpTransport candidate, bool isDatabaseCheck,
+        CancellationToken cancellation)
     {
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         long started = Stopwatch.GetTimestamp();

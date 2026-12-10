@@ -275,7 +275,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
             {
                 if (IsCurrent(current, generation))
                 {
-                    ErrorMessage = _errors.FromException(ex, "Play.NetworkError");
+                    ErrorMessage = _errors.FromException(ex, "Play.CreateUnavailable");
                 }
             }
             finally
@@ -426,7 +426,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
             {
                 if (IsCurrent(current, generation))
                 {
-                    ErrorMessage = _errors.FromException(ex, "Play.NetworkError");
+                    ErrorMessage = _errors.FromException(ex, "Play.JoinUnavailable");
                 }
             }
             finally

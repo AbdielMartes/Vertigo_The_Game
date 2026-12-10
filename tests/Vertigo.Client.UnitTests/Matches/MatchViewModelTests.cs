@@ -379,7 +379,7 @@ public sealed class MatchViewModelTests
                 ActionKind = MatchBoardActionKind.IsInfrastructureSuspended
             });
 
-            Assert.Equal("Intentando restablecer el servicio...", model.ConnectionStatus);
+            Assert.Equal("Esperando que vuelva el servicio…", model.ConnectionStatus);
         }
         finally
         {

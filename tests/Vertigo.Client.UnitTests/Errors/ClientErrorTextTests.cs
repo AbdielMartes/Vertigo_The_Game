@@ -24,9 +24,9 @@ public sealed class ClientErrorTextTests
     }
 
     [Theory]
-    [InlineData("es", "El certificado no corresponde al servidor esperado. Verifica la dirección configurada.")]
-    [InlineData("en", "The certificate does not identify the expected server. Check the configured address.")]
-    public void FromResult_ServerIdentityFailure_ShowsLocalizedCertificateMessage(string language, string expected)
+    [InlineData("es", "No se pudo verificar la identidad del servicio. Contacta a soporte.")]
+    [InlineData("en", "The service identity could not be verified. Contact support.")]
+    public void FromResult_ServerIdentityFailure_ShowsLocalizedIdentityMessage(string language, string expected)
     {
         ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
         ClientResult<bool> failure = ClientResult<bool>.TechnicalFailure(FailureKind.ServerIdentityFailure);
@@ -34,6 +34,71 @@ public sealed class ClientErrorTextTests
         string message = errors.FromResult(failure, "Error.Unknown");
 
         Assert.Equal(expected, message);
+    }
+
+    [Theory]
+    [InlineData("es", "No podemos acceder a tu cuenta en este momento. Intenta más tarde.")]
+    [InlineData("en", "We cannot access your account right now. Try again later.")]
+    public void FromResult_AccountStorageUnavailable_ShowsAccountMessage(string language, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
+        ClientResult<bool> failure = ClientResult<bool>.TechnicalFailure(FailureKind.DependencyUnavailable);
+
+        string message = errors.FromResult(failure, "Access.LoginFailed");
+
+        Assert.Equal(expected, message);
+    }
+
+    [Fact]
+    public void FromException_RankingStorageUnavailable_ShowsRefreshMessage()
+    {
+        TextLocalizer text = new(() => CultureInfo.GetCultureInfo("es"));
+        ClientErrorText errors = new(text);
+        FaultException<ServiceFault> exception = new(new ServiceFault
+        {
+            ErrorCode = ServiceErrorCodes.DependencyUnavailable, MessageKey = ServiceMessageKeys.DependencyUnavailable
+        });
+
+        string message = errors.FromException(exception, "Ranking.RefreshFailed");
+
+        Assert.Equal("No pudimos actualizar la clasificación. Intenta más tarde.", message);
+    }
+
+    [Fact]
+    public void FromResult_ServerUnreachable_DoesNotShowAccountUnavailable()
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo("en")));
+        ClientResult<bool> failure = ClientResult<bool>.TechnicalFailure(FailureKind.ServerUnreachable);
+
+        string message = errors.FromResult(failure, "Access.LoginFailed");
+
+        Assert.Equal("Could not connect. Try again in a moment.", message);
+    }
+
+    [Theory]
+    [InlineData(true, "No se enviaron tus cambios. Intenta cuando vuelva el servicio.")]
+    [InlineData(false, "No pudimos confirmar si tus cambios se guardaron. Revisa tu perfil antes de volver a guardar.")]
+    public void FromResult_ProfileStorageFailure_ReflectsWhetherRequestWasSuppressed(bool suppressed, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo("es")));
+        ClientResult<bool> failure = ClientResult<bool>.TechnicalFailure(FailureKind.DependencyUnavailable, suppressed);
+
+        string message = errors.FromResult(failure, "Profile.SaveFailed");
+
+        Assert.Equal(expected, message);
+    }
+
+    [Fact]
+    public void FromResult_ProfileDataRejected_PreservesBusinessMessage()
+    {
+        TextLocalizer text = new(() => CultureInfo.GetCultureInfo("en"));
+        ClientErrorText errors = new(text);
+        ClientResult<bool> failure = ClientResult<bool>.BusinessFailure(
+            ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
+
+        string message = errors.FromResult(failure, "Profile.SaveFailed");
+
+        Assert.Equal(text.Get(ServiceMessageKeys.InvalidData), message);
     }
 
     [Theory]

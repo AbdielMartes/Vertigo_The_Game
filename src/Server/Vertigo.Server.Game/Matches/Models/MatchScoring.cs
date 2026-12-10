@@ -12,9 +12,10 @@ internal sealed class MatchScoring
 
     public bool HasCompletedRounds => RoundCount > 0;
 
-    public CompletedMatchPlayer GetCompletedPlayer(Guid playerId, bool isWinner)
+    public CompletedMatchPlayer GetCompletedPlayer(Guid playerId, bool isWinner, int uncreditedFloors)
     {
-        int[] floors = _rounds.Select(round => round.Floors[playerId]).ToArray();
+        int[] floors = _rounds.Select(round => round.Floors.GetValueOrDefault(playerId))
+            .Append(uncreditedFloors).ToArray();
         return new CompletedMatchPlayer
         {
             PlayerId = playerId,

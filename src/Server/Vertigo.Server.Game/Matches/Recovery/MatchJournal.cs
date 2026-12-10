@@ -76,7 +76,10 @@ internal sealed class MatchJournal
             (true, false) => MatchRules.ExpandedBoard,
             _ => MatchRules.Legacy
         };
-        return new MatchRecord(header.Session, header.Session.CreatedAtUtc, (random.CreateDeck, random.Next, rules));
+        return new MatchRecord(header.Session, header.Session.CreatedAtUtc, (random.CreateDeck, random.Next, rules))
+        {
+            Lobby = header.Lobby
+        };
     }
 
     public static void Apply(MatchRecord record, Entry entry)
@@ -177,5 +180,7 @@ internal sealed class MatchJournal
         public bool HasNextRoundUpgrade { get; init; }
         [JsonPropertyName("UpgradeSpecialActions")]
         public bool HasSpecialActionsUpgrade { get; init; }
+        [JsonPropertyName("EarlyResultRules")]
+        public bool HasEarlyResultRules { get; init; }
     }
 }

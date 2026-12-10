@@ -468,7 +468,7 @@ public sealed partial class ProfileViewModel : ViewModelBase, INavigationAware
             }
             else
             {
-                RecordStatus = _ui.Services.Errors.FromResult(result, "Error.Unknown");
+                RecordStatus = _ui.Services.Errors.FromResult(result, "Profile.LoadFailed");
             }
         }
     }
@@ -492,7 +492,7 @@ public sealed partial class ProfileViewModel : ViewModelBase, INavigationAware
             }
             else
             {
-                RecordStatus = _ui.Services.Errors.FromResult(result, "Error.Unknown");
+                RecordStatus = _ui.Services.Errors.FromResult(result, "Profile.LoadFailed");
             }
         }
     }

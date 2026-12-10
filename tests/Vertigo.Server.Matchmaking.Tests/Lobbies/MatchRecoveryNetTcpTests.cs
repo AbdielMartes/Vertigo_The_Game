@@ -584,6 +584,7 @@ public sealed class MatchRecoveryNetTcpTests
             from card in cards
             where pile.TopCardNumber is int top && MatchModuleRules.CanPlace(top, card)
             select (pile.Position, card)).FirstOrDefault();
+        MatchBoardPile? tower = board.Piles.FirstOrDefault(pile => pile.TopCardNumber.HasValue);
         MatchActionReceipt receipt;
         if (placement.Card > 0)
         {
@@ -596,13 +597,24 @@ public sealed class MatchRecoveryNetTcpTests
                 PilePosition = placement.Position
             });
         }
-        else
+        else if (tower is not null)
         {
             receipt = lobby.DismantleMatchTower(new MatchDismantleRequest
             {
                 LobbyCode = match.Code,
                 SessionToken = token,
-                PilePosition = 1,
+                PilePosition = tower.Position,
+                ExpectedRevision = board.Revision
+            });
+        }
+        else
+        {
+            receipt = lobby.RecycleMatchModule(new MatchRecycleRequest
+            {
+                LobbyCode = match.Code,
+                SessionToken = token,
+                MatchId = board.MatchId,
+                CardNumber = cards.Max(),
                 ExpectedRevision = board.Revision
             });
         }

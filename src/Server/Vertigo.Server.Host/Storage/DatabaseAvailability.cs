@@ -26,6 +26,7 @@ internal sealed class DatabaseAvailability : BackgroundService, IDatabaseAvailab
     private string? _lastOutcome;
     private Sample? _latest;
     private DateTimeOffset? _lastHealthy;
+    private DateTimeOffset? _unavailableSince;
 
     public DatabaseAvailability(IConfiguration configuration, TimeProvider clock, ILogger<DatabaseAvailability> logger)
     {
@@ -89,6 +90,7 @@ internal sealed class DatabaseAvailability : BackgroundService, IDatabaseAvailab
 
     private void Publish((bool IsReady, DateTimeOffset Observed) sample, string outcome, int? sqlNumber)
     {
+        DateTimeOffset? unavailableSince = _unavailableSince;
         if (sample.IsReady)
         {
             if (Latest is { IsReady: false })
@@ -102,11 +104,17 @@ internal sealed class DatabaseAvailability : BackgroundService, IDatabaseAvailab
 
         DateTimeOffset observed = sample.IsReady ? sample.Observed : _lastHealthy ?? sample.Observed;
         Volatile.Write(ref _latest, new Sample(sample.IsReady, observed));
+        _unavailableSince = sample.IsReady ? null : unavailableSince ?? sample.Observed;
         if (!string.Equals(outcome, _lastOutcome, StringComparison.Ordinal))
         {
+            string? previous = _lastOutcome;
+            double? unavailableSeconds = unavailableSince is DateTimeOffset since
+                ? (sample.Observed - since).TotalSeconds : null;
             _lastOutcome = outcome;
             _logger.Log(sample.IsReady ? LogLevel.Information : LogLevel.Warning, StateChanged,
-                "SQL availability: {Outcome}. SQL number: {SqlNumber}.", outcome, sqlNumber);
+                "SQL availability: {Outcome}. Previous: {PreviousOutcome}. SQL number: {SqlNumber}. "
+                + "Unavailable seconds: {UnavailableSeconds}.",
+                outcome, previous, sqlNumber, unavailableSeconds);
         }
     }
 

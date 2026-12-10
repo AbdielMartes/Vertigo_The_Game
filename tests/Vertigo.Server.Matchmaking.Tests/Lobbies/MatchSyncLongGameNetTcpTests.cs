@@ -14,6 +14,7 @@ using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.DataAccess.Contexts;
 using Vertigo.Server.Game.Matches.Models;
 using Vertigo.Server.Host.Matches;
+using Vertigo.Server.Matchmaking.Lobbies.Services;
 using Vertigo.Server.Matchmaking.Tests.Transport;
 using Vertigo.Server.PlayerManagement.Authentication.Interfaces;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
@@ -533,7 +534,7 @@ public sealed class MatchSyncLongGameNetTcpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LeaveMatch_Abandonment_LeavesEmptyGetPendingResults(bool roundClosed)
+    public async Task LeaveMatch_Abandonment_QueuesStatisticsOnlyAfterClosedRound(bool roundClosed)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
@@ -551,9 +552,233 @@ public sealed class MatchSyncLongGameNetTcpTests
             LobbyCode = match.LobbyCode, MatchId = match.MatchId, SessionToken = guest.Session.Token
         });
         _ = players.Host.Channel.ReadBoard(match.LobbyCode, token);
-        _ = roundClosed ? new[] { players.Host.Session.PlayerId } : Array.Empty<Guid>();
+        IReadOnlyList<CompletedMatch> pending = server.Services.GetRequiredService<ICompletedMatchSource>()
+            .GetPendingResults(16);
 
-        Assert.Empty(server.Services.GetRequiredService<ICompletedMatchSource>().GetPendingResults(16));
+        Assert.Equal(roundClosed ? 1 : 0, pending.Count);
+    }
+
+    [Fact]
+    public async Task LeaveMatch_GuestWinsByRemaining_RegisteredDepartureDoesNotBecomeAVictory()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
+        MatchIdentity match = players.StartMatch();
+        CloseFirstRound(players, match);
+
+        Leave(players.Host, match);
+        CompletedMatch result = server.Services.GetRequiredService<ICompletedMatchSource>().GetPendingResults(1)
+            .Single();
+
+        Assert.False(result.Players.Single().IsWinner);
+    }
+
+    [Fact]
+    public async Task LeaveMatch_GuestWinsByRemaining_PersistsRetiredPlayersActualFloors()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
+        MatchIdentity match = players.StartMatch();
+        MatchObservation board = CloseFirstRound(players, match);
+        Guid host = players.Host.Session.PlayerId;
+        int built = board.RoundSummaries.Single().Players.Single(player => player.PlayerId == host).FloorsBuilt;
+
+        Leave(players.Host, match);
+        CompletedMatch result = server.Services.GetRequiredService<ICompletedMatchSource>().GetPendingResults(1)
+            .Single();
+
+        Assert.Equal(built, result.Players.Single().FloorsBuilt);
+    }
+
+    [Fact]
+    public async Task LeaveMatch_AllObserversGone_ReleasesAfterStatisticsAcknowledgment()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
+        MatchIdentity match = players.StartMatch();
+        CloseFirstRound(players, match);
+        Leave(players.All[1], match);
+        Leave(players.Host, match);
+        ICompletedMatchSource statistics = server.Services.GetRequiredService<ICompletedMatchSource>();
+        var lifecycle = server.Services.GetRequiredService<IMatchLifecycle>();
+        CompletedMatch result = statistics.GetPendingResults(1).Single();
+        _ = lifecycle.ReadLifecycle(match.MatchId) ?? throw new InvalidOperationException("Missing pending record.");
+        await RecordResultsAsync(server, result, failFirstWrite: false);
+
+        statistics.AcknowledgeResult(match.MatchId);
+
+        Assert.Null(lifecycle.ReadLifecycle(match.MatchId));
+    }
+
+    [Theory]
+    [InlineData(-1, null)]
+    [InlineData(0, ServiceErrorCodes.LobbyNotFound)]
+    public async Task ReconnectMatch_DisconnectedObserverAtDeadline_MatchesAccess(long ticks, string? errorCode)
+    {
+        var clock = new ResultClock();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
+        using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
+        MatchIdentity match = players.StartMatch();
+        FinishMatch(players, match);
+        PlayerChannel guest = players.All[1];
+        await DisconnectObserverAsync(players.Host, guest, match);
+        using DuplexChannelFactory<ILobbyService> factory = server.CreateDuplexFactory<ILobbyService>(new Callbacks());
+        ILobbyService channel = factory.CreateChannel();
+        clock.Now = clock.Now.AddMinutes(5).AddTicks(ticks);
+
+        Exception? failure = Record.Exception(() => channel.ReconnectMatch(new MatchPresenceRequest
+        {
+            LobbyCode = match.LobbyCode, MatchId = match.MatchId, SessionToken = guest.Session.Token
+        }));
+        ((IClientChannel)channel).Abort();
+        factory.Abort();
+        string? actual = failure is null ? null : ((FaultException<ServiceFault>)failure).Detail.ErrorCode;
+
+        Assert.Equal(errorCode, actual);
+    }
+
+    [Fact]
+    public async Task ProcessMatchClocks_ConnectedObserverAndExpiredGuest_PreservesFinalBoard()
+    {
+        var clock = new ResultClock();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
+        using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
+        MatchIdentity match = players.StartMatch();
+        MatchObservation finished = FinishMatch(players, match);
+        await DisconnectObserverAsync(players.Host, players.All[1], match);
+        clock.Now = clock.Now.AddMinutes(5);
+        var lobby = server.Services.GetRequiredService<LobbyService>();
+
+        lobby.ProcessExpiredMatchTurns();
+        MatchObservation result = players.Host.Channel.ReadBoard(match.LobbyCode, players.Host.Session.Token);
+
+        Assert.Equal(finished.Revision, result.Revision);
+    }
+
+    [Fact]
+    public async Task ProcessMatchClocks_LastDisconnectedPlayerExpires_ProducesResultWithoutWinner()
+    {
+        var clock = new ResultClock();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
+        using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
+        MatchIdentity match = players.StartMatch();
+        CloseFirstRound(players, match);
+        await DisconnectObserverAsync(players.Host, players.All[1], match);
+        Leave(players.Host, match);
+        LobbyService lobby = server.Services.GetRequiredService<LobbyService>();
+        clock.Now = clock.Now.AddSeconds(30);
+        lobby.ProcessExpiredMatchTurns();
+        clock.Now = clock.Now.AddSeconds(30);
+
+        lobby.ProcessExpiredMatchTurns();
+        CompletedMatch completed = server.Services.GetRequiredService<ICompletedMatchSource>()
+            .GetPendingResults(1).Single();
+
+        Assert.Null(completed.SoleWinner);
+    }
+
+    [Fact]
+    public async Task LeaveMatch_HostLeavesBeforeFirstRound_AccreditsParticipationWhenMatchLaterEnds()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using PlayerChannels players = new(server, 3, CreateRegisteredSession(server));
+        MatchIdentity match = players.StartMatch();
+        PlayerChannel observer = players.All[1];
+        Leave(players.Host, match);
+        CloseFirstRound(players, match, observer);
+
+        Leave(players.All[2], match);
+        CompletedMatch completed = server.Services.GetRequiredService<ICompletedMatchSource>()
+            .GetPendingResults(1).Single();
+
+        Assert.Equal(players.Host.Session.PlayerId, completed.Players.Single().PlayerId);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_RecentTerminalResultAfterRestart_RestoresBoardVersion()
+    {
+        using SqliteConnection connection = new("Data Source=:memory:");
+        await connection.OpenAsync();
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var original = await CloseAndSaveMatchAsync(connection, directory.FullName);
+            using RecoveryDirectory journal = new(directory.FullName);
+            await using LobbyHarness restarted = await LobbyHarness.StartAsync(connection, journal);
+            using DuplexChannelFactory<ILobbyService> factory =
+                restarted.CreateDuplexFactory<ILobbyService>(new Callbacks());
+            ILobbyService channel = factory.CreateChannel();
+
+            channel.ReconnectMatch(new MatchPresenceRequest
+            {
+                LobbyCode = original.Match.LobbyCode, MatchId = original.Match.MatchId, SessionToken = original.Token
+            });
+            MatchObservation board = channel.ReadBoard(original.Match.LobbyCode, original.Token);
+            ((IClientChannel)channel).Abort();
+            factory.Abort();
+
+            Assert.Equal(original.Revision, board.Revision);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task<(MatchIdentity Match, string Token, long Revision)> CloseAndSaveMatchAsync(
+        SqliteConnection connection, string path)
+    {
+        using RecoveryDirectory journal = new(path);
+        await using LobbyHarness server = await LobbyHarness.StartAsync(connection, journal);
+        using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
+        MatchIdentity match = players.StartMatch();
+        Leave(players.All[1], match);
+        string token = players.Host.Session.Token;
+        long revision = players.Host.Channel.ReadBoard(match.LobbyCode, token).Revision;
+        return (match, token, revision);
+    }
+
+    private static async Task DisconnectObserverAsync(PlayerChannel observer, PlayerChannel target,
+        MatchIdentity match)
+    {
+        ((IClientChannel)target.Channel).Abort();
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+        while (!observer.Channel.GetPreparation(match.LobbyCode, observer.Session.Token).DisconnectedPlayerIds
+            .Contains(target.Session.PlayerId))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token);
+        }
+    }
+
+    private static void Leave(PlayerChannel player, MatchIdentity match)
+    {
+        player.Channel.LeaveMatch(new MatchLeaveRequest
+        {
+            LobbyCode = match.LobbyCode, MatchId = match.MatchId, SessionToken = player.Session.Token
+        });
+    }
+
+    private static MatchObservation CloseFirstRound(PlayerChannels players, MatchIdentity match,
+        PlayerChannel? observer = null)
+    {
+        PlayerChannel channel = observer ?? players.Host;
+        MatchObservation board = channel.Channel.ReadBoard(match.LobbyCode, channel.Session.Token);
+        for (int turn = 0; turn < TurnLimit && board.RoundSummaries.Count == 0; turn++)
+        {
+            board = PlayTurn(players.For(board.CurrentTurnPlayerId), match.LobbyCode, board);
+        }
+
+        return board;
+    }
+
+    private sealed class ResultClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
     [Fact]

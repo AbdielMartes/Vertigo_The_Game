@@ -793,33 +793,34 @@ public sealed partial class MatchViewModel : ViewModelBase, INavigationAware
             await Dispatcher.UIThread.InvokeAsync(() =>
                 ApplyLoadedBoard(state, request, (options.Reconnect, lossCount)));
         }
-        catch (FaultException<ServiceFault> ex) when (options.Reconnect
-            && ex.Detail.ErrorCode == ServiceErrorCodes.LobbyNotFound)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (IsCurrentBoardReply(request, lossCount))
-                {
-                    SetMatchUnavailable(true);
-                    SetInfrastructureSuspended(false);
-                    SetNeedsReconnect(false);
-                    ErrorMessage = string.Empty;
-                }
-            });
-        }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (IsCurrentBoardReply(request, lossCount))
-                {
-                    ApplyBoardFailure(ex, request.Session, isBoardRead: !options.Reconnect);
-                }
-            });
+            await Dispatcher.UIThread.InvokeAsync(() => ApplyBoardLoadFailure(ex, request,
+                (options.Reconnect, lossCount)));
         }
         finally
         {
             await Dispatcher.UIThread.InvokeAsync(() => CompleteBoardRefresh(request));
+        }
+    }
+
+    private void ApplyBoardLoadFailure(Exception ex, BoardRequestIdentity request,
+        (bool Reconnect, int LossCount) attempt)
+    {
+        if (IsCurrentBoardReply(request, attempt.LossCount))
+        {
+            if (attempt.Reconnect && ex is FaultException<ServiceFault>
+                { Detail.ErrorCode: ServiceErrorCodes.LobbyNotFound })
+            {
+                SetMatchUnavailable(true);
+                SetInfrastructureSuspended(false);
+                SetNeedsReconnect(false);
+                ErrorMessage = string.Empty;
+            }
+            else
+            {
+                ApplyBoardFailure(ex, request.Session, isBoardRead: !attempt.Reconnect);
+            }
         }
     }
 

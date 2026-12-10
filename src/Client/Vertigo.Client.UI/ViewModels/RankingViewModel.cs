@@ -266,7 +266,7 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
         }
         else
         {
-            Status = _ui.Services.Errors.FromResult(result, "Error.Unknown");
+            Status = _ui.Services.Errors.FromResult(result, "Ranking.RefreshFailed");
             CanRetry = true;
         }
     }

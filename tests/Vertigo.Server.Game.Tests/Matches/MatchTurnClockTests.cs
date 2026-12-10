@@ -1234,7 +1234,7 @@ public sealed class MatchTurnClockTests
 
         _ = TestValue.Require(game.ReadBoard(matchId));
 
-        Assert.Equal(MatchLifecycleStatus.Finished, game.ReadLifecycle(matchId)?.Status);
+        Assert.Equal(MatchLifecycleStatus.Cancelled, game.ReadLifecycle(matchId)?.Status);
     }
 
     [Fact]
@@ -1548,6 +1548,13 @@ public sealed class MatchTurnClockTests
         _ = game.TryExpireTurn(matchId);
         MatchObservation skipped = TestValue.Require(game.ReadBoard(matchId));
         clock.Set(skipped.PresenceDeadlinesUtc[board.CurrentTurnPlayerId]);
+        _ = game.TryExpireTurn(matchId);
+
+        MatchObservation remaining = TestValue.Require(game.ReadBoard(matchId));
+        clock.Set(TestValue.Require(remaining.TurnDeadlineUtc));
+        _ = game.TryExpireTurn(matchId);
+        MatchObservation awaitingGrace = TestValue.Require(game.ReadBoard(matchId));
+        clock.Set(awaitingGrace.PresenceDeadlinesUtc[remaining.CurrentTurnPlayerId]);
         _ = game.TryExpireTurn(matchId);
 
         Assert.Equal(MatchEndReason.Abandonment, TestValue.Require(game.ReadBoard(matchId)).EndReason);

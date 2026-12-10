@@ -47,6 +47,8 @@ internal sealed partial class MatchRecord
     private long _votingRevision;
     private DateTimeOffset? _recoveryPausedAt;
     private bool _preserveTurnAfterRestart;
+    private bool _hasEarlyResultRules;
+    private readonly HashSet<Guid> _departedPlayerIds = new();
     private DateTimeOffset? _infrastructurePausedAt;
     private long _pileRevision = 1;
     private long _playerRevision = 1;
@@ -126,17 +128,18 @@ internal sealed partial class MatchRecord
         return _turnDeadlineUtc is null || IsExpelled(playerId);
     }
 
-    public CompletedMatch? ReadCompletedResult(RecoverableLobby? lobby)
+    public CompletedMatch? ReadCompletedResult()
     {
         CompletedMatch? result = null;
-        if (_endReason == MatchEndReason.Completed)
+        if (_endReason == MatchEndReason.Completed
+            || _hasEarlyResultRules && _endReason == MatchEndReason.Abandonment && _scoring.HasCompletedRounds)
         {
-            IReadOnlyList<Guid> active = ActivePlayers;
-            HashSet<Guid>? registered = lobby?.Members.Where(member => !member.IsGuest)
+            IReadOnlyList<Guid> candidates = _hasEarlyResultRules ? Creation.PlayerIds : ActivePlayers;
+            HashSet<Guid>? registered = Lobby?.Members.Where(member => !member.IsGuest)
                 .Select(member => member.PlayerId).ToHashSet();
-            CompletedMatchPlayer[] participants = active
+            CompletedMatchPlayer[] participants = candidates
                 .Where(id => registered is null || registered.Contains(id))
-                .Select(id => _scoring.GetCompletedPlayer(id, _winnerIds.Contains(id))).ToArray();
+                .Select(GetCompletedPlayer).ToArray();
             if (participants.Length > 0)
             {
                 result = new CompletedMatch
@@ -144,7 +147,7 @@ internal sealed partial class MatchRecord
                     MatchId = Creation.MatchId,
                     CompletedAt = LifecycleUpdatedAt.UtcDateTime,
                     Rounds = _scoring.RoundCount,
-                    WinningHeight = active.Max(_scoring.GetGlobalFloors),
+                    WinningHeight = _winnerIds.Select(_scoring.GetGlobalFloors).DefaultIfEmpty().Max(),
                     SoleWinner = _winnerIds.Length == 1 ? _winnerIds[0] : null,
                     Players = participants
                 };
@@ -153,6 +156,35 @@ internal sealed partial class MatchRecord
 
         return result;
     }
+
+    private CompletedMatchPlayer GetCompletedPlayer(Guid playerId)
+    {
+        int uncreditedFloors = _endReason == MatchEndReason.Completed && _activePlayerIds.Contains(playerId)
+            ? 0 : _personalFloors[playerId];
+        return _scoring.GetCompletedPlayer(playerId, _winnerIds.Contains(playerId), uncreditedFloors);
+    }
+
+    public void EnableEarlyResultRules()
+    {
+        _hasEarlyResultRules = true;
+    }
+
+    public IReadOnlyList<Guid> ReadResultObservers()
+    {
+        return Creation.PlayerIds.Where(id => !_departedPlayerIds.Contains(id)).ToArray();
+    }
+
+    public bool HasResultObservers => _departedPlayerIds.Count < Creation.PlayerIds.Count;
+
+    public bool HasAdjudicatedResult => _endReason != MatchEndReason.None;
+
+    public bool HasEarlyResultRules => _hasEarlyResultRules;
+
+    public MatchEndReason EndReason => _endReason;
+
+    public int WinnerCount => _winnerIds.Length;
+
+    public RecoverableLobby? Lobby { get; init; }
 
     public IReadOnlyList<Guid> ReadChatParticipants()
     {
@@ -217,20 +249,31 @@ internal sealed partial class MatchRecord
     {
         bool accepted = Creation.PlayerIds.Contains(playerId);
         long previousRevision = _boardRevision;
+        bool departed = accepted && _hasEarlyResultRules && _departedPlayerIds.Add(playerId);
         if (accepted && !IsTerminal && _activePlayerIds.Contains(playerId))
         {
-            if (expireDueTurn)
-            {
-                TryExpireTurn(now);
-            }
+            AdjudicateVoluntaryDeparture(playerId, now, expireDueTurn);
+        }
 
-            if (!IsTerminal && _activePlayerIds.Contains(playerId))
-            {
-                RemoveActivePlayer(playerId, MatchBoardActionKind.LeftMatch, now);
-            }
+        if (departed && _boardRevision == previousRevision)
+        {
+            LifecycleRevision++;
         }
 
         return new MatchDepartureResult(accepted, _boardRevision != previousRevision);
+    }
+
+    private void AdjudicateVoluntaryDeparture(Guid playerId, DateTimeOffset now, bool expireDueTurn)
+    {
+        if (expireDueTurn)
+        {
+            TryExpireTurn(now);
+        }
+
+        if (!IsTerminal && _activePlayerIds.Contains(playerId))
+        {
+            RemoveActivePlayer(playerId, MatchBoardActionKind.LeftMatch, now);
+        }
     }
 
     public Guid? TryExpireTurn(DateTimeOffset now, DateTimeOffset? confirmedThrough = null)
@@ -258,12 +301,24 @@ internal sealed partial class MatchRecord
                 _presenceRevision++;
                 RecordMove(skippedPlayerId, (MatchBoardActionKind.TurnSkipped, 0, null), Array.Empty<int>());
                 AdvanceGameplayRevision();
-                BeginEligibleTurn(GetActivePlayersAfter(skippedPlayerId).First(), now);
+                AdvanceAfterSkippedTurn(skippedPlayerId, now);
                 affectedPlayerId = skippedPlayerId;
             }
         }
 
         return affectedPlayerId;
+    }
+
+    private void AdvanceAfterSkippedTurn(Guid skippedPlayerId, DateTimeOffset now)
+    {
+        if (MustDeferAbandonment())
+        {
+            BeginTurn(skippedPlayerId, now);
+        }
+        else
+        {
+            BeginEligibleTurn(GetActivePlayersAfter(skippedPlayerId).First(), now);
+        }
     }
 
     public bool TryConfirmPresence(Guid playerId, DateTimeOffset now)
@@ -373,7 +428,7 @@ internal sealed partial class MatchRecord
             if (_disconnectedPlayerIds.Remove(playerId))
             {
                 ResumeAfterRecovery(now);
-                AdvanceLifecycle(GetConnectedLifecycle(), now);
+                CompleteReconnection(now);
                 result = MatchReconnectResult.Reconnected;
             }
             else
@@ -385,11 +440,28 @@ internal sealed partial class MatchRecord
         return result;
     }
 
+    private void CompleteReconnection(DateTimeOffset now)
+    {
+        if (_hasEarlyResultRules && _activePlayerIds.Count == 1 && !_infrastructurePausedAt.HasValue)
+        {
+            FinishByAbandonment(now);
+        }
+        else
+        {
+            AdvanceLifecycle(GetConnectedLifecycle(), now);
+        }
+    }
+
     public bool PauseForRecovery(DateTimeOffset lastEvent, bool preserveTurn = false)
     {
         bool paused = !IsTerminal && !_recoveryPausedAt.HasValue;
         if (paused)
         {
+            if (_hasEarlyResultRules)
+            {
+                _departedPlayerIds.UnionWith(Creation.PlayerIds.Where(id => !_activePlayerIds.Contains(id)));
+            }
+
             _disconnectedPlayerIds.UnionWith(_activePlayerIds);
             _recoveryPausedAt = lastEvent;
             _preserveTurnAfterRestart = preserveTurn;
@@ -417,7 +489,14 @@ internal sealed partial class MatchRecord
                 _turnRevision++;
                 _presenceRevision++;
                 AdvanceGameplayRevision();
-                AdvanceLifecycle(GetConnectedLifecycle(), now);
+                if (available)
+                {
+                    CompleteReconnection(now);
+                }
+                else
+                {
+                    AdvanceLifecycle(GetConnectedLifecycle(), now);
+                }
             }
         }
 
@@ -905,10 +984,23 @@ internal sealed partial class MatchRecord
         AdvanceActiveHands();
         AdvanceGameplayRevision();
 
-        if (_activePlayerIds.Count == 1)
+        ResolveDeparture(playerId, now, wasCurrentPlayer);
+    }
+
+    private void ResolveDeparture(Guid playerId, DateTimeOffset now, bool wasCurrentPlayer)
+    {
+        if (MustDeferAbandonment())
         {
-            Guid[] winners = _scoring.HasCompletedRounds ? _activePlayerIds.ToArray() : Array.Empty<Guid>();
-            FinishMatch(winners, MatchEndReason.Abandonment, now);
+            if (wasCurrentPlayer)
+            {
+                BeginTurn(_activePlayerIds.Single(), now);
+            }
+
+            AdvanceLifecycle(GetConnectedLifecycle(), now);
+        }
+        else if (_activePlayerIds.Count <= 1)
+        {
+            FinishByAbandonment(now);
         }
         else
         {
@@ -918,6 +1010,18 @@ internal sealed partial class MatchRecord
                 AdvanceLifecycle(GetConnectedLifecycle(), now);
             }
         }
+    }
+
+    private bool MustDeferAbandonment()
+    {
+        return _hasEarlyResultRules && _activePlayerIds.Count == 1
+            && (_disconnectedPlayerIds.Count == 1 || _activePlayerIds.Overlaps(_departedPlayerIds));
+    }
+
+    private void FinishByAbandonment(DateTimeOffset now)
+    {
+        Guid[] winners = _scoring.HasCompletedRounds ? _activePlayerIds.ToArray() : Array.Empty<Guid>();
+        FinishMatch(winners, MatchEndReason.Abandonment, now);
     }
 
     private void AdvanceActiveHands()
@@ -1033,7 +1137,9 @@ internal sealed partial class MatchRecord
         _winnerIds = winnerIds;
         _endReason = reason;
         _currentTurnPlayerId = Guid.Empty;
-        TryTransition(MatchLifecycleStatus.Finished, now);
+        MatchLifecycleStatus status = _hasEarlyResultRules && reason == MatchEndReason.Abandonment
+            && !_scoring.HasCompletedRounds ? MatchLifecycleStatus.Cancelled : MatchLifecycleStatus.Finished;
+        TryTransition(status, now);
     }
 
     private void AdvanceLifecycle(MatchLifecycleStatus status, DateTimeOffset now)

@@ -26,16 +26,8 @@ public sealed class LobbyCallbackHandler(long? sessionGeneration = null) : ILobb
     {
         switch (notification)
         {
-            case { Kind: LobbyNotificationKind.PlayerJoined, JoinedPlayer: { } player,
-                LeftPlayerId: null, ChatMessage: null, Preparation: null, BoardChange: null }
-                when player.PlayerId != Guid.Empty && !string.IsNullOrWhiteSpace(player.Username):
-                PlayerJoined?.Invoke(this, player);
-                break;
-
-            case { Kind: LobbyNotificationKind.PlayerLeft, LeftPlayerId: Guid playerId,
-                JoinedPlayer: null, ChatMessage: null, Preparation: null, BoardChange: null }
-                when playerId != Guid.Empty:
-                PlayerLeft?.Invoke(this, playerId);
+            case { Kind: LobbyNotificationKind.PlayerJoined or LobbyNotificationKind.PlayerLeft } membership:
+                NotifyMembershipChange(membership);
                 break;
 
             case { Kind: LobbyNotificationKind.MessageReceived, ChatMessage: { } message,
@@ -55,14 +47,39 @@ public sealed class LobbyCallbackHandler(long? sessionGeneration = null) : ILobb
                 when IsValidBoardChange(change):
                 MatchBoardUpdated?.Invoke(this, change);
                 break;
-            case null:
-            case { Kind: LobbyNotificationKind.PreparationChanged or LobbyNotificationKind.MatchBoardUpdated }:
-                ClientDiagnostics.Log.CallbackDiscarded(nameof(ILobbyCallback));
-                StateInvalidated?.Invoke(this, EventArgs.Empty);
+            default:
+                DiscardNotification(notification);
+                break;
+        }
+    }
+
+    private void NotifyMembershipChange(LobbyNotification notification)
+    {
+        switch (notification)
+        {
+            case { Kind: LobbyNotificationKind.PlayerJoined, JoinedPlayer: { } player,
+                LeftPlayerId: null, ChatMessage: null, Preparation: null, BoardChange: null }
+                when player.PlayerId != Guid.Empty && !string.IsNullOrWhiteSpace(player.Username):
+                PlayerJoined?.Invoke(this, player);
+                break;
+            case { Kind: LobbyNotificationKind.PlayerLeft, LeftPlayerId: Guid playerId,
+                JoinedPlayer: null, ChatMessage: null, Preparation: null, BoardChange: null }
+                when playerId != Guid.Empty:
+                PlayerLeft?.Invoke(this, playerId);
                 break;
             default:
-                ClientDiagnostics.Log.CallbackDiscarded(nameof(ILobbyCallback));
+                DiscardNotification(notification);
                 break;
+        }
+    }
+
+    private void DiscardNotification(LobbyNotification? notification)
+    {
+        ClientDiagnostics.Log.CallbackDiscarded(nameof(ILobbyCallback));
+        if (notification is null or { Kind: LobbyNotificationKind.PreparationChanged
+            or LobbyNotificationKind.MatchBoardUpdated })
+        {
+            StateInvalidated?.Invoke(this, EventArgs.Empty);
         }
     }
 

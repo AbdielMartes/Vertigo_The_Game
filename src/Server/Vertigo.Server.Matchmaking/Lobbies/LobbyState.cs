@@ -369,6 +369,13 @@ public sealed class LobbyState
         return _disconnectedPlayerIds.Contains(playerId);
     }
 
+    internal bool HasDisconnectedMembers => _disconnectedPlayerIds.Count > 0;
+
+    internal Guid[] GetDisconnectedMemberIds()
+    {
+        return _disconnectedPlayerIds.ToArray();
+    }
+
     public List<ILobbyCallback> GetCallbacksExcept(Guid playerId)
     {
         return GetConnectedCallbacks(id => id != playerId);

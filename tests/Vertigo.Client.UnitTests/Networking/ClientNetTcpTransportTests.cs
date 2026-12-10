@@ -65,7 +65,7 @@ public sealed class ClientNetTcpTransportTests
     [InlineData("127.0.0.1", "+8081")]
     [InlineData("127.0.0.1", " 8081")]
     [InlineData("127.0.0.1", "65536")]
-    public void FromEnvironment_WithInvalidSetting_IsAssignableFromFailure(string host, string? port)
+    public void FromEnvironment_WithInvalidSetting_ReportsInvalidOperation(string host, string? port)
     {
         Exception? failure = null;
         WithEnvironment(host, port, () =>
@@ -73,7 +73,7 @@ public sealed class ClientNetTcpTransportTests
             failure = Record.Exception(() => ClientNetTcpTransport.FromEnvironment());
         });
 
-        Assert.IsAssignableFrom<InvalidOperationException>(failure);
+        Assert.IsType<InvalidOperationException>(failure, exactMatch: false);
     }
 
     [Theory]

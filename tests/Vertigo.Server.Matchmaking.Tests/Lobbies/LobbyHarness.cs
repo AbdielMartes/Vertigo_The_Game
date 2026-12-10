@@ -32,6 +32,7 @@ using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Repositories.Implementations;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.Game.Matches.DependencyInjection;
+using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Host.Email.Configuration;
 using Vertigo.Server.Host.Transport;
 using Vertigo.Server.Matchmaking.Chat.Services;
@@ -271,6 +272,8 @@ internal sealed class LobbyHarness : IAsyncDisposable
         services.AddTransient<LobbyInvitationOperations>();
         services.AddTransient<LobbyInvitationService>();
         services.AddMatchLifecycleServices();
+        services.AddSingleton<Func<Guid, bool>>(provider =>
+            provider.GetRequiredService<InMemoryMatchSessionStarter>().HasResultExpired);
         services.AddSingleton<LobbyMatchActivation>();
         services.AddSingleton<LobbyGameOperations>();
         services.AddSingleton<LobbyLifecycle>();

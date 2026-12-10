@@ -10,6 +10,7 @@ namespace Vertigo.Client.UI.Utilities.Localization.Services;
 
 public sealed class ClientErrorText : IClientErrorText
 {
+    private const string ProfileSaveFailed = "Profile.SaveFailed";
     private readonly ITextLocalizer _localizer;
 
     public ClientErrorText(ITextLocalizer localizer)
@@ -20,15 +21,35 @@ public sealed class ClientErrorText : IClientErrorText
     public string FromResult<T>(ClientResult<T> result, string fallbackKey)
     {
         string key = result.Failure == FailureKind.Business && !string.IsNullOrWhiteSpace(result.MessageKey)
-            ? result.MessageKey : GetTechnicalMessageKey(result.Failure, fallbackKey);
+            ? result.MessageKey : GetResultMessageKey(result, fallbackKey);
         return _localizer.Get(key);
+    }
+
+    private static string GetResultMessageKey<T>(ClientResult<T> result, string fallbackKey)
+    {
+        return fallbackKey == ProfileSaveFailed
+            ? GetProfileSaveMessageKey(result)
+            : GetTechnicalMessageKey(result.Failure, fallbackKey);
+    }
+
+    private static string GetProfileSaveMessageKey<T>(ClientResult<T> result)
+    {
+        if (result.WasRequestSuppressed)
+        {
+            return "Profile.SaveNotSent";
+        }
+
+        return result.HasUnconfirmedOutcome && result.Failure is (FailureKind.DependencyUnavailable
+            or FailureKind.Timeout or FailureKind.TransportFailure or FailureKind.ChannelClosed
+            or FailureKind.ChannelFaulted or FailureKind.Unexpected)
+            ? "Profile.SaveUnconfirmed" : GetTechnicalMessageKey(result.Failure, ProfileSaveFailed);
     }
 
     public string FromException(Exception exception, string fallbackKey)
     {
         string key = exception is FaultException<ServiceFault> fault
             && !string.IsNullOrWhiteSpace(fault.Detail?.MessageKey)
-            ? fault.Detail.MessageKey
+            ? GetFaultMessageKey(fault.Detail.MessageKey, fallbackKey)
             : GetTechnicalMessageKey(CommunicationFailureClassifier.Classify(exception), fallbackKey);
         return _localizer.Get(key);
     }
@@ -49,7 +70,7 @@ public sealed class ClientErrorText : IClientErrorText
     {
         return failure switch
         {
-            FailureKind.DependencyUnavailable => ServiceMessageKeys.DependencyUnavailable,
+            FailureKind.DependencyUnavailable => GetDependencyMessageKey(fallbackKey),
             FailureKind.Timeout => "Error.Timeout",
             FailureKind.MessageLimit => "Error.MessageLimit",
             FailureKind.ServerUnreachable => "Error.Connection",
@@ -57,6 +78,23 @@ public sealed class ClientErrorText : IClientErrorText
             FailureKind.TransportFailure or FailureKind.ChannelClosed or FailureKind.ChannelFaulted
                 => "Error.TransportFailure",
             _ => GetSecurityOrConfigurationMessageKey(failure) ?? fallbackKey
+        };
+    }
+
+    private static string GetFaultMessageKey(string key, string fallbackKey)
+    {
+        return key == ServiceMessageKeys.DependencyUnavailable ? GetDependencyMessageKey(fallbackKey) : key;
+    }
+
+    private static string GetDependencyMessageKey(string fallbackKey)
+    {
+        return fallbackKey switch
+        {
+            "Access.LoginFailed" => "Access.AccountUnavailable",
+            "Access.RegistrationFailed" => "Access.RegistrationUnavailable",
+            "Profile.LoadFailed" or ProfileSaveFailed or "Ranking.RefreshFailed"
+                or "Play.CreateUnavailable" or "Play.JoinUnavailable" or "Social.FriendsFailed" => fallbackKey,
+            _ => ServiceMessageKeys.DependencyUnavailable
         };
     }
 

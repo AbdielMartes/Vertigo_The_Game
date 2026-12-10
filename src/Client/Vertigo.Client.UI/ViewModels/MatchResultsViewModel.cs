@@ -456,7 +456,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     private string GetResultTitleKey()
     {
         string key = "Match.Results.Finished";
-        if (IsEarlyAbandonment)
+        if (IsAbandonment && !_finalStandings.Any(row => row.IsWinner))
         {
             key = "Match.Results.NoWinner";
         }

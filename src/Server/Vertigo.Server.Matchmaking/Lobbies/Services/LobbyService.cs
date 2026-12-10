@@ -85,7 +85,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
             LobbyConnection hostConnection = new(host, GetCurrentCallback(), WatchCurrentSession());
             lobbyCode = GenerateUniqueLobbyCode();
-            LobbyState lobby = _lifecycle.CreateLobby(lobbyCode, hostConnection, creation);
+            LobbyState lobby = LobbyLifecycle.CreateLobby(lobbyCode, hostConnection, creation);
             _lobbies.Add(lobbyCode, lobby);
         }
 
@@ -232,6 +232,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         {
             LobbyState lobby = RequireLobbyMember(request.LobbyCode, identity.PlayerId);
             EnsureReconnectMatchesLobby(lobby, identity.PlayerId, request.MatchId);
+            EnsureResultIsAvailable(lobby, identity.PlayerId);
             return _gameOperations.ReadUpdate(lobby, identity.PlayerId, request.Known)
                 ?? throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
         }
@@ -413,22 +414,69 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
     public void ProcessMatchClocks((bool Available, DateTimeOffset ObservedAt)? database)
     {
         List<(List<ILobbyCallback> Callbacks, MatchBoardChanged Notice)> notifications = new();
+        List<(string Code, List<Guid> Invited)> closed = new();
         lock (_lobbyLock)
         {
             _turnClockWriteFailures.RemoveWhere(matchId =>
                 !_lobbies.Values.Any(lobby => lobby.MatchId == matchId));
-            foreach (LobbyState lobby in _lobbies.Values)
+            AdvanceMatchClocks(database, notifications, closed);
+        }
+
+        foreach ((List<ILobbyCallback> callbacks, MatchBoardChanged notice) in notifications)
+        {
+            Notify(callbacks, CreateBoardNotification(notice));
+        }
+
+        foreach ((string code, List<Guid> invited) in closed)
+        {
+            _lifecycle.WithdrawInvitations(code, invited);
+        }
+    }
+
+    private void AdvanceMatchClocks((bool Available, DateTimeOffset ObservedAt)? database,
+        List<(List<ILobbyCallback> Callbacks, MatchBoardChanged Notice)> notifications,
+        List<(string Code, List<Guid> Invited)> closed)
+    {
+        foreach (LobbyState lobby in _lobbies.Values)
+        {
+            if (lobby.Status == LobbyStatus.InGame)
             {
-                if (lobby.Status == LobbyStatus.InGame)
+                if (lobby.HasDisconnectedMembers && _lifecycle.HasMatchResultExpired(lobby.MatchId))
+                {
+                    ExpireResultObservers(lobby);
+                    if (lobby.IsEmpty)
+                    {
+                        closed.Add((lobby.LobbyCode, lobby.GetInvitedPlayerIds()));
+                    }
+                }
+                else
                 {
                     AdvanceMatchClock(lobby, database, notifications);
                 }
             }
         }
 
-        foreach ((List<ILobbyCallback> callbacks, MatchBoardChanged notice) in notifications)
+        foreach ((string code, _) in closed)
         {
-            Notify(callbacks, CreateBoardNotification(notice));
+            _lobbies.Remove(code);
+        }
+    }
+
+    private void ExpireResultObservers(LobbyState lobby)
+    {
+        try
+        {
+            foreach (Guid playerId in lobby.GetDisconnectedMemberIds())
+            {
+                _gameOperations.TryLeaveMatch(lobby, playerId);
+                lobby.Remove(playerId);
+            }
+
+            _turnClockWriteFailures.Remove(lobby.MatchId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ReportClockStorageFailure(lobby.MatchId, ex);
         }
     }
 
@@ -658,6 +706,10 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             }
 
             EnsureReconnectMatchesLobby(lobby, player.PlayerId, matchId, requiresMembership);
+            if (lobby.Status == LobbyStatus.InGame)
+            {
+                EnsureResultIsAvailable(lobby, player.PlayerId);
+            }
 
             if (lobby.Status != LobbyStatus.Waiting && !lobby.HasMember(player.PlayerId))
             {
@@ -718,6 +770,14 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
         if (matchId.HasValue && (lobby.Status != LobbyStatus.InGame
             || lobby.MatchId != matchId.Value || !lobby.HasMember(playerId)))
+        {
+            throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
+        }
+    }
+
+    private void EnsureResultIsAvailable(LobbyState lobby, Guid playerId)
+    {
+        if (lobby.IsDisconnected(playerId) && _lifecycle.HasMatchResultExpired(lobby.MatchId))
         {
             throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
         }

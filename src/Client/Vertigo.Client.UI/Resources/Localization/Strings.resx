@@ -7,10 +7,10 @@
     <value>No se pudo establecer una conexión segura. Verifica el servidor o contacta a soporte.</value>
   </data>
   <data name="Error.Certificate" xml:space="preserve">
-    <value>No se pudo validar el certificado del servidor. Contacta a soporte.</value>
+    <value>No se pudo verificar la conexión segura. Contacta a soporte.</value>
   </data>
   <data name="Error.ServerIdentity" xml:space="preserve">
-    <value>El certificado no corresponde al servidor esperado. Verifica la dirección configurada.</value>
+    <value>No se pudo verificar la identidad del servicio. Contacta a soporte.</value>
   </data>
   <data name="Error.ProtocolFailure" xml:space="preserve">
     <value>La respuesta del servidor es incompatible. Comprueba que ambos usan la misma versión de Vértigo.</value>
@@ -19,9 +19,9 @@
     <value>Se interrumpió la comunicación. Comprueba la conexión y el estado antes de repetir la acción.</value>
   </data>
   <data name="Error.ConnectionConfiguration" xml:space="preserve">
-    <value>Configuración de conexión inválida. Verifica la dirección, el puerto y el certificado de confianza.</value>
+    <value>Revisa los ajustes de conexión o contacta a soporte.</value>
   </data>
-  <data name="Error.Connection" xml:space="preserve"><value>No se pudo conectar con el servidor.</value></data>
+  <data name="Error.Connection" xml:space="preserve"><value>No se pudo establecer la conexión. Intenta nuevamente en unos instantes.</value></data>
   <data name="Access.MissingCredentials" xml:space="preserve"><value>Ingresa usuario y contraseña.</value></data>
   <data name="Access.LoginFailed" xml:space="preserve"><value>No se pudo iniciar sesión.</value></data>
   <data name="Access.GuestFailed" xml:space="preserve"><value>No se pudo ingresar como invitado.</value></data>
@@ -675,7 +675,7 @@
     <value>{0} confirmó que sigue jugando.</value>
   </data>
   <data name="Match.Connection.Unavailable" xml:space="preserve">
-    <value>La partida ya no está disponible en el servidor.</value>
+    <value>La partida ya no está disponible. Si había terminado, es posible que el plazo para recuperar el resultado haya vencido.</value>
   </data>
   <data name="Ranking.Refresh" xml:space="preserve"><value>Actualizar</value></data>
   <data name="Ranking.Player" xml:space="preserve"><value>Jugador</value></data>
@@ -967,16 +967,16 @@
   <data name="Connection.Cancel" xml:space="preserve"><value>Cancelar</value></data>
   <data name="Connection.Check" xml:space="preserve"><value>Comprobar conexión</value></data>
   <data name="Error.ServiceUnavailable" xml:space="preserve">
-    <value>El servicio no está disponible temporalmente.</value>
+    <value>El servicio no puede completar esta operación ahora. Intenta más tarde.</value>
   </data>
   <data name="Match.Connection.Infrastructure.Title" xml:space="preserve">
     <value>Partida temporalmente suspendida</value>
   </data>
   <data name="Match.Connection.Infrastructure.Message" xml:space="preserve">
-    <value>El servidor está experimentando problemas temporales. Tu partida continuará cuando se restablezca el servicio.</value>
+    <value>La partida está suspendida temporalmente. Podrás continuar cuando se restablezca el servicio.</value>
   </data>
   <data name="Match.Connection.Infrastructure.Status" xml:space="preserve">
-    <value>Intentando restablecer el servicio...</value>
+    <value>Esperando que vuelva el servicio…</value>
   </data>
   <data name="Match.Connection.Interrupted.Title" xml:space="preserve">
     <value>Conexión interrumpida</value>
@@ -1319,11 +1319,19 @@
     <value>En reconexión</value>
   </data>
   <data name="Match.Action.OutcomeUnknown" xml:space="preserve">
-    <value>No se pudo confirmar la jugada. Se está recuperando el estado de la partida.</value>
+    <value>No pudimos confirmar tu última jugada. El tablero se actualizará cuando se recupere la conexión.</value>
   </data>
   <data name="Lobby.ChatOutcomeUnknown" xml:space="preserve">
     <value>No se pudo confirmar la entrega del mensaje. Se conservó el borrador.</value>
   </data>
   <data name="Lobby.WaitingRoomClosed" xml:space="preserve"><value>La sala se cerró porque no quedan jugadores registrados que puedan ser anfitriones</value></data>
   <data name="Lobby.RegisteredHostRequired" xml:space="preserve"><value>Solo una cuenta registrada puede crear una sala.</value></data>
+  <data name="Access.AccountUnavailable" xml:space="preserve"><value>No podemos acceder a tu cuenta en este momento. Intenta más tarde.</value></data>
+  <data name="Access.RegistrationUnavailable" xml:space="preserve"><value>No podemos completar el registro en este momento. Intenta más tarde.</value></data>
+  <data name="Profile.LoadFailed" xml:space="preserve"><value>No pudimos actualizar el perfil. Intenta más tarde.</value></data>
+  <data name="Profile.SaveNotSent" xml:space="preserve"><value>No se enviaron tus cambios. Intenta cuando vuelva el servicio.</value></data>
+  <data name="Profile.SaveUnconfirmed" xml:space="preserve"><value>No pudimos confirmar si tus cambios se guardaron. Revisa tu perfil antes de volver a guardar.</value></data>
+  <data name="Ranking.RefreshFailed" xml:space="preserve"><value>No pudimos actualizar la clasificación. Intenta más tarde.</value></data>
+  <data name="Play.CreateUnavailable" xml:space="preserve"><value>No pudimos confirmar la creación de la sala. Consulta si ya tienes una sala antes de volver a intentarlo.</value></data>
+  <data name="Play.JoinUnavailable" xml:space="preserve"><value>No pudimos confirmar el ingreso a la sala. Revisa tu participación antes de volver a intentarlo.</value></data>
 </root>

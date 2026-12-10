@@ -7,16 +7,24 @@ public sealed class LobbyLifecycle
     private static readonly TimeSpan HostReconnectGrace = TimeSpan.FromSeconds(30);
     private readonly TimeProvider _timeProvider;
     private readonly IFriendshipNotifier _notifier;
+    private readonly Func<Guid, bool>? _hasMatchResultExpired;
 
-    public LobbyLifecycle(TimeProvider timeProvider, IFriendshipNotifier notifier)
+    public LobbyLifecycle(TimeProvider timeProvider, IFriendshipNotifier notifier,
+        Func<Guid, bool>? hasMatchResultExpired = null)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(notifier);
         _timeProvider = timeProvider;
         _notifier = notifier;
+        _hasMatchResultExpired = hasMatchResultExpired;
     }
 
     internal DateTimeOffset UtcNow => _timeProvider.GetUtcNow();
+
+    internal bool HasMatchResultExpired(Guid matchId)
+    {
+        return _hasMatchResultExpired?.Invoke(matchId) == true;
+    }
 
     internal LobbyCreation PrepareCreation(bool isPublic, int maxPlayers)
     {
@@ -30,7 +38,7 @@ public sealed class LobbyLifecycle
         return Task.Delay(HostReconnectGrace, _timeProvider, cancellation);
     }
 
-    internal LobbyState CreateLobby(string lobbyCode, LobbyConnection host, LobbyCreation creation)
+    internal static LobbyState CreateLobby(string lobbyCode, LobbyConnection host, LobbyCreation creation)
     {
         LobbySettings settings = new()
         {

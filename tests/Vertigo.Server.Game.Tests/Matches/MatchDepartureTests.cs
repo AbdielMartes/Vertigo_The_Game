@@ -8,6 +8,86 @@ namespace Vertigo.Server.Game.Tests.Matches;
 public sealed class MatchDepartureTests
 {
     [Fact]
+    public void TryLeaveMatch_BeforeFirstRound_RecordsCancellation()
+    {
+        InMemoryMatchSessionStarter game = new(new ManualClock());
+        MatchObservation match = StartMatch(game, 2);
+
+        game.TryLeaveMatch(match.MatchId, match.Players[0].PlayerId);
+
+        Assert.Equal(MatchLifecycleStatus.Cancelled, game.ReadLifecycle(match.MatchId)?.Status);
+    }
+
+    [Fact]
+    public void TryLeaveMatch_LastPlayerDisconnected_LeavesMatchSuspended()
+    {
+        InMemoryMatchSessionStarter game = new(new ManualClock());
+        MatchObservation match = StartMatch(game, 2);
+        game.TryDisconnect(match.MatchId, match.Players[1].PlayerId);
+
+        game.TryLeaveMatch(match.MatchId, match.Players[0].PlayerId);
+
+        Assert.Equal(MatchLifecycleStatus.Suspended, game.ReadLifecycle(match.MatchId)?.Status);
+    }
+
+    [Fact]
+    public void TryLeaveMatch_LastPlayerReconnectsBeforeFirstRound_CancelsWithoutAward()
+    {
+        InMemoryMatchSessionStarter game = new(new ManualClock());
+        MatchObservation match = StartMatch(game, 2);
+        Guid disconnected = match.Players[1].PlayerId;
+        game.TryDisconnect(match.MatchId, disconnected);
+        game.TryLeaveMatch(match.MatchId, match.Players[0].PlayerId);
+
+        game.TryReconnect(match.MatchId, disconnected);
+
+        Assert.Empty(TestValue.Require(game.ReadBoard(match.MatchId)).WinnerIds);
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public void HasResultExpired_AroundFiveMinutes_MatchesDeadline(long ticks, bool expired)
+    {
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
+        MatchObservation match = StartMatch(game, 2);
+        game.TryLeaveMatch(match.MatchId, match.Players[0].PlayerId);
+        clock.Now = clock.Now.AddMinutes(5).AddTicks(ticks);
+
+        bool result = game.HasResultExpired(match.MatchId);
+
+        Assert.Equal(expired, result);
+    }
+
+    [Fact]
+    public void TryLeaveMatch_AllObserversGone_ReleasesMatchImmediately()
+    {
+        InMemoryMatchSessionStarter game = new(new ManualClock());
+        MatchObservation match = StartMatch(game, 2);
+        game.TryLeaveMatch(match.MatchId, match.Players[0].PlayerId);
+
+        game.TryLeaveMatch(match.MatchId, match.Players[1].PlayerId);
+
+        Assert.Null(game.ReadLifecycle(match.MatchId));
+    }
+
+    [Fact]
+    public void PurgeTerminated_AdjudicatedResultWithObserver_PreservesBoard()
+    {
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
+        MatchObservation match = StartMatch(game, 2);
+        game.TryLeaveMatch(match.MatchId, match.Players[0].PlayerId);
+        clock.Now = clock.Now.AddMinutes(5);
+
+        game.PurgeTerminated(TimeSpan.Zero);
+
+        Assert.NotNull(game.ReadBoard(match.MatchId));
+    }
+
+    [Fact]
     public void TryLeaveMatch_TwoPlayers_MatchesDeparture()
     {
         InMemoryMatchSessionStarter game = new(new ManualClock());
@@ -221,14 +301,10 @@ public sealed class MatchDepartureTests
         InMemoryMatchSessionStarter game = new(new ManualClock());
         MatchObservation before = StartMatch(game, 2);
         Guid leaving = before.Players[0].PlayerId;
-        Guid remaining = before.Players[1].PlayerId;
-
         _ = game.TryLeaveMatch(before.MatchId, leaving);
         MatchObservation finished = TestValue.Require(game.ReadBoard(before.MatchId));
-        _ = finished.Players.First();
 
         _ = game.TryLeaveMatch(before.MatchId, leaving);
-        _ = game.TryLeaveMatch(before.MatchId, remaining);
 
         Assert.Equal(finished.Revision, TestValue.Require(game.ReadBoard(before.MatchId)).Revision);
     }
@@ -239,14 +315,9 @@ public sealed class MatchDepartureTests
         InMemoryMatchSessionStarter game = new(new ManualClock());
         MatchObservation before = StartMatch(game, 2);
         Guid leaving = before.Players[0].PlayerId;
-        Guid remaining = before.Players[1].PlayerId;
+        _ = game.TryLeaveMatch(before.MatchId, leaving);
 
         _ = game.TryLeaveMatch(before.MatchId, leaving);
-        MatchObservation finished = TestValue.Require(game.ReadBoard(before.MatchId));
-        _ = finished.Players.First();
-
-        _ = game.TryLeaveMatch(before.MatchId, leaving);
-        _ = game.TryLeaveMatch(before.MatchId, remaining);
 
         Assert.Empty(TestValue.Require(game.ReadBoard(before.MatchId)).WinnerIds);
     }

@@ -85,11 +85,13 @@ public sealed class EmailVerificationConcurrencyTests
             () => fixture.Open().Request(intent, Source).Outcome,
             () => fixture.Open().Verify(id, intent, code).Outcome);
 
-        bool verifiedFirst = outcomes[0] == EmailVerificationOutcome.Consumed
-            && outcomes[1] == EmailVerificationOutcome.Verified;
-        bool resentFirst = outcomes[0] == EmailVerificationOutcome.Sent
-            && outcomes[1] == EmailVerificationOutcome.Revoked;
-        Assert.True(verifiedFirst || resentFirst);
+        EmailVerificationOutcome? expectedResend = outcomes[1] switch
+        {
+            EmailVerificationOutcome.Verified => EmailVerificationOutcome.Consumed,
+            EmailVerificationOutcome.Revoked => EmailVerificationOutcome.Sent,
+            _ => null
+        };
+        Assert.Equal(expectedResend, outcomes[0]);
     }
 
     [SqlServerFact]

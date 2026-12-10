@@ -9,8 +9,8 @@ namespace Vertigo.Client.UnitTests.Localization;
 public sealed class ClientErrorLocalizationTests
 {
     [Theory]
-    [InlineData("es-MX", "No se pudo validar el certificado")]
-    [InlineData("en-US", "The server certificate could not be validated")]
+    [InlineData("es-MX", "No se pudo verificar la conexión segura")]
+    [InlineData("en-US", "The secure connection could not be verified")]
     public void FromException_WrappedCertificateFailure_StartsWithPrefix(string culture, string prefix)
     {
         CultureInfo previous = CultureInfo.CurrentUICulture;

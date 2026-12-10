@@ -30,12 +30,14 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
     private static readonly EventId ServicePersistenceFailedEvent = new(2107, "ServicePersistenceFailed");
     private static readonly EventId ServiceStorageFailedEvent = new(2108, "ServiceStorageFailed");
     private static readonly EventId ServiceCommunicationFailedEvent = new(2109, "ServiceCommunicationFailed");
+    private static readonly EventId DatabaseReadinessRejectedEvent = new(2110, "DatabaseReadinessRejected");
 
     private readonly ILogger<ServiceDispatchErrors> _logger;
     private readonly Dictionary<string, (string Operation, string FaultAction, string Contract)> _operations = new();
     private int _invalidMessageCount;
     private int _quotaRejectionCount;
     private int _databaseUnavailableCount;
+    private int _databaseReadinessRejectionCount;
     private int _databaseSchemaReported;
 
     public ServiceDispatchErrors(ILogger<ServiceDispatchErrors> logger)
@@ -190,6 +192,12 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         {
             detail.ErrorCode = ServiceErrorCodes.DependencyUnavailable;
             detail.MessageKey = ServiceMessageKeys.DependencyUnavailable;
+            if (CanLogRejection(ref _databaseReadinessRejectionCount))
+            {
+                _logger.LogWarning(DatabaseReadinessRejectedEvent,
+                    "Operation {Operation} ({Contract}) blocked at the database readiness check. Code {ErrorCode}.",
+                    request.Operation, request.Contract, detail.ErrorCode);
+            }
             return;
         }
 
@@ -266,7 +274,8 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
 
     private static bool IsDatabaseUnavailable(SqlException sql, SocketException? socket)
     {
-        return sql.IsTransient || socket is not null || sql.Number is 0 or 2 or 26 or 40 or 53 or 64 or 233;
+        return sql.IsTransient || socket is not null
+            || sql.Number is 0 or 2 or 26 or 40 or 53 or 64 or 233 or (int)SocketError.ConnectionRefused;
     }
 
     private static bool CanLogRejection(ref int counter)

@@ -7,10 +7,10 @@
     <value>A secure connection could not be established. Check the server or contact support.</value>
   </data>
   <data name="Error.Certificate" xml:space="preserve">
-    <value>The server certificate could not be validated. Contact support.</value>
+    <value>The secure connection could not be verified. Contact support.</value>
   </data>
   <data name="Error.ServerIdentity" xml:space="preserve">
-    <value>The certificate does not identify the expected server. Check the configured address.</value>
+    <value>The service identity could not be verified. Contact support.</value>
   </data>
   <data name="Error.ProtocolFailure" xml:space="preserve">
     <value>The server response is incompatible. Check that both sides use the same version of Vertigo.</value>
@@ -19,9 +19,9 @@
     <value>Communication was interrupted. Check the connection and current state before trying again.</value>
   </data>
   <data name="Error.ConnectionConfiguration" xml:space="preserve">
-    <value>The connection configuration is invalid. Check the address, port, and trusted certificate.</value>
+    <value>Check your connection settings or contact support.</value>
   </data>
-  <data name="Error.Connection" xml:space="preserve"><value>Could not connect to the server.</value></data>
+  <data name="Error.Connection" xml:space="preserve"><value>Could not connect. Try again in a moment.</value></data>
   <data name="Access.MissingCredentials" xml:space="preserve"><value>Enter a username and password.</value></data>
   <data name="Access.LoginFailed" xml:space="preserve"><value>Sign-in could not be completed.</value></data>
   <data name="Access.GuestFailed" xml:space="preserve"><value>Guest access could not be completed.</value></data>
@@ -675,7 +675,7 @@
     <value>{0} confirmed they are still playing.</value>
   </data>
   <data name="Match.Connection.Unavailable" xml:space="preserve">
-    <value>The match is no longer available on the server.</value>
+    <value>The match is no longer available. If it had ended, the time to recover the result may have expired.</value>
   </data>
   <data name="Ranking.Refresh" xml:space="preserve"><value>Refresh</value></data>
   <data name="Ranking.Player" xml:space="preserve"><value>Player</value></data>
@@ -967,16 +967,16 @@
   <data name="Connection.Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Connection.Check" xml:space="preserve"><value>Check connection</value></data>
   <data name="Error.ServiceUnavailable" xml:space="preserve">
-    <value>The service is temporarily unavailable.</value>
+    <value>The service cannot complete this operation right now. Try again later.</value>
   </data>
   <data name="Match.Connection.Infrastructure.Title" xml:space="preserve">
     <value>Match temporarily suspended</value>
   </data>
   <data name="Match.Connection.Infrastructure.Message" xml:space="preserve">
-    <value>The server is experiencing temporary problems. Your match will continue when service is restored.</value>
+    <value>The match is temporarily suspended. You can continue when service returns.</value>
   </data>
   <data name="Match.Connection.Infrastructure.Status" xml:space="preserve">
-    <value>Trying to restore service...</value>
+    <value>Waiting for service to return…</value>
   </data>
   <data name="Match.Connection.Interrupted.Title" xml:space="preserve">
     <value>Connection interrupted</value>
@@ -1319,11 +1319,19 @@
     <value>Reconnecting</value>
   </data>
   <data name="Match.Action.OutcomeUnknown" xml:space="preserve">
-    <value>The move could not be confirmed. The game state is being recovered.</value>
+    <value>We could not confirm your last move. The board will update when the connection returns.</value>
   </data>
   <data name="Lobby.ChatOutcomeUnknown" xml:space="preserve">
     <value>Message delivery could not be confirmed. Your draft was kept.</value>
   </data>
   <data name="Lobby.WaitingRoomClosed" xml:space="preserve"><value>The room was closed because there are no registered players left who can host.</value></data>
   <data name="Lobby.RegisteredHostRequired" xml:space="preserve"><value>Only a registered account can create a room.</value></data>
+  <data name="Access.AccountUnavailable" xml:space="preserve"><value>We cannot access your account right now. Try again later.</value></data>
+  <data name="Access.RegistrationUnavailable" xml:space="preserve"><value>We cannot complete registration right now. Try again later.</value></data>
+  <data name="Profile.LoadFailed" xml:space="preserve"><value>We could not refresh the profile. Try again later.</value></data>
+  <data name="Profile.SaveNotSent" xml:space="preserve"><value>Your changes were not sent. Try again when the service is available.</value></data>
+  <data name="Profile.SaveUnconfirmed" xml:space="preserve"><value>We could not confirm whether your changes were saved. Check your profile before saving again.</value></data>
+  <data name="Ranking.RefreshFailed" xml:space="preserve"><value>We could not refresh the rankings. Try again later.</value></data>
+  <data name="Play.CreateUnavailable" xml:space="preserve"><value>We could not confirm room creation. Check whether you already have a room before trying again.</value></data>
+  <data name="Play.JoinUnavailable" xml:space="preserve"><value>We could not confirm that you joined the room. Check your room status before trying again.</value></data>
 </root>

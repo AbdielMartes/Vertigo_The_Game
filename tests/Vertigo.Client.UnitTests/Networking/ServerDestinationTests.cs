@@ -15,7 +15,19 @@ public sealed class ServerDestinationTests
         { "josé.example", "xn--jos-dma.example" }
     };
 
-    public static IEnumerable<object[]> ValidInputs => ValidHosts.Select(row => new[] { row[0] });
+    public static TheoryData<string> ValidInputs
+    {
+        get
+        {
+            var inputs = new TheoryData<string>();
+            foreach (object[] row in ValidHosts)
+            {
+                inputs.Add((string)row[0]);
+            }
+
+            return inputs;
+        }
+    }
 
     public static TheoryData<string> InvalidHosts => new()
     {

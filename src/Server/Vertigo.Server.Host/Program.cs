@@ -18,6 +18,7 @@ using Vertigo.Server.DataAccess;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.DataAccess.Sql;
 using Vertigo.Server.Game.Matches.DependencyInjection;
+using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Host.Email.Configuration;
 using Vertigo.Server.Host.Email.Diagnostics;
 using Vertigo.Server.Host.Logging;
@@ -111,7 +112,9 @@ static async Task RunHostAsync(string[] args)
                 services => ServerNetTcpTransport.ConfigureServices(services, dispatchLogger, certificate));
             startupStage = "running the NetTCP host";
             await app.StartAsync();
+            LogTransportLifecycle(logger, new EventId(2511, "TransportStarted"), "Started");
             await app.WaitForShutdownAsync();
+            LogTransportLifecycle(logger, new EventId(2512, "TransportStopped"), "Stopped");
         }
         else
         {
@@ -143,6 +146,12 @@ static async Task RunHostAsync(string[] args)
             await Console.Error.WriteLineAsync("Logging shutdown failed; some events may be missing.");
         }
     }
+}
+
+static void LogTransportLifecycle(Serilog.ILogger logger, EventId eventId, string state)
+{
+    logger.ForContext("SourceContext", "Vertigo.Server.Host").Information(
+        "{@EventId} Transport {TransportState}. Process {ProcessId}.", eventId, state, Environment.ProcessId);
 }
 
 static WebApplication BuildApplication(WebApplicationBuilder builder)
@@ -296,6 +305,8 @@ static void RegisterServices(WebApplicationBuilder builder)
     builder.Services.AddTransient<FriendshipService>();
     builder.Services.AddSingleton<FriendshipNotificationService>();
     builder.Services.AddMatchLifecycleServices();
+    builder.Services.AddSingleton<Func<Guid, bool>>(services =>
+        services.GetRequiredService<InMemoryMatchSessionStarter>().HasResultExpired);
     builder.Services.AddSingleton<LobbyMatchActivation>();
     builder.Services.AddSingleton<LobbyGameOperations>();
     builder.Services.AddSingleton<LobbyLifecycle>();
