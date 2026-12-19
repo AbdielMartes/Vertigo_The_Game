@@ -1,4 +1,6 @@
+using System;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.UI.Utilities.Audio;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
@@ -11,6 +13,8 @@ public sealed record MatchBoardContext(
     PlayerSession Session,
     UiNavigationContext Ui)
 {
+    internal Action<AudioCue>? PlaySound { get; init; }
+
     public ActiveServerConnection? ServerConnection { get; init; }
 
     public ITextLocalizer Text => Ui.Services.Text;

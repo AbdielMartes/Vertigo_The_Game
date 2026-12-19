@@ -214,7 +214,8 @@ static void LogoutQuietly(ServiceProvider provider)
     {
         provider.GetRequiredService<ISessionCoordinator>().Logout();
     }
-    catch (CommunicationException)
+    catch (CommunicationException ex)
     {
+        Console.Error.WriteLine(Describe(nameof(LogoutQuietly), ex));
     }
 }

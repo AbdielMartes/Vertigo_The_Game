@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Recovery;
@@ -9,6 +10,25 @@ namespace Vertigo.Server.Game.Tests.Matches;
 public sealed class LegacyMatchRecoveryTests
 {
     private const string DirectoryName = "0bc723ac4e2648e09214b8fa756da18d";
+
+    [Fact]
+    public void Recover_LegacyGuestJournal_LeavesNoRecoverableMatch()
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory("vertigo-replay-");
+        try
+        {
+            CopyJournal(root.FullName);
+            using RecoveryDirectory recovery = new(root.FullName);
+
+            InMemoryMatchSessionStarter game = new(new FixedClock(), recovery);
+
+            Assert.Empty(game.GetRecoveredMatches());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public void Recover_LegacyJournalPrefix_MatchesMatchId()
@@ -188,28 +208,49 @@ public sealed class LegacyMatchRecoveryTests
             (MatchLifecycleStatus Status, long Revision) Lifecycle) Second,
         int EventCount, byte[] OriginalStart, byte[] RecoveredStart) ReadReplays()
     {
-        const string Format = "matches-v1";
-        string source = Path.Combine(AppContext.BaseDirectory, "Fixtures", Format, DirectoryName);
         DirectoryInfo root = Directory.CreateTempSubdirectory("vertigo-replay-");
         try
         {
-            string target = Path.Combine(root.FullName, Format, DirectoryName);
-            Directory.CreateDirectory(target);
-            foreach (string file in Directory.EnumerateFiles(source))
-            {
-                File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
-            }
-
+            string target = CopyJournal(root.FullName);
+            string start = Path.Combine(target, "start.json");
+            UseRegisteredPlayers(start);
+            byte[] original = File.ReadAllBytes(start);
             var first = Replay(root.FullName);
             var second = Replay(root.FullName);
             return (first, second, Directory.EnumerateFiles(target, "*.event.json").Count(),
-                File.ReadAllBytes(Path.Combine(source, "start.json")),
-                File.ReadAllBytes(Path.Combine(target, "start.json")));
+                original, File.ReadAllBytes(start));
         }
         finally
         {
             root.Delete(recursive: true);
         }
+    }
+
+    private static string CopyJournal(string root)
+    {
+        const string Format = "matches-v1";
+        string source = Path.Combine(AppContext.BaseDirectory, "Fixtures", Format, DirectoryName);
+        string target = Path.Combine(root, Format, DirectoryName);
+        Directory.CreateDirectory(target);
+        foreach (string file in Directory.EnumerateFiles(source))
+        {
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
+        }
+
+        return target;
+    }
+
+    private static void UseRegisteredPlayers(string start)
+    {
+        // Keep the original guest fixture intact and exercise board recovery with only eligible players.
+        JsonNode header = TestValue.Require(JsonNode.Parse(File.ReadAllText(start)));
+        JsonArray members = TestValue.Require(header["Lobby"]?["Members"]?.AsArray());
+        foreach (JsonNode? member in members)
+        {
+            TestValue.Require(member)["IsGuest"] = false;
+        }
+
+        File.WriteAllText(start, header.ToJsonString());
     }
 
     private static (MatchCreation Creation, Guid[] ActivePlayers, MatchObservation Board, MatchPrivateHand[] Hands,

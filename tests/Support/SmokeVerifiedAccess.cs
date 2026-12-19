@@ -23,11 +23,11 @@ internal static class SmokeVerifiedAccess
         ClientResult<bool> registration = Register(accounts, credentials);
         if (!registration.IsSuccess || !registration.Value)
         {
-            throw new InvalidOperationException("The registered Smoke account could not be created.");
+            throw new InvalidOperationException($"Smoke registration did not complete ({registration}).");
         }
 
-        return Login(sessions, credentials).Value
-            ?? throw new InvalidOperationException("The registered Smoke account could not sign in.");
+        ClientResult<UserSession> login = Login(sessions, credentials);
+        return login.Value ?? throw new InvalidOperationException($"Smoke sign-in did not complete ({login}).");
     }
 
     internal static ClientResult<bool> Register(IAccountClient accounts, LoginCredentials credentials)
@@ -85,8 +85,9 @@ internal static class SmokeVerifiedAccess
 
     private static string ReadCode(HttpClient mailpit, string email, HashSet<string> seen)
     {
-        string id = ReadMessageIds(mailpit, email).First(value => !seen.Contains(value));
-        using JsonDocument message = JsonDocument.Parse(mailpit.GetStringAsync($"/api/v1/message/{id}")
+        using CancellationTokenSource deadline = new(Deadline);
+        string id = WaitForMessage(mailpit, email, seen, deadline.Token);
+        using JsonDocument message = JsonDocument.Parse(mailpit.GetStringAsync($"/api/v1/message/{id}", deadline.Token)
             .GetAwaiter().GetResult());
         string body = message.RootElement.GetProperty("Text").GetString() ?? string.Empty;
         Match code = Regex.Match(body.ReplaceLineEndings("\n"), @"(?m)^[0-9]{6}$", RegexOptions.CultureInvariant,
@@ -95,11 +96,29 @@ internal static class SmokeVerifiedAccess
             "Mailpit did not receive a verification code.");
     }
 
-    private static HashSet<string> ReadMessageIds(HttpClient mailpit, string email)
+    private static string WaitForMessage(HttpClient mailpit, string email, HashSet<string> seen,
+        CancellationToken cancellationToken)
+    {
+        string? id = null;
+        while (id is null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            id = ReadMessageIds(mailpit, email, cancellationToken).FirstOrDefault(value => !seen.Contains(value));
+            if (id is null)
+            {
+                Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).GetAwaiter().GetResult();
+            }
+        }
+
+        return id;
+    }
+
+    private static HashSet<string> ReadMessageIds(HttpClient mailpit, string email,
+        CancellationToken cancellationToken = default)
     {
         string query = Uri.EscapeDataString($"to:{email}");
-        using JsonDocument messages = JsonDocument.Parse(mailpit.GetStringAsync($"/api/v1/search?query={query}")
-            .GetAwaiter().GetResult());
+        using JsonDocument messages = JsonDocument.Parse(
+            mailpit.GetStringAsync($"/api/v1/search?query={query}", cancellationToken).GetAwaiter().GetResult());
         return messages.RootElement.GetProperty("messages").EnumerateArray()
             .Select(message => message.GetProperty("ID").GetString() ?? string.Empty).ToHashSet(StringComparer.Ordinal);
     }

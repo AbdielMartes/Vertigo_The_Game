@@ -20,13 +20,17 @@
             </DockPanel>
             <Border Classes="vertigo-card">
                 <StackPanel Spacing="{DynamicResource Space16}">
-                    <TextBlock Classes="vertigo-section" Text="{Binding LanguageText}"/>
+                    <TextBlock Classes="vertigo-section" Text="{Binding GeneralText}"/>
+                    <TextBlock Classes="vertigo-label" Text="{Binding LanguageText}"/>
                     <ComboBox AutomationProperties.Name="{Binding LanguageText}" Classes="vertigo-input"
                               HorizontalAlignment="Stretch" SelectedIndex="{Binding LanguageIndex, Mode=TwoWay}"
                               TabIndex="1">
                         <ComboBoxItem Content="{Binding SpanishText}"/>
                         <ComboBoxItem Content="{Binding EnglishText}"/>
                     </ComboBox>
+                    <CheckBox IsChecked="{Binding IsFullScreen, Mode=TwoWay}" Content="{Binding FullScreenText}"/>
+                    <Button Classes="vertigo-button neutral" HorizontalAlignment="Left"
+                            Command="{Binding ResetGeneralCommand}" Content="{Binding ResetGeneralText}"/>
                     <Button Classes="vertigo-button primary" HorizontalAlignment="Right" TabIndex="2"
                             Command="{Binding SaveCommand}" Content="{Binding SaveText}"/>
                     <ContentControl AutomationProperties.LiveSetting="Assertive"
@@ -35,6 +39,27 @@
                                                Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                         <TextBlock Classes="vertigo-message-text" Text="{Binding ErrorMessage}"/>
                     </ContentControl>
+                </StackPanel>
+            </Border>
+            <Border Classes="vertigo-card">
+                <views:AudioVolumeSettings/>
+            </Border>
+            <Border Classes="vertigo-card">
+                <StackPanel Spacing="{DynamicResource Space8}">
+                    <TextBlock Classes="vertigo-section" Text="{Binding NotificationText}"/>
+                    <CheckBox IsChecked="{Binding OwnTurnSound, Mode=TwoWay}" Content="{Binding OwnTurnText}"/>
+                    <CheckBox IsChecked="{Binding FriendRequestSound, Mode=TwoWay}"
+                              Content="{Binding FriendRequestText}"/>
+                    <CheckBox IsChecked="{Binding LobbyInvitationSound, Mode=TwoWay}"
+                              Content="{Binding LobbyInvitationText}"/>
+                </StackPanel>
+            </Border>
+            <Border Classes="vertigo-card">
+                <StackPanel Spacing="{DynamicResource Space8}">
+                    <TextBlock Classes="vertigo-section" Text="{Binding ConnectionText}"/>
+                    <TextBlock IsVisible="{Binding Connection.IsVerified}" Text="{Binding Connection.ActiveText}"
+                               TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding ConnectionAccessText}" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
             <views:AccountSecurityView DataContext="{Binding Security}"/>

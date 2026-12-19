@@ -40,9 +40,20 @@ catch (CommunicationException ex)
     await Console.Error.WriteLineAsync($"FAIL TRANSPORT: {ex.GetType().Name}");
     exitCode = 1;
 }
+catch (MatchSmokeCheckException ex)
+{
+    await Console.Error.WriteLineAsync($"FAIL ASSERTION: {ex.Message}");
+    exitCode = 1;
+}
+catch (InvalidOperationException ex) when (ex.TargetSite?.DeclaringType == typeof(SmokeVerifiedAccess))
+{
+    await Console.Error.WriteLineAsync($"FAIL TEST ACCOUNT: {ex.Message}");
+    exitCode = 1;
+}
 catch (Exception ex)
 {
-    await Console.Error.WriteLineAsync($"FAIL UNEXPECTED: {ex.GetType().Name} (0x{ex.HResult:X8})");
+    string? stage = ex.TargetSite?.DeclaringType?.Name;
+    await Console.Error.WriteLineAsync($"FAIL UNEXPECTED: {ex.GetType().Name} (0x{ex.HResult:X8}), {stage}");
     exitCode = 1;
 }
 
@@ -739,7 +750,7 @@ static void VerifyPlacedBoardPlayers(MatchObservation board, UserSession active,
             && player.Username == active.Username)
         && board.Players.Any(player => player.PlayerId == waiting.PlayerId
             && player.Username == waiting.Username),
-        "A board snapshot did not preserve both player names.");
+        "The board read did not preserve both player names.");
 }
 
 static ServiceProvider CreateClient()
@@ -770,6 +781,6 @@ static void Require(bool condition, string message)
 {
     if (!condition)
     {
-        throw new InvalidOperationException(message);
+        throw new MatchSmokeCheckException(message);
     }
 }

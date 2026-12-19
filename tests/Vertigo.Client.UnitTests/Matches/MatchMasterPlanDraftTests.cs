@@ -4,6 +4,9 @@ namespace Vertigo.Client.UnitTests.Matches;
 
 public sealed class MatchMasterPlanDraftTests
 {
+    private static readonly int[] HandMissingModule = [15, 26];
+    private static readonly int[] HandWithModulesOutOfOrder = [20, 15];
+
     [Fact]
     public void TryAppend_ValidModules_ConfirmsTryAppend()
     {
@@ -65,14 +68,6 @@ public sealed class MatchMasterPlanDraftTests
         _ = draft.TryAppend(12, 32);
 
         Assert.Equal(new[] { 15, 24, 32 }, draft.Modules);
-    }
-
-    [Fact]
-    public void TryAppend_DuplicateOrInvalidRise_ConfirmsTryAppend()
-    {
-        MatchMasterPlanDraft draft = new();
-
-        Assert.True(draft.TryAppend(12, 15));
     }
 
     [Fact]
@@ -149,23 +144,6 @@ public sealed class MatchMasterPlanDraftTests
     }
 
     [Fact]
-    public void RemoveLast_QueuedModule_ConfirmsTryAppend()
-    {
-        MatchMasterPlanDraft draft = new();
-
-        Assert.True(draft.TryAppend(12, 15));
-    }
-
-    [Fact]
-    public void RemoveLast_QueuedModule_ConfirmsDraftTryAppend()
-    {
-        MatchMasterPlanDraft draft = new();
-        _ = draft.TryAppend(12, 15);
-
-        Assert.True(draft.TryAppend(12, 24));
-    }
-
-    [Fact]
     public void RemoveLast_QueuedModule_ConfirmsRemoved()
     {
         MatchMasterPlanDraft draft = new();
@@ -215,14 +193,6 @@ public sealed class MatchMasterPlanDraftTests
     }
 
     [Fact]
-    public void IsStillInHand_MissingModule_ConfirmsTryAppend()
-    {
-        MatchMasterPlanDraft draft = new();
-
-        Assert.True(draft.TryAppend(12, 15));
-    }
-
-    [Fact]
     public void IsStillInHand_MissingModule_ConfirmsDraftTryAppend()
     {
         MatchMasterPlanDraft draft = new();
@@ -238,7 +208,7 @@ public sealed class MatchMasterPlanDraftTests
         _ = draft.TryAppend(12, 15);
         _ = draft.TryAppend(12, 20);
 
-        Assert.False(draft.IsStillInHand(new[] { 15, 26 }));
+        Assert.False(draft.IsStillInHand(HandMissingModule));
     }
 
     [Fact]
@@ -248,9 +218,9 @@ public sealed class MatchMasterPlanDraftTests
         _ = draft.TryAppend(12, 15);
         _ = draft.TryAppend(12, 20);
 
-        _ = draft.IsStillInHand(new[] { 15, 26 });
+        _ = draft.IsStillInHand(HandMissingModule);
 
-        Assert.True(draft.IsStillInHand(new[] { 20, 15 }));
+        Assert.True(draft.IsStillInHand(HandWithModulesOutOfOrder));
     }
 
     [Fact]
@@ -260,8 +230,8 @@ public sealed class MatchMasterPlanDraftTests
         _ = draft.TryAppend(12, 15);
         _ = draft.TryAppend(12, 20);
 
-        _ = draft.IsStillInHand(new[] { 15, 26 });
-        _ = draft.IsStillInHand(new[] { 20, 15 });
+        _ = draft.IsStillInHand(HandMissingModule);
+        _ = draft.IsStillInHand(HandWithModulesOutOfOrder);
 
         draft.Clear();
 
@@ -275,8 +245,8 @@ public sealed class MatchMasterPlanDraftTests
         _ = draft.TryAppend(12, 15);
         _ = draft.TryAppend(12, 20);
 
-        _ = draft.IsStillInHand(new[] { 15, 26 });
-        _ = draft.IsStillInHand(new[] { 20, 15 });
+        _ = draft.IsStillInHand(HandMissingModule);
+        _ = draft.IsStillInHand(HandWithModulesOutOfOrder);
 
         draft.Clear();
 

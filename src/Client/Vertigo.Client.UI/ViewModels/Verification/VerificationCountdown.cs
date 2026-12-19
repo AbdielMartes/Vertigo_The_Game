@@ -16,6 +16,8 @@ internal sealed class VerificationCountdown
 
     internal AccessChallenge? Challenge { get; private set; }
     internal bool CanResend => Challenge is { } challenge && EstimatedServerTime >= challenge.ResendAtUtc;
+    internal bool CanTryPreviousCode => Challenge is { } challenge && challenge.ChallengeId != Guid.Empty
+        && EstimatedServerTime < challenge.ExpiresAtUtc;
     internal string Address => Challenge is null ? string.Empty :
         string.Format(CultureInfo.CurrentCulture, _text.Get("Access.Verification.Address"), Challenge.MaskedEmail);
     internal string ExpiryText => Challenge is null ? string.Empty :

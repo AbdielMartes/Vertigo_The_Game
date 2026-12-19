@@ -69,7 +69,8 @@ public sealed partial class AccessViewModel
     public string ExpiryText => _verification.ExpiryText;
     public string ResendStatusText => _verification.ResendText;
 
-    private void ShowChallenge(ClientResult<AccessChallenge> result, (string Username, bool Registration) attempt)
+    private void ShowChallenge(ClientResult<AccessChallenge> result, (string Username, bool Registration) attempt,
+        bool resend = false)
     {
         if (result.IsSuccess && result.Value is AccessChallenge challenge)
         {
@@ -77,9 +78,28 @@ public sealed partial class AccessViewModel
         }
         else
         {
-            ErrorMessage = _errors.FromResult(result,
-                attempt.Registration ? "Access.RegistrationFailed" : "Access.LoginFailed");
+            string fallback = GetChallengeFailureKey(resend, attempt.Registration);
+            ErrorMessage = _errors.FromResult(result, fallback);
         }
+    }
+
+    private string GetChallengeFailureKey(bool resend, bool registration)
+    {
+        string key;
+        if (resend && _verification.CanTryPreviousCode)
+        {
+            key = "Access.Verification.RetryPreviousCode";
+        }
+        else if (resend)
+        {
+            key = "Access.Verification.DeliveryFailed";
+        }
+        else
+        {
+            key = registration ? "Access.RegistrationFailed" : "Access.LoginFailed";
+        }
+
+        return key;
     }
 
     private void SetChallenge(AccessChallenge challenge, string username, bool registration)
@@ -164,7 +184,8 @@ public sealed partial class AccessViewModel
             string username = _verificationUsername;
             bool registration = _registrationVerification;
             await RunAccessAsync(() => _sessions.ResendAccess(challenge.OperationId),
-                result => ShowChallenge(result, (username, registration)), "Access.Verification.DeliveryFailed");
+                result => ShowChallenge(result, (username, registration), resend: true),
+                "Access.Verification.DeliveryFailed");
         }
     }
 

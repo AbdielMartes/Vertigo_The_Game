@@ -111,10 +111,14 @@ internal sealed class DatabaseAvailability : BackgroundService, IDatabaseAvailab
             double? unavailableSeconds = unavailableSince is DateTimeOffset since
                 ? (sample.Observed - since).TotalSeconds : null;
             _lastOutcome = outcome;
-            _logger.Log(sample.IsReady ? LogLevel.Information : LogLevel.Warning, StateChanged,
-                "SQL availability: {Outcome}. Previous: {PreviousOutcome}. SQL number: {SqlNumber}. "
-                + "Unavailable seconds: {UnavailableSeconds}.",
-                outcome, previous, sqlNumber, unavailableSeconds);
+            LogLevel level = sample.IsReady ? LogLevel.Information : LogLevel.Warning;
+            if (_logger.IsEnabled(level))
+            {
+                _logger.Log(level, StateChanged,
+                    "SQL availability: {Outcome}. Previous: {PreviousOutcome}. SQL number: {SqlNumber}. "
+                    + "Unavailable seconds: {UnavailableSeconds}.",
+                    outcome, previous, sqlNumber, unavailableSeconds);
+            }
         }
     }
 

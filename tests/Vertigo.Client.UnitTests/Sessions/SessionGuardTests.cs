@@ -10,6 +10,22 @@ namespace Vertigo.Client.UnitTests.Sessions;
 public sealed class SessionGuardTests
 {
     [Fact]
+    public void Invalidate_CurrentGuestWithRejectedSession_ProvidesGuestAccessMessage()
+    {
+        PlayerSession sessions = new(TimeProvider.System);
+        UserSession guest = PlayerSessionTests.CreateSession("guest-token");
+        guest.IsGuest = true;
+        sessions.SetSession(guest);
+        Navigator navigator = new();
+        navigator.NavigateTo(NavigationPage.Match);
+        SessionGuard guard = new(sessions, navigator, new FakeTransportCleaner());
+
+        guard.Invalidate(sessions.Generation);
+
+        Assert.Equal("Access.GuestSessionEnded", guard.TakeInvalidationMessage());
+    }
+
+    [Fact]
     public void Invalidate_CurrentSession_RejectsIsAuthenticated()
     {
         PlayerSession sessions = new(TimeProvider.System);

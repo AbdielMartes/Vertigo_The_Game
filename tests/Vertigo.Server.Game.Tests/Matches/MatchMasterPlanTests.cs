@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Game.Matches.Models;
@@ -8,6 +9,8 @@ namespace Vertigo.Server.Game.Tests.Matches;
 public sealed class MatchMasterPlanTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
+    private static readonly ReadOnlyCollection<int> PlannedModules =
+        Array.AsReadOnly<int>([42, 48]);
 
     [Fact]
     public void TryUseMasterPlan_ValidChain_MatchesApplied()
@@ -15,7 +18,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         MatchPlacementResult applied = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -29,7 +32,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         MatchPlacementResult repeated = match.TryUseMasterPlan(playerId, plan, Now);
@@ -43,7 +46,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -58,7 +61,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -73,7 +76,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -88,7 +91,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -103,7 +106,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -118,7 +121,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -134,7 +137,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -150,7 +153,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -166,7 +169,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -184,7 +187,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -201,7 +204,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -218,7 +221,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -235,7 +238,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -252,7 +255,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan();
         MatchObservation before = match.ToBoard();
         Guid playerId = before.CurrentTurnPlayerId;
-        MatchMasterPlan plan = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan plan = new(PlannedModules, 1, before.Revision);
 
         _ = match.TryUseMasterPlan(playerId, plan, Now);
         _ = match.TryUseMasterPlan(playerId, plan, Now);
@@ -632,11 +635,10 @@ public sealed class MatchMasterPlanTests
     {
         MatchRecord match = CreateMatchWithEarnedPlan(skipOtherPlayer: true);
         MatchObservation before = match.ToBoard();
-        Guid skippedPlayer = match.Creation.PlayerIds[0];
-        DateTimeOffset deadline = before.PresenceDeadlinesUtc[skippedPlayer];
+        DateTimeOffset playedAt = TestValue.Require(before.TurnDeadlineUtc).AddSeconds(-1);
 
         MatchPlacementResult result = match.TryUseMasterPlan(before.CurrentTurnPlayerId,
-            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), deadline.AddSeconds(-1));
+            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), playedAt);
 
         Assert.Equal(MatchPlacementResult.Applied, result);
     }
@@ -646,11 +648,10 @@ public sealed class MatchMasterPlanTests
     {
         MatchRecord match = CreateMatchWithEarnedPlan(skipOtherPlayer: true);
         MatchObservation before = match.ToBoard();
-        Guid skippedPlayer = match.Creation.PlayerIds[0];
-        DateTimeOffset deadline = before.PresenceDeadlinesUtc[skippedPlayer];
+        DateTimeOffset playedAt = TestValue.Require(before.TurnDeadlineUtc).AddSeconds(-1);
 
         _ = match.TryUseMasterPlan(before.CurrentTurnPlayerId,
-            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), deadline.AddSeconds(-1));
+            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), playedAt);
         MatchObservation after = match.ToBoard();
 
         Assert.Equal(2, after.RoundNumber);
@@ -662,10 +663,10 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan(skipOtherPlayer: true);
         MatchObservation before = match.ToBoard();
         Guid skippedPlayer = match.Creation.PlayerIds[0];
-        DateTimeOffset deadline = before.PresenceDeadlinesUtc[skippedPlayer];
+        DateTimeOffset playedAt = TestValue.Require(before.TurnDeadlineUtc).AddSeconds(-1);
 
         _ = match.TryUseMasterPlan(before.CurrentTurnPlayerId,
-            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), deadline.AddSeconds(-1));
+            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), playedAt);
         MatchObservation after = match.ToBoard();
 
         Assert.Equal(skippedPlayer, after.CurrentTurnPlayerId);
@@ -676,14 +677,13 @@ public sealed class MatchMasterPlanTests
     {
         MatchRecord match = CreateMatchWithEarnedPlan(skipOtherPlayer: true);
         MatchObservation before = match.ToBoard();
-        Guid skippedPlayer = match.Creation.PlayerIds[0];
-        DateTimeOffset deadline = before.PresenceDeadlinesUtc[skippedPlayer];
+        DateTimeOffset playedAt = TestValue.Require(before.TurnDeadlineUtc).AddSeconds(-1);
 
         _ = match.TryUseMasterPlan(before.CurrentTurnPlayerId,
-            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), deadline.AddSeconds(-1));
+            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), playedAt);
         MatchObservation after = match.ToBoard();
 
-        Assert.Equal(deadline, after.TurnDeadlineUtc);
+        Assert.Equal(playedAt.AddSeconds(45), after.TurnDeadlineUtc);
     }
 
     [Fact]
@@ -692,13 +692,13 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan(skipOtherPlayer: true);
         MatchObservation before = match.ToBoard();
         Guid skippedPlayer = match.Creation.PlayerIds[0];
-        DateTimeOffset deadline = before.PresenceDeadlinesUtc[skippedPlayer];
+        DateTimeOffset playedAt = TestValue.Require(before.TurnDeadlineUtc).AddSeconds(-1);
 
         _ = match.TryUseMasterPlan(before.CurrentTurnPlayerId,
-            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), deadline.AddSeconds(-1));
+            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), playedAt);
         MatchObservation after = match.ToBoard();
 
-        Assert.Equal(deadline, after.PresenceDeadlinesUtc[skippedPlayer]);
+        Assert.Equal(after.TurnDeadlineUtc, after.PresenceDeadlinesUtc[skippedPlayer]);
     }
 
     [Fact]
@@ -707,13 +707,13 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = CreateMatchWithEarnedPlan(skipOtherPlayer: true);
         MatchObservation before = match.ToBoard();
         Guid skippedPlayer = match.Creation.PlayerIds[0];
-        DateTimeOffset deadline = before.PresenceDeadlinesUtc[skippedPlayer];
+        DateTimeOffset playedAt = TestValue.Require(before.TurnDeadlineUtc).AddSeconds(-1);
 
         _ = match.TryUseMasterPlan(before.CurrentTurnPlayerId,
-            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), deadline.AddSeconds(-1));
-        _ = match.ToBoard();
+            new MatchMasterPlan(Enumerable.Range(42, 9).ToArray(), 1, before.Revision), playedAt);
+        MatchObservation after = match.ToBoard();
 
-        Assert.Equal(skippedPlayer, match.TryExpireTurn(deadline));
+        Assert.Equal(skippedPlayer, match.TryExpireTurn(TestValue.Require(after.TurnDeadlineUtc)));
     }
 
     private static MatchRecord CreateMatchWithEarnedPlan(bool skipOtherPlayer = false)
@@ -733,7 +733,7 @@ public sealed class MatchMasterPlanTests
         MatchRecord match = new(session, Now, (_ => new MatchDeck(modules), _ => 1, true));
 
         MatchObservation before = match.ToBoard();
-        MatchMasterPlan unavailable = new(new[] { 42, 48 }, 1, before.Revision);
+        MatchMasterPlan unavailable = new(PlannedModules, 1, before.Revision);
         if (match.TryUseMasterPlan(players[1], unavailable, Now) != MatchPlacementResult.MasterPlanRequired)
         {
             throw new InvalidOperationException("The fixture could not prepare an earned master plan.");

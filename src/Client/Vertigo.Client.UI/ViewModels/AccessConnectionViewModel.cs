@@ -42,7 +42,6 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
 
     public event EventHandler? LanguageChanged;
     public event EventHandler? DestinationChanged;
-    public event EventHandler? ConnectionSaved;
 
     public IAsyncRelayCommand ConnectCommand { get; }
     public IAsyncRelayCommand SaveCommand { get; }
@@ -88,33 +87,20 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
     private bool DestinationEdited => Host != _savedHost || Port != _savedPort;
     public bool IsSpanishSelected => _language == "es";
     public bool IsEnglishSelected => _language == "en";
-    public string GeneralText => _ui.Text.Get("Connection.General");
-    public string VerifiedText => _ui.Text.Get("Connection.Verified");
-    public string SaveText => _ui.Text.Get("Connection.SaveSettings");
-    public string CancelText => _ui.Text.Get("Connection.Cancel");
     internal ServerDestination? VerifiedDestination => _connection.Destination;
     public bool IsVerified => VerifiedDestination is not null;
     public bool CanAuthenticate => IsVerified && !_isChangingConnection;
     public bool ShowSetup => !IsVerified;
     public bool HostExternallyManaged => _externalHost is not null;
     public bool PortExternallyManaged => _externalPort is not null;
-    public bool IsExternallyManaged => HostExternallyManaged || PortExternallyManaged;
 
     public string SettingsText => _ui.Text.Get("Settings.Title");
-    public string LanguageText => _ui.Text.Get("Settings.Language");
-    public string SpanishText => _ui.Text.Get("Connection.Spanish");
-    public string EnglishText => _ui.Text.Get("Connection.English");
-    public string ServerText => _ui.Text.Get("Connection.Server");
-    public string HostText => _ui.Text.Get("Connection.Host");
-    public string PortText => _ui.Text.Get("Connection.Port");
-    public string TlsText => _ui.Text.Get("Connection.Tls");
     public string SetupText => _ui.Text.Get("Connection.Setup");
-    public string OpenText => _ui.Text.Get("Connection.Open");
-    public string ConnectText => _ui.Text.Get("Connection.Check");
-    public string ExternalText => _ui.Text.Get("Connection.External");
-    public string CheckingText => _ui.Text.Get("Connection.Checking");
-    public string CancelCheckText => _ui.Text.Get("Connection.CancelCheck");
-    public string UseLocalText => _ui.Text.Get("Connection.UseLocal");
+
+    internal void RefreshLocalization()
+    {
+        OnPropertyChanged(string.Empty);
+    }
 
     public string ActiveText => _connection.Destination is { } address
         ? string.Format(CultureInfo.CurrentUICulture, _ui.Text.Get("Connection.Active"), address) : string.Empty;
@@ -420,7 +406,6 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
             {
                 _savedLanguage = _language;
                 ApplySavedLanguage();
-                ConnectionSaved?.Invoke(this, EventArgs.Empty);
             }
             else
             {
@@ -490,10 +475,6 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
             }
 
             ApplySavedLanguage();
-            if (revision == _revision)
-            {
-                ConnectionSaved?.Invoke(this, EventArgs.Empty);
-            }
         }
         else if (revision == _revision)
         {
@@ -585,8 +566,7 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
         FailureKind failure = CommunicationFailureClassifier.Classify(ex);
         if (failure == FailureKind.Unexpected)
         {
-            Exception cause = ex.GetBaseException();
-            ClientDiagnostics.Log.UnexpectedFailure(operation, cause.GetType().Name, cause.HResult);
+            ClientDiagnostics.Log.RecordUnexpectedFailure(operation, ex);
         }
 
         return failure;

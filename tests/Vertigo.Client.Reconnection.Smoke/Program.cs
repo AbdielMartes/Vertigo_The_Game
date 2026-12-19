@@ -205,10 +205,8 @@ static void LogoutQuietly(ServiceProvider services)
     {
         services.GetRequiredService<ISessionCoordinator>().Logout();
     }
-    catch (CommunicationException)
+    catch (Exception ex) when (ex is CommunicationException or TimeoutException)
     {
-    }
-    catch (TimeoutException)
-    {
+        Console.Error.WriteLine(Describe(nameof(LogoutQuietly), ex));
     }
 }

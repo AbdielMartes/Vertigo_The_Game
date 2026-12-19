@@ -9,6 +9,9 @@ public sealed class MatchTurn
     [DataMember(EmitDefaultValue = false)]
     public int? RoundNumber { get; set; }
 
+    [DataMember(EmitDefaultValue = false)]
+    public int? TotalRounds { get; set; }
+
     [DataMember]
     public Guid CurrentTurnPlayerId { get; set; }
 

@@ -74,17 +74,14 @@ public sealed class DeviceTrustStore
 
     private T? Run<T>(Func<IDeviceVault, T> operation)
     {
-        T? result = default;
+        T? result;
         try
         {
-            if (_vault is not null)
-            {
-                result = operation(_vault);
-            }
+            result = _vault is null ? default : operation(_vault);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or ExternalException)
         {
-            return default;
+            result = default;
         }
 
         return result;

@@ -666,9 +666,9 @@ public sealed class MatchSyncLongGameNetTcpTests
         await DisconnectObserverAsync(players.Host, players.All[1], match);
         Leave(players.Host, match);
         LobbyService lobby = server.Services.GetRequiredService<LobbyService>();
-        clock.Now = clock.Now.AddSeconds(30);
+        clock.Now = clock.Now.AddSeconds(45);
         lobby.ProcessExpiredMatchTurns();
-        clock.Now = clock.Now.AddSeconds(30);
+        clock.Now = clock.Now.AddSeconds(45);
 
         lobby.ProcessExpiredMatchTurns();
         CompletedMatch completed = server.Services.GetRequiredService<ICompletedMatchSource>()
@@ -1103,7 +1103,7 @@ public sealed class MatchSyncLongGameNetTcpTests
 
             _ = (await database.MatchHistory.SingleAsync()).MatchId;
 
-            Assert.Equal(first, source.GetPendingResults(16).First().MatchId);
+            Assert.Equal(first, source.GetPendingResults(16)[0].MatchId);
         }
         finally
         {
@@ -1255,7 +1255,7 @@ public sealed class MatchSyncLongGameNetTcpTests
 
             _ = await database.MatchHistory.CountAsync();
 
-            Assert.Equal(first, source.GetPendingResults(16).First().MatchId);
+            Assert.Equal(first, source.GetPendingResults(16)[0].MatchId);
         }
         finally
         {
@@ -1576,7 +1576,7 @@ public sealed class MatchSyncLongGameNetTcpTests
     {
         ResultRecovery trace = await ReadResultRecoveryAsync();
 
-        Assert.Equal(trace.Original.Host.PlayerId, trace.Original.Pending[0].Players.First().PlayerId);
+        Assert.Equal(trace.Original.Host.PlayerId, trace.Original.Pending[0].Players[0].PlayerId);
     }
 
     [Fact]
@@ -1585,7 +1585,7 @@ public sealed class MatchSyncLongGameNetTcpTests
         ResultRecovery trace = await ReadResultRecoveryAsync();
 
         Assert.Equal(trace.Original.Board.WinnerIds.Contains(trace.Original.Host.PlayerId),
-            trace.Original.Pending[0].Players.First().IsWinner);
+            trace.Original.Pending[0].Players[0].IsWinner);
     }
 
     [Fact]
@@ -1596,7 +1596,7 @@ public sealed class MatchSyncLongGameNetTcpTests
         int floors = trace.Original.Board.RoundSummaries.SelectMany(round => round.Players)
             .Where(player => player.PlayerId == trace.Original.Host.PlayerId).Sum(player => player.FloorsBuilt);
 
-        Assert.Equal(floors, trace.Original.Pending[0].Players.First().FloorsBuilt);
+        Assert.Equal(floors, trace.Original.Pending[0].Players[0].FloorsBuilt);
     }
 
     [Fact]
@@ -1680,10 +1680,12 @@ public sealed class MatchSyncLongGameNetTcpTests
         Assert.Equal(expected, trace.ReplayedWrite.WinningHeight);
     }
 
-    [Fact]
-    public async Task FinishedMatch_UnacknowledgedResult_DoesNotCountDuplicateMatchAfterReplay()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FinishedMatch_UnacknowledgedResult_DoesNotCountDuplicateMatchAfterReplay(bool damagedMarker)
     {
-        ResultRecovery trace = await ReadResultRecoveryAsync();
+        ResultRecovery trace = await ReadResultRecoveryAsync(damagedMarker);
 
         Assert.Equal(1, trace.ReplayedWrite.MatchesPlayed);
     }
@@ -1718,7 +1720,7 @@ public sealed class MatchSyncLongGameNetTcpTests
     {
         ResultRecovery trace = await ReadResultRecoveryAsync();
 
-        Assert.Equal(trace.Replayed[0].Players.First().FloorsBuilt, trace.Ranking.Entries[0].FloorsBuilt);
+        Assert.Equal(trace.Replayed[0].Players[0].FloorsBuilt, trace.Ranking.Entries[0].FloorsBuilt);
     }
 
     [Fact]
@@ -1726,7 +1728,7 @@ public sealed class MatchSyncLongGameNetTcpTests
     {
         ResultRecovery trace = await ReadResultRecoveryAsync();
 
-        Assert.Equal(trace.Replayed[0].Players.First().IsWinner ? 1 : 0, trace.Ranking.Entries[0].MatchesWon);
+        Assert.Equal(trace.Replayed[0].Players[0].IsWinner ? 1 : 0, trace.Ranking.Entries[0].MatchesWon);
     }
 
     [Fact]
@@ -1750,7 +1752,7 @@ public sealed class MatchSyncLongGameNetTcpTests
     {
         ResultRecovery trace = await ReadResultRecoveryAsync();
 
-        Assert.Equal(trace.Replayed[0].Players.First().HighestSkyscraper, trace.Ranking.HighestSkyscraper);
+        Assert.Equal(trace.Replayed[0].Players[0].HighestSkyscraper, trace.Ranking.HighestSkyscraper);
     }
 
     [Fact]
@@ -1761,40 +1763,59 @@ public sealed class MatchSyncLongGameNetTcpTests
         Assert.Equal(0, trace.AfterAcknowledgment);
     }
 
-    [Fact]
-    public async Task FinishedMatch_UnacknowledgedResult_KeepsAcknowledgmentAfterRestart()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FinishedMatch_UnacknowledgedResult_KeepsAcknowledgmentAfterRestart(bool damagedMarker)
     {
-        ResultRecovery trace = await ReadResultRecoveryAsync();
+        ResultRecovery trace = await ReadResultRecoveryAsync(damagedMarker);
 
         Assert.Equal(0, trace.AfterAcknowledgmentAndRestart);
     }
 
-    private static async Task<ResultRecovery> ReadResultRecoveryAsync()
+    [Fact]
+    public async Task FinishedMatch_AcknowledgmentWriteFails_KeepsPendingResult()
+    {
+        ResultRecovery trace = await ReadResultRecoveryAsync(blockAcknowledgment: true);
+
+        Assert.Equal(1, trace.AfterAcknowledgment);
+    }
+
+    private static async Task<ResultRecovery> ReadResultRecoveryAsync(bool damagedMarker = false,
+        bool blockAcknowledgment = false)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        FixedClock clock = new(DateTimeOffset.UtcNow);
         await using SqliteConnection database = new("Data Source=:memory:");
         await database.OpenAsync();
         try
         {
-            PreparedResult original = await FinishAndRecordAsync(database, directory.FullName);
+            PreparedResult original = await FinishAndRecordAsync(database, directory.FullName, clock);
+            if (damagedMarker)
+            {
+                string matchPath = Path.Combine(directory.FullName, "matches-v1",
+                    original.Pending[0].MatchId.ToString("N"));
+                string marker = Path.Combine(matchPath, "statistics-recorded.json");
+                File.WriteAllText(marker, "tru");
+            }
             CompletedMatch[] pending;
             ResultWrite replayedWrite;
             RankingRead ranking;
             int remaining;
             using (RecoveryDirectory journal = new(directory.FullName))
-            await using (LobbyHarness restarted = await LobbyHarness.StartAsync(database, journal))
+            await using (LobbyHarness restarted = await LobbyHarness.StartAsync(database, journal, clock))
             {
                 ICompletedMatchSource source = restarted.Services.GetRequiredService<ICompletedMatchSource>();
                 pending = source.GetPendingResults(16).ToArray();
                 CompletedMatch replayed = pending.First();
                 replayedWrite = await RecordResultsAsync(restarted, replayed, failFirstWrite: false);
                 ranking = await ReadRankingAsync(restarted, original.Host.Token);
-                source.AcknowledgeResult(replayed.MatchId);
+                AcknowledgeResult(source, directory.FullName, replayed.MatchId, blockAcknowledgment);
                 remaining = source.GetPendingResults(16).Count;
             }
 
             using RecoveryDirectory acknowledged = new(directory.FullName);
-            await using LobbyHarness finalHost = await LobbyHarness.StartAsync(database, acknowledged);
+            await using LobbyHarness finalHost = await LobbyHarness.StartAsync(database, acknowledged, clock);
             int afterRestart = finalHost.Services.GetRequiredService<ICompletedMatchSource>()
                 .GetPendingResults(16).Count;
             return new ResultRecovery
@@ -1813,10 +1834,37 @@ public sealed class MatchSyncLongGameNetTcpTests
         }
     }
 
-    private static async Task<PreparedResult> FinishAndRecordAsync(SqliteConnection database, string directory)
+    private static void AcknowledgeResult(ICompletedMatchSource source, string root, Guid id, bool block)
+    {
+        if (!block)
+        {
+            source.AcknowledgeResult(id);
+            return;
+        }
+
+        string path = Path.Combine(root, "matches-v1", id.ToString("N"), "statistics-recorded.json.pending");
+        Directory.CreateDirectory(path);
+        bool isWriteBlocked = false;
+        try
+        {
+            source.AcknowledgeResult(id);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            isWriteBlocked = true;
+        }
+
+        if (!isWriteBlocked)
+        {
+            throw new InvalidOperationException("The acknowledgment fixture did not block the write.");
+        }
+    }
+
+    private static async Task<PreparedResult> FinishAndRecordAsync(SqliteConnection database, string directory,
+        TimeProvider clock)
     {
         using RecoveryDirectory journal = new(directory);
-        await using LobbyHarness server = await LobbyHarness.StartAsync(database, journal);
+        await using LobbyHarness server = await LobbyHarness.StartAsync(database, journal, clock);
         using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
         MatchIdentity match = players.StartMatch();
         AuthenticatedSession host = players.Host.Session;
@@ -2042,6 +2090,102 @@ public sealed class MatchSyncLongGameNetTcpTests
         };
     }
 
+    [Fact]
+    public async Task PlayTurn_WhenFirstReceiptIsDiscarded_RepeatedRequestDoesNotAdvanceAgain()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using PlayerChannels players = new(server, 2);
+        MatchIdentity match = players.StartMatch();
+        MatchObservation before = players.Host.Channel.ReadBoard(match.LobbyCode, players.Host.Session.Token);
+        PlayerChannel active = players.For(before.CurrentTurnPlayerId);
+        MatchPrivateHand hand = active.Channel.GetMatchPrivateHand(match.LobbyCode, active.Session.Token);
+
+        _ = SendTurn(active, match.LobbyCode, before, hand);
+        long accepted = players.Host.Channel.ReadBoard(match.LobbyCode, players.Host.Session.Token).Revision;
+        if (accepted <= before.Revision)
+        {
+            throw new InvalidOperationException("The first action did not advance the board.");
+        }
+
+        _ = Record.Exception(() => SendTurn(active, match.LobbyCode, before, hand));
+        long retried = players.Host.Channel.ReadBoard(match.LobbyCode, players.Host.Session.Token).Revision;
+
+        Assert.Equal(accepted, retried);
+    }
+
+    [Fact]
+    public async Task UseMatchMasterPlan_EarnedChain_CommitsTheWholeSequenceOverNetTcp()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+
+        var (expected, applied) = PlayEarnedPlan(server);
+
+        Assert.Equal(expected, applied);
+    }
+
+    private static (int[] Expected, int[] Applied) PlayEarnedPlan(LobbyHarness server)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            using PlayerChannels players = new(server, 2, CreateRegisteredSession(server));
+            MatchIdentity match = players.StartMatch();
+            if (TryPlayEarnedPlan(players, match) is { } confirmed)
+            {
+                return confirmed;
+            }
+        }
+
+        throw new InvalidOperationException("No earned master plan could be played in the lab matches.");
+    }
+
+    private static (int[] Expected, int[] Applied)? TryPlayEarnedPlan(PlayerChannels players, MatchIdentity match)
+    {
+        string code = match.LobbyCode;
+        MatchObservation board = players.Host.Channel.ReadBoard(code, players.Host.Session.Token);
+        (int[] Expected, int[] Applied)? result = null;
+        for (int turn = 0; turn < 300 && board.EndReason == MatchEndReason.None; turn++)
+        {
+            PlayerChannel active = players.For(board.CurrentTurnPlayerId);
+            string token = active.Session.Token;
+            MatchPrivateHand hand = active.Channel.GetMatchPrivateHand(code, token);
+            var chain = FindPlan(board, hand);
+            if (chain.Pile > 0)
+            {
+                result = RecordPlanOverNetTcp(active, code, board, chain);
+                break;
+            }
+
+            board = PlayTurn(active, code, board);
+        }
+
+        return result;
+    }
+
+    private static (int Pile, int First, int Second) FindPlan(MatchObservation board, MatchPrivateHand hand)
+    {
+        return hand.MasterPlans == 0 ? default : (from tower in board.Piles
+            from first in hand.Cards
+            from second in hand.Cards
+            where tower.TopCardNumber is int top && MatchPlacementRules.IsValid(top, first)
+                && MatchPlacementRules.IsValid(first, second)
+            select (tower.Position, first, second)).FirstOrDefault();
+    }
+
+    private static (int[] Expected, int[] Applied) RecordPlanOverNetTcp(PlayerChannel player, string code,
+        MatchObservation board, (int Pile, int First, int Second) chain)
+    {
+        int[] expected = [chain.First, chain.Second];
+        string token = player.Session.Token;
+        MatchActionReceipt receipt = player.Channel.UseMatchMasterPlan(new MatchMasterPlanRequest
+        {
+            LobbyCode = code, SessionToken = token, PilePosition = chain.Pile,
+            CardNumbers = [.. expected], ExpectedRevision = board.Revision
+        });
+        MatchBoardMove applied = player.Channel.ReadBoard(code, token).RecentMoves.Single(move =>
+            move.Revision == receipt.Revision && move.ActionKind == MatchBoardActionKind.MasterPlan);
+        return (expected, applied.CardNumbers.ToArray());
+    }
+
     private static MatchObservation PlayTurn(PlayerChannel active, string lobbyCode, MatchObservation board)
     {
         return PlayTurnWithReceipt(active, lobbyCode, board).Board;
@@ -2052,6 +2196,21 @@ public sealed class MatchSyncLongGameNetTcpTests
     {
         string token = active.Session.Token;
         MatchPrivateHand hand = active.Channel.GetMatchPrivateHand(lobbyCode, token);
+        MatchActionReceipt receipt = SendTurn(active, lobbyCode, board, hand);
+        MatchObservation updated = active.Channel.ReadBoard(lobbyCode, token);
+        if (updated.MatchId != receipt.MatchId || updated.Revision != receipt.Revision
+            || updated.Revision <= board.Revision)
+        {
+            throw new InvalidOperationException("The fixture could not advance the match using a valid receipt.");
+        }
+
+        return (updated, receipt);
+    }
+
+    private static MatchActionReceipt SendTurn(PlayerChannel active, string lobbyCode, MatchObservation board,
+        MatchPrivateHand hand)
+    {
+        string token = active.Session.Token;
         (int card, int pile) = (from tower in board.Piles
             from candidate in hand.Cards
             where tower.TopCardNumber is int top && MatchPlacementRules.IsValid(top, candidate)
@@ -2080,14 +2239,7 @@ public sealed class MatchSyncLongGameNetTcpTests
             });
         }
 
-        MatchObservation updated = active.Channel.ReadBoard(lobbyCode, token);
-        if (updated.MatchId != receipt.MatchId || updated.Revision != receipt.Revision
-            || updated.Revision <= board.Revision)
-        {
-            throw new InvalidOperationException("The fixture could not advance the match using a valid receipt.");
-        }
-
-        return (updated, receipt);
+        return receipt;
     }
 
     private sealed class PlayerChannels : IDisposable

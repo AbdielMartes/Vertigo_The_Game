@@ -970,6 +970,33 @@ public sealed class AccessConnectionTests
         Assert.False(access.CanResendCode);
     }
 
+    [Theory]
+    [InlineData(true, "Access.Verification.RetryPreviousCode")]
+    [InlineData(false, "Access.Verification.DeliveryUnconfirmed")]
+    public async Task ResendCode_WhenReplyIsLost_SuggestsPreviousCodeOnlyWhileChallengeIsCurrent(
+        bool isCurrent, string expectedKey)
+    {
+        using Fixture fixture = new("127.0.0.1", "20205");
+        await fixture.View.InitializeAsync();
+        AccessChallenge challenge = Challenge();
+        if (!isCurrent)
+        {
+            challenge.ExpiresAtUtc = challenge.ServerTimeUtc.AddMinutes(-1);
+        }
+        AccessStub sessions = new()
+        {
+            Challenge = challenge,
+            ResendFailure = ClientResult<AccessChallenge>.TechnicalFailure(FailureKind.Timeout)
+        };
+        AccessViewModel access = new(new AccessContext(sessions, new(new Navigator(), fixture.Ui), fixture.Session),
+            new AccountStub(), fixture.View) { Username = "Builder", Password = "Strong1!" };
+
+        await access.LoginCommand.ExecuteAsync(null);
+        await access.ResendCodeCommand.ExecuteAsync(null);
+
+        Assert.Equal(new TextLocalizer().Get(expectedKey), access.ErrorMessage);
+    }
+
     [Fact]
     public async Task Login_ExpiredChallengeAndBusinessFailure_RetainsResendStatusText()
     {
@@ -1937,9 +1964,21 @@ public sealed class AccessConnectionTests
 
         await fixture.View.ConnectCommand.ExecuteAsync(null);
         var entry = diagnostics.Failures.First();
-        _ = nameof(ArgumentException);
+        Assert.DoesNotContain(InternalDetail, string.Join("\n", entry.OfType<string>()), StringComparison.Ordinal);
+    }
 
-        Assert.DoesNotContain(InternalDetail, entry.OfType<string>());
+    [Fact]
+    public async Task Connect_UnexpectedProbeFailure_PreservesSanitizedStack()
+    {
+        using Fixture fixture = new();
+        using ProbeDiagnostics diagnostics = new();
+        fixture.View.Host = "test.example";
+        fixture.Probe.Run = _ => throw new ArgumentException("private probe detail");
+
+        await fixture.View.ConnectCommand.ExecuteAsync(null);
+        var entry = diagnostics.Failures.First();
+
+        Assert.Contains(nameof(AccessConnectionTests), entry[3] as string, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -2111,7 +2150,7 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public async Task ChooseLanguage_NewCulture_MatchesConnectText()
+    public async Task ChooseLanguage_NewCulture_MatchesEnglishConnectionStatus()
     {
         using Fixture fixture = new(saved: new UserSettings { ServerHost = "server.example" });
         CultureInfo previous = CultureInfo.CurrentUICulture;
@@ -2120,7 +2159,7 @@ public sealed class AccessConnectionTests
             fixture.View.ChooseLanguageCommand.Execute("en");
             await fixture.View.SaveCommand.ExecuteAsync(null);
 
-            Assert.Equal("Check connection", fixture.View.ConnectText);
+            Assert.Equal("Offline", fixture.View.StatusText);
         }
         finally
         {
@@ -2129,7 +2168,7 @@ public sealed class AccessConnectionTests
     }
 
     [Fact]
-    public async Task ChooseLanguage_NewCulture_MatchesViewConnectText()
+    public async Task ChooseLanguage_NewCulture_MatchesSpanishConnectionStatus()
     {
         using Fixture fixture = new(saved: new UserSettings { ServerHost = "server.example" });
         CultureInfo previous = CultureInfo.CurrentUICulture;
@@ -2140,7 +2179,7 @@ public sealed class AccessConnectionTests
             fixture.View.ChooseLanguageCommand.Execute("es");
             await fixture.View.SaveCommand.ExecuteAsync(null);
 
-            Assert.Equal("Comprobar conexión", fixture.View.ConnectText);
+            Assert.Equal("Sin conexión", fixture.View.StatusText);
         }
         finally
         {
@@ -3831,7 +3870,7 @@ public sealed class AccessConnectionTests
 
         protected override void OnEventWritten(EventWrittenEventArgs eventArgs)
         {
-            if (eventArgs.EventId == 3105 && eventArgs.Payload is { Count: 3 } payload
+            if (eventArgs.EventId == 3105 && eventArgs.Payload is { Count: 4 } payload
                 && Equals(payload[0], "ProbeCandidateAsync"))
             {
                 Failures.Enqueue(payload.ToArray());
@@ -3890,6 +3929,7 @@ public sealed class AccessConnectionTests
     {
         public AccessChallenge? Challenge { get; init; }
         public AccessChallenge? Replacement { get; init; }
+        public ClientResult<AccessChallenge>? ResendFailure { get; init; }
         public Guid ResentOperation { get; private set; }
         public Guid CancelledOperation { get; private set; }
         public Func<AccessConfirmation, ClientResult<SignInStep>>? Confirm { get; set; }
@@ -3906,7 +3946,7 @@ public sealed class AccessConnectionTests
         public ClientResult<AccessChallenge> ResendAccess(Guid operationId)
         {
             ResentOperation = operationId;
-            return ClientResult<AccessChallenge>.Success(TestValue.Require(Replacement));
+            return ResendFailure ?? ClientResult<AccessChallenge>.Success(TestValue.Require(Replacement));
         }
         public ClientResult<bool> CancelAccess(Guid operationId)
         {

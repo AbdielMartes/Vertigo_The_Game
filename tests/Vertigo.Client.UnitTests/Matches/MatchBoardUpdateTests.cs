@@ -261,7 +261,7 @@ public sealed class MatchBoardUpdateTests
         protected override void OnEventWritten(EventWrittenEventArgs eventArgs)
         {
             if (Environment.CurrentManagedThreadId == _threadId && eventArgs.EventId == 3105
-                && eventArgs.Payload is { Count: 3 } payload && Equals(payload[0], "ApplyMatchUpdate"))
+                && eventArgs.Payload is { Count: 4 } payload && Equals(payload[0], "ApplyMatchUpdate"))
             {
                 Failures.Add(payload);
             }

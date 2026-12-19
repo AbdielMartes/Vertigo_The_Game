@@ -10,11 +10,18 @@ namespace Vertigo.Client.UI.ViewModels;
 
 public sealed partial class MatchResultsViewModel : ViewModelBase
 {
-    private static readonly TimeSpan RoundPreviewDuration = TimeSpan.FromSeconds(7);
+    private static readonly TimeSpan RoundPreviewDuration = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan RoundStartDuration = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan FinalRoundStartDuration = TimeSpan.FromSeconds(3);
     private readonly ITextLocalizer _text;
     private readonly TimeProvider _clock;
     private readonly MatchRoster _roster;
     private long? _roundPreviewStarted;
+    private long? _roundStartAt;
+    private TimeSpan _roundStartDelay;
+    private int _announcedRound;
+    private int? _totalRounds;
+    private bool _showRoundStart;
     private IReadOnlyList<MatchRoundSummary> _roundSummaries = Array.Empty<MatchRoundSummary>();
     private IReadOnlyList<MatchRoundResultRow> _rounds = Array.Empty<MatchRoundResultRow>();
     private MatchRoundResultRow? _selectedRound;
@@ -128,6 +135,16 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     public bool ShowRoundSummary => HasRoundSummaries && !HasFinalResult;
     public bool IsRoundSummaryOpen => ShowRoundSummary && IsExpanded;
     public bool ShowAutomaticRoundPreview => IsRoundSummaryOpen && _roundPreviewStarted.HasValue;
+    public bool ShowRoundStart => _showRoundStart;
+    public bool IsFinalRoundStart => _totalRounds == _announcedRound;
+    public string RoundStartTitle => IsFinalRoundStart ? _text.Get("Match.RoundStart.Final")
+        : string.Format(_text.Get("Match.RoundStart.Number"), _announcedRound, _totalRounds);
+    public string NextRoundText => _totalRounds.HasValue
+        ? string.Format(_text.Get("Match.RoundStart.Next"), RoundStartTitle) : string.Empty;
+    public string RoundHeightText => _text.Get("Match.RoundStart.Height");
+    public string RoundBonusText => _text.Get("Match.RoundStart.Bonus");
+    public IReadOnlyList<MatchRoundStandingRow> PreviewStandings =>
+        _rounds.Count > 0 && _rounds[^1] is { } round ? BuildRoundStandings(round.Scores) : [];
     public bool ShowRoundDetails => IsRoundSummaryOpen && !_roundPreviewStarted.HasValue;
     public bool HasResults => HasRoundSummaries || HasFinalResult;
     public bool HasFinalResult => _endReason != MatchEndReason.None;
@@ -189,7 +206,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
         }
     }
 
-    internal void ApplyGroups(MatchSyncUpdate update, Guid? localPlayerId)
+    internal void ApplyGroups(MatchSyncUpdate update, Guid? localPlayerId, bool announce = true)
     {
         if (update.Players is { } rosterUpdate)
         {
@@ -210,12 +227,18 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
         {
             RefreshStandingsDetails();
         }
-        ShowLatestRoundPreview(newRound);
+        if (announce)
+        {
+            ShowLatestRoundPreview(newRound);
+        }
+
+        UpdateRoundAnnouncement(update.Turn, announce);
 
         OnPropertyChanged(nameof(ShowRoundSummary));
         RefreshRoundPreviewPresentation();
         OnPropertyChanged(nameof(HasResults));
         OnPropertyChanged(nameof(HeaderText));
+        OnPropertyChanged(nameof(PreviewStandings));
     }
 
     public void ToggleRoundSummary()
@@ -240,6 +263,63 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
         {
             IsExpanded = false;
         }
+
+        UpdateRoundStart();
+    }
+
+    private void UpdateRoundAnnouncement(MatchTurn? turn, bool announce)
+    {
+        bool canAnnounce = announce && !HasFinalResult && turn?.IsInfrastructureSuspended != true;
+        if (!canAnnounce)
+        {
+            StopRoundAnnouncements();
+        }
+
+        if (turn?.RoundNumber is int round && round > _announcedRound)
+        {
+            _announcedRound = round;
+            _totalRounds = turn.TotalRounds;
+            if (canAnnounce && _totalRounds.HasValue)
+            {
+                _roundStartAt = _clock.GetTimestamp();
+                _roundStartDelay = ShowAutomaticRoundPreview ? RoundPreviewDuration : TimeSpan.Zero;
+            }
+
+            RefreshRoundStartText();
+        }
+
+        UpdateRoundStart();
+    }
+
+    internal void StopRoundAnnouncements()
+    {
+        _roundStartAt = null;
+        if (ShowAutomaticRoundPreview)
+        {
+            IsExpanded = false;
+        }
+
+        UpdateRoundStart();
+    }
+
+    private void UpdateRoundStart()
+    {
+        bool visible = _roundStartAt is long started && !ShowRoundDetails
+            && IsIntroTime(_clock.GetElapsedTime(started));
+        SetProperty(ref _showRoundStart, visible, nameof(ShowRoundStart));
+    }
+
+    private bool IsIntroTime(TimeSpan elapsed)
+    {
+        TimeSpan duration = IsFinalRoundStart ? FinalRoundStartDuration : RoundStartDuration;
+        return elapsed >= _roundStartDelay && elapsed < _roundStartDelay + duration;
+    }
+
+    private void RefreshRoundStartText()
+    {
+        OnPropertyChanged(nameof(IsFinalRoundStart));
+        OnPropertyChanged(nameof(RoundStartTitle));
+        OnPropertyChanged(nameof(NextRoundText));
     }
 
     internal void Reset()
@@ -249,6 +329,10 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
         _roster.Clear();
         _winnerIds = Array.Empty<Guid>();
         _rewardRound = null;
+        _announcedRound = 0;
+        _totalRounds = null;
+        _roundStartAt = null;
+        UpdateRoundStart();
         _sharedRoundReward = false;
         _roundSummaries = Array.Empty<MatchRoundSummary>();
         BuildRoundOptions(null);
@@ -270,6 +354,9 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     {
         BuildRoundOptions(SelectedRound?.RoundNumber);
         OnPropertyChanged(nameof(HeaderText));
+        RefreshRoundStartText();
+        OnPropertyChanged(nameof(RoundHeightText));
+        OnPropertyChanged(nameof(RoundBonusText));
         OnPropertyChanged(nameof(WinnerText));
         OnPropertyChanged(nameof(ResultTitle));
         OnPropertyChanged(nameof(ResultDetail));
@@ -425,8 +512,13 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
 
     private MatchRoundStandingRow[] BuildRoundStandings()
     {
-        int tallest = SelectedScores.Count == 0 ? 0 : SelectedScores.Max(score => score.FloorsBuilt);
-        return SelectedScores.Select((score, index) => BuildRoundStanding(score, index, tallest)).ToArray();
+        return BuildRoundStandings(SelectedScores);
+    }
+
+    private MatchRoundStandingRow[] BuildRoundStandings(IReadOnlyList<MatchRoundPlayerScore> scores)
+    {
+        int tallest = scores.Count == 0 ? 0 : scores.Max(score => score.FloorsBuilt);
+        return scores.Select((score, index) => BuildRoundStanding(score, index, tallest)).ToArray();
     }
 
     private MatchRoundStandingRow BuildRoundStanding(MatchRoundPlayerScore score, int index, int tallest)
@@ -456,7 +548,11 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     private string GetResultTitleKey()
     {
         string key = "Match.Results.Finished";
-        if (IsAbandonment && !_finalStandings.Any(row => row.IsWinner))
+        if (IsEarlyAbandonment)
+        {
+            key = "Match.Results.Cancelled";
+        }
+        else if (IsAbandonment && !_finalStandings.Any(row => row.IsWinner))
         {
             key = "Match.Results.NoWinner";
         }

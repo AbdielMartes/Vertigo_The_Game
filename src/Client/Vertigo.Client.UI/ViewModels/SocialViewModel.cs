@@ -318,7 +318,9 @@ public sealed partial class SocialViewModel : ViewModelBase, INavigationAware, I
         _isRefreshing = false;
         ResetSubscription();
         ErrorMessage = string.Empty;
-        Friends.Reset(); Blocked.Reset(); Invitations.Reset();
+        Friends.Reset();
+        Blocked.Reset();
+        Invitations.Reset();
     }
 
     public void Dispose()

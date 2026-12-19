@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Internal;
 using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.Game.Matches.Models;
@@ -13,6 +14,7 @@ internal sealed class MatchJournal
     private const string StartFile = "start.json";
     private const string StatisticsFile = "statistics-recorded.json";
     private const string FormatDirectory = "matches-v1";
+    private static readonly EventId InvalidAcknowledgmentEvent = new(2217, "InvalidStatisticsAcknowledgment");
     private readonly string _root;
 
     public MatchJournal(RecoveryDirectory directory)
@@ -21,12 +23,33 @@ internal sealed class MatchJournal
         Directory.CreateDirectory(_root);
     }
 
-    public IEnumerable<Header> ReadStartedMatches()
+    public IEnumerable<Guid> ReadStartedMatchIds()
     {
         return Directory.EnumerateDirectories(_root)
-            .Select(path => Path.Combine(path, StartFile))
-            .Where(File.Exists)
-            .Select(RecoveryDirectory.Read<Header>);
+            .Select(Path.GetFileName)
+            .Where(name => Guid.TryParseExact(name, "N", out Guid id) && id.ToString("N") == name)
+            .Select(name => Guid.ParseExact(name!, "N"));
+    }
+
+    public Header? ReadHeader(Guid matchId)
+    {
+        Header header;
+        try
+        {
+            header = RecoveryDirectory.Read<Header>(Path.Combine(MatchPath(matchId), StartFile));
+        }
+        catch (FileNotFoundException)
+        {
+            // Only the temporary file may exist if the start was interrupted.
+            return null;
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidDataException("Invalid match recovery header.", ex);
+        }
+
+        ValidateHeader(header, matchId);
+        return header;
     }
 
     public void Start(Header header)
@@ -39,17 +62,35 @@ internal sealed class MatchJournal
         RecoveryDirectory.Write(Path.Combine(MatchPath(matchId), EventName(sequence)), commit);
     }
 
-    public bool AreStatisticsRecorded(Guid matchId)
+    public bool AreStatisticsRecorded(Guid matchId, ILogger? logger = null)
     {
-        return File.Exists(Path.Combine(MatchPath(matchId), StatisticsFile));
+        bool isRecorded;
+        try
+        {
+            using FileStream stream = File.OpenRead(Path.Combine(MatchPath(matchId), StatisticsFile));
+            isRecorded = JsonSerializer.Deserialize<bool>(stream);
+            if (!isRecorded)
+            {
+                throw new InvalidDataException("Invalid statistics acknowledgment.");
+            }
+        }
+        catch (FileNotFoundException)
+        {
+            isRecorded = false;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            logger?.LogWarning(InvalidAcknowledgmentEvent, ex,
+                "Ignoring invalid statistics acknowledgment for match {MatchId}.", matchId);
+            isRecorded = false;
+        }
+
+        return isRecorded;
     }
 
     public void AcknowledgeStatistics(Guid matchId)
     {
-        if (!AreStatisticsRecorded(matchId))
-        {
-            RecoveryDirectory.Write(Path.Combine(MatchPath(matchId), StatisticsFile), true);
-        }
+        RecoveryDirectory.Write(Path.Combine(MatchPath(matchId), StatisticsFile), true, overwrite: true);
     }
 
     public IEnumerable<Commit> ReadEvents(Guid matchId)
@@ -63,7 +104,25 @@ internal sealed class MatchJournal
                 throw new InvalidDataException("A match recovery event is missing.");
             }
 
-            yield return RecoveryDirectory.Read<Commit>(path);
+            Commit commit = RecoveryDirectory.Read<Commit>(path);
+            if (commit.Entry?.Action is null)
+            {
+                throw new InvalidDataException("Missing match recovery action.");
+            }
+
+            yield return commit;
+        }
+    }
+
+    private static void ValidateHeader(Header header, Guid matchId)
+    {
+        MatchCreation? session = header.Session;
+        if (session?.MatchId != matchId || session.LobbyInstanceId == Guid.Empty
+            || string.IsNullOrWhiteSpace(session.LobbyCode)
+            || !MatchRecord.HasValidPlayers(session.PlayerIds, session.InitialHostPlayerId)
+            || header.Lobby is { } lobby && (lobby.Members is null || lobby.Members.Any(member => member is null)))
+        {
+            throw new InvalidDataException("Invalid match recovery header.");
         }
     }
 
@@ -76,7 +135,8 @@ internal sealed class MatchJournal
             (true, false) => MatchRules.ExpandedBoard,
             _ => MatchRules.Legacy
         };
-        return new MatchRecord(header.Session, header.Session.CreatedAtUtc, (random.CreateDeck, random.Next, rules))
+        return new MatchRecord(header.Session, header.Session.CreatedAtUtc, (random.CreateDeck, random.Next, rules),
+            header.HasIndependentTurnClock)
         {
             Lobby = header.Lobby
         };
@@ -135,7 +195,7 @@ internal sealed class MatchJournal
         switch (action.Kind)
         {
             case nameof(record.TryLeaveMatch):
-                record.TryLeaveMatch(player, now, ReadOptional<bool>(action) ?? true);
+                record.TryLeaveMatch(player, now, ReadOptional<bool>(action).GetValueOrDefault(true));
                 break;
             case nameof(record.TryExpireTurn):
                 record.TryExpireTurn(now, ReadOptional<DateTimeOffset>(action));
@@ -148,8 +208,9 @@ internal sealed class MatchJournal
             case nameof(record.TryReconnect): record.TryReconnect(player, now); break;
             case nameof(record.TryTransition): record.TryTransition(Read<MatchLifecycleStatus>(action), now); break;
             case nameof(record.PauseForRecovery):
-                record.PauseForRecovery(now, ReadOptional<bool>(action) ?? false);
+                record.PauseForRecovery(now, ReadOptional<bool>(action).GetValueOrDefault());
                 break;
+            case nameof(record.TryInvalidateGuestsForRestart): record.TryInvalidateGuestsForRestart(now); break;
             default: throw new InvalidDataException("Unknown match recovery event.");
         }
     }
@@ -171,6 +232,9 @@ internal sealed class MatchJournal
         public bool HasCurrentRules { get; init; }
         [JsonPropertyName("SpecialActions")]
         public bool HasSpecialActions { get; init; }
+
+        // Headers without this flag replay using the original deadlines.
+        public bool HasIndependentTurnClock { get; init; }
     }
     internal sealed record Action(string Kind, Guid PlayerId, JsonElement? Payload = null);
     internal sealed record Entry(DateTimeOffset Time, Action Action);

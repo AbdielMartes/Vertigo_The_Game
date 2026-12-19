@@ -95,16 +95,21 @@ public sealed class MatchRoundBonusRecoveryTests
             where pile.TopCardNumber is int top && MatchModuleRules.CanPlace(top, card)
             orderby card
             select (pile.Position, card)).FirstOrDefault();
+        MatchJournal.Action action;
         if (legal.Pile > 0)
         {
             JsonElement placement = JsonSerializer.SerializeToElement(
                 new MatchPlacement(legal.Card, legal.Pile, board.Revision));
-            return new MatchJournal.Action(nameof(MatchRecord.TryPlace), player, placement);
+            action = new MatchJournal.Action(nameof(MatchRecord.TryPlace), player, placement);
+        }
+        else
+        {
+            int tower = board.Piles.First(pile => pile.TopCardNumber.HasValue).Position;
+            JsonElement dismantle = JsonSerializer.SerializeToElement(new MatchDismantle(tower, board.Revision));
+            action = new MatchJournal.Action(nameof(MatchRecord.TryDismantle), player, dismantle);
         }
 
-        int tower = board.Piles.First(pile => pile.TopCardNumber.HasValue).Position;
-        JsonElement dismantle = JsonSerializer.SerializeToElement(new MatchDismantle(tower, board.Revision));
-        return new MatchJournal.Action(nameof(MatchRecord.TryDismantle), player, dismantle);
+        return action;
     }
 
     private sealed class FixedClock : TimeProvider

@@ -1064,7 +1064,7 @@ public sealed class MatchViewModelTests
         });
         _ = model.ApplyBoard(new MatchObservation { MatchId = matchId, Revision = 19, RoundNumber = 1 });
 
-        Assert.Equal(1, model.RoundSummaries.First().RoundNumber);
+        Assert.Equal(1, model.RoundSummaries[0].RoundNumber);
     }
 
     [Fact]
@@ -1823,7 +1823,7 @@ public sealed class MatchViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_FinalResult_MatchesExitText()
+    public void ApplyBoard_FinalResult_OffersContinue()
     {
         MatchViewModel model = CreateModel();
         Guid matchId = Guid.NewGuid();
@@ -1836,7 +1836,7 @@ public sealed class MatchViewModelTests
             EndReason = MatchEndReason.Completed
         });
 
-        Assert.Equal("Match.Exit.ReturnHome", model.ExitText);
+        Assert.Equal("Match.Results.Continue", model.ExitText);
     }
 
     [Fact]
@@ -3358,7 +3358,7 @@ public sealed class MatchViewModelTests
 
         model.BeginChatSend();
 
-        Assert.DoesNotContain(changes, state => state.Status.Any());
+        Assert.DoesNotContain(changes, state => state.Status.Length > 0);
     }
 
     [Fact]
@@ -3413,7 +3413,7 @@ public sealed class MatchViewModelTests
         model.ApplyChatSendResult((0, 1), ClientResult<bool>.Success(true));
 
 
-        Assert.DoesNotContain(changes, state => state.Draft.Any());
+        Assert.DoesNotContain(changes, state => state.Draft.Length > 0);
     }
 
     [Fact]
@@ -3453,7 +3453,7 @@ public sealed class MatchViewModelTests
         model.ApplyChatSendResult((0, 1), ClientResult<bool>.Success(true));
 
 
-        Assert.DoesNotContain(changes, state => state.Status.Any());
+        Assert.DoesNotContain(changes, state => state.Status.Length > 0);
     }
 
     [Fact]

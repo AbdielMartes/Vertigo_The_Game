@@ -137,11 +137,12 @@ public sealed class MatchTurnPresentationTests
     }
 
     [Fact]
-    public void ApplyBoardAndHand_LegalCardOnAnotherTower_HasOneHand()
+    public void ApplyBoardAndHand_SinglePrivateModule_MapsOnlyThatModule()
     {
         TurnFixture turn = CreateTurn();
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
-        turn.Model.SelectedCard = Assert.Single(turn.Model.Hand);
+
+        Assert.Equal(new int?[] { 15 }, turn.Model.Hand.Select(card => card.CardNumber));
     }
 
     [Fact]
@@ -362,13 +363,6 @@ public sealed class MatchTurnPresentationTests
     }
 
     [Fact]
-    public void SelectRecycle_EligibleModule_HasOneHand()
-    {
-        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Recycle, [92]);
-        turn.Model.SelectedCard = Assert.Single(turn.Model.Hand);
-    }
-
-    [Fact]
     public void SelectRecycle_EligibleModule_RejectsCanExecute()
     {
         TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Recycle, [92]);
@@ -475,20 +469,6 @@ public sealed class MatchTurnPresentationTests
     [InlineData(0, 5, 90)]
     [InlineData(2, 0, 90)]
     [InlineData(2, 5, 15)]
-    public void SelectRecycle_UnavailableAction_HasOneHand(int uses, int deck, int card)
-    {
-        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Placement, [card]);
-        turn.Hand.RecyclesRemaining = uses;
-        MatchSyncUpdate update = MatchReads.Present(turn.Board, turn.Hand);
-        update.RemainingDeckModules = deck;
-        _ = turn.Model.ApplyMatchUpdate(update, null, null);
-        turn.Model.SelectedCard = Assert.Single(turn.Model.Hand);
-    }
-
-    [Theory]
-    [InlineData(0, 5, 90)]
-    [InlineData(2, 0, 90)]
-    [InlineData(2, 5, 15)]
     public void SelectRecycle_UnavailableAction_MatchesActionStatusText(int uses, int deck, int card)
     {
         TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Placement, [card]);
@@ -526,17 +506,6 @@ public sealed class MatchTurnPresentationTests
         turn.Model.SelectRecycleCommand.Execute(null);
 
         Assert.False(turn.Model.ConfirmSpecialActionCommand.CanExecute(null));
-    }
-
-    [Theory]
-    [InlineData(35)]
-    [InlineData(34)]
-    public void SelectInversion_SelectedModule_HasOneHand(int card)
-    {
-        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Inversion, [card]);
-        turn.Board.Piles[0].TopCardNumber = 40;
-        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
-        turn.Model.SelectedCard = Assert.Single(turn.Model.Hand);
     }
 
     [Theory]
@@ -655,13 +624,6 @@ public sealed class MatchTurnPresentationTests
         _ = turn.Model.AddMasterPlanModuleCommand.CanExecute(null);
 
         Assert.True(turn.Model.IsInversionAvailable);
-    }
-
-    [Fact]
-    public void ApplyBoardAndHand_ChangedRevisionOrConnectionLoss_HasOneHand()
-    {
-        TurnFixture turn = CreateSpecialTurn(MatchAvailableActions.Recycle, [92]);
-        turn.Model.SelectedCard = Assert.Single(turn.Model.Hand);
     }
 
     [Fact]
@@ -1027,15 +989,7 @@ public sealed class MatchTurnPresentationTests
     }
 
     [Fact]
-    public void ApplyBoardAndHand_TurnChangesAndLocalPlayerIsExpelled_HasOneHand()
-    {
-        TurnFixture turn = CreateTurn();
-        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
-        MatchCardRow oldCard = Assert.Single(turn.Model.Hand);
-    }
-
-    [Fact]
-    public void ApplyBoardAndHand_TurnChangesAndLocalPlayerIsExpelled_ConfirmsCanExecute()
+    public void SelectModuleAndTower_DuringOwnTurn_EnablesPlacement()
     {
         TurnFixture turn = CreateTurn();
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
@@ -1195,6 +1149,49 @@ public sealed class MatchTurnPresentationTests
     }
 
     [Fact]
+    public void ApplyMatchUpdate_AwaitingPresenceOffTurn_HidesTheTurnCountdown()
+    {
+        TurnFixture turn = CreateTurn();
+        turn.Board.CurrentTurnPlayerId = turn.Board.Players[1].PlayerId;
+        turn.Board.PresenceDeadlinesUtc[turn.Hand.PlayerId] = ServerTime.AddSeconds(60);
+
+        _ = turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+
+        Assert.False(turn.Model.HasTurnCountdown);
+    }
+
+    [Fact]
+    public void ApplyMatchUpdate_OwnRetryTurn_AllowsConfirmation()
+    {
+        TurnFixture turn = CreateTurn();
+        MatchSyncUpdate update = CreateRetryUpdate(turn);
+
+        _ = turn.Model.ApplyMatchUpdate(update, null, null);
+
+        Assert.True(turn.Model.ShowConfirmPresence);
+    }
+
+    [Fact]
+    public void ApplyMatchUpdate_OwnRetryTurn_ShowsTheFullTurnCountdown()
+    {
+        TurnFixture turn = CreateTurn();
+        MatchSyncUpdate update = CreateRetryUpdate(turn);
+
+        _ = turn.Model.ApplyMatchUpdate(update, null, null);
+
+        Assert.Equal("45", turn.Model.TurnSecondsLabel);
+    }
+
+    private static MatchSyncUpdate CreateRetryUpdate(TurnFixture turn)
+    {
+        turn.Board.TurnDeadlineUtc = ServerTime.AddSeconds(45);
+        turn.Board.PresenceDeadlinesUtc[turn.Hand.PlayerId] = ServerTime.AddSeconds(45);
+        MatchSyncUpdate update = MatchReads.Present(turn.Board, turn.Hand);
+        TestValue.Require(update.Presence).CanConfirmDuringTurn = true;
+        return update;
+    }
+
+    [Fact]
     public void ApplyBoardAndHand_PresenceTransitions_PlayerIdReportsOutcome()
     {
         TurnFixture turn = CreateTurn();
@@ -1237,7 +1234,7 @@ public sealed class MatchTurnPresentationTests
         turn.Hand.Revision = turn.Board.Revision;
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
 
-        Assert.Contains("Match.Presence.Play", turn.Model.PresenceNotice);
+        Assert.Contains("Match.Presence.LegacyPlay", turn.Model.PresenceNotice);
     }
 
     [Fact]
@@ -1326,7 +1323,7 @@ public sealed class MatchTurnPresentationTests
     [InlineData(5L, 23)]
     [InlineData(4L, 15)]
     [InlineData(null, 15)]
-    public void ApplyMatchUpdate_OlderResponse_MatchesCardNumber(
+    public void ApplyMatchUpdate_OlderResponse_PresentsOnlyExpectedPrivateHand(
         long? supersededRevision, int expectedCard)
     {
         TurnFixture turn = CreateTurn();
@@ -1339,27 +1336,7 @@ public sealed class MatchTurnPresentationTests
             ? new MatchSyncCursor { Revision = revision, Instance = Guid.NewGuid() } : null;
         turn.Model.ApplyMatchUpdate(MatchReads.Present(turn.Board, turn.Hand), turn.Clock.GetTimestamp(), previous);
 
-        Assert.Equal(expectedCard, turn.Model.Hand.First().CardNumber);
-    }
-
-    [Theory]
-    [InlineData(5L)]
-    [InlineData(4L)]
-    [InlineData(null)]
-    public void ApplyMatchUpdate_OlderResponse_HasOneHand(
-        long? supersededRevision)
-    {
-        TurnFixture turn = CreateTurn();
-        turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
-        turn.Board.Revision--;
-        turn.Hand.Revision = turn.Board.Revision;
-        turn.Hand.Cards = [23];
-
-        MatchSyncCursor? previous = supersededRevision is long revision
-            ? new MatchSyncCursor { Revision = revision, Instance = Guid.NewGuid() } : null;
-        turn.Model.ApplyMatchUpdate(MatchReads.Present(turn.Board, turn.Hand), turn.Clock.GetTimestamp(), previous);
-
-        Assert.Single(turn.Model.Hand);
+        Assert.Equal(new int?[] { expectedCard }, turn.Model.Hand.Select(card => card.CardNumber));
     }
 
     [Fact]
@@ -1874,6 +1851,7 @@ public sealed class MatchTurnPresentationTests
         turn.Hand.MasterPlans = 1;
         turn.Hand.Cards.Add(22);
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
+        turn.Model.SelectMasterPlanCommand.Execute(null);
         turn.Model.SelectedPile = turn.Model.Piles[1];
 
         foreach (MatchCardRow card in turn.Model.Hand)

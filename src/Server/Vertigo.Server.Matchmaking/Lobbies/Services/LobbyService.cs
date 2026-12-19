@@ -836,8 +836,11 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
     {
         using IServiceScope scope = _scopeFactory.CreateScope();
         ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
-        logger.LogInformation(LobbyLifecycleEvent, "ILobbyService {Operation}: {Result}. Lobby {LobbyInstanceId}.",
-            operation, result, room);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(LobbyLifecycleEvent, "ILobbyService {Operation}: {Result}. Lobby {LobbyInstanceId}.",
+                operation, result, room);
+        }
     }
 
     private void NotifyWaitingDeparture(WaitingDeparture departure, Guid playerId)
@@ -851,14 +854,12 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         _lifecycle.WithdrawInvitations(departure.Preparation.LobbyCode, departure.InvitedIds);
     }
 
-    private MatchBoardChanged? CreateDepartureNotice(LobbyState lobby, Guid? expectedPlayer = null)
+    private MatchBoardChanged? CreateDepartureNotice(LobbyState lobby)
     {
         (long Revision, Guid? PlayerId, MatchBoardActionKind? Kind)? activity = _gameOperations.ReadLatestActivity(
             lobby.MatchId);
         MatchBoardChanged? notice = null;
-        if (activity is { PlayerId: Guid playerId, Kind: MatchBoardActionKind kind }
-            && (expectedPlayer is null || expectedPlayer == playerId
-                || kind == MatchBoardActionKind.TurnSkippedNoMoves))
+        if (activity is { PlayerId: Guid playerId, Kind: MatchBoardActionKind kind })
         {
             notice = new MatchBoardChanged
             {
@@ -963,8 +964,8 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
 
         DateTimeOffset? cutoff = health.ObservedAt == DateTimeOffset.MaxValue ? null : health.ObservedAt;
-        if (health.Available && TryExpireMatchTurn(lobby.MatchId, cutoff) is Guid affectedPlayerId
-            && CreateDepartureNotice(lobby, affectedPlayerId) is { } departure)
+        if (health.Available && TryExpireMatchTurn(lobby.MatchId, cutoff).HasValue
+            && CreateDepartureNotice(lobby) is { } departure)
         {
             notifications.Add((lobby.GetCallbacksExcept(Guid.Empty), departure));
         }

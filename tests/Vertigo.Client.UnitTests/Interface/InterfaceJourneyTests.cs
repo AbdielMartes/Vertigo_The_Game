@@ -1,27 +1,592 @@
+using System.Collections.Concurrent;
+using System.ServiceModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.UI.Controls;
+using Vertigo.Client.UI.Utilities.Audio;
+using Vertigo.Client.UI.Utilities.Settings.Interfaces;
 using Vertigo.Client.UI.Views;
 using Vertigo.Client.UnitTests.Networking;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 using Vertigo.Registration;
+using Vertigo.Testing;
 
 using NavigationPage = Vertigo.Client.Core.Navigation.NavigationPage;
 
 namespace Vertigo.Client.UnitTests.Interface;
 
 [Collection(nameof(ClientNetTcpEnvironment))]
-public sealed class InterfaceJourneyTests
+public sealed partial class InterfaceJourneyTests
 {
     private const string RoomCode = "ABC234";
     private const string Username = "Builder";
     private const string Password = "Fixture1!";
+    private static readonly TimeSpan MatchDeadline = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public async Task MasterPlan_AddAcrossPrivateVotingUpdate_AddsModuleWithOneClick()
+    {
+        bool queued = await ReadAsync(async ui =>
+        {
+            MatchSyncUpdate full = await OpenPlanBoardAsync(ui);
+            ui.Click(ui.Button(ui.Match.SelectMasterPlanCommand));
+            ui.Match.SelectedPile = ui.Match.Piles.Single();
+            ui.Click(ReadHandModule(ui, 15));
+            Button add = ui.Button(ui.Match.AddMasterPlanModuleCommand);
+            add.BringIntoView();
+            ui.Layout();
+            Point point = add.TranslatePoint(new Point(add.Bounds.Width / 2, add.Bounds.Height / 2), ui.Window)
+                ?? throw new InvalidOperationException("The add button is outside the window.");
+            ui.Window.MouseDown(point, MouseButton.Left);
+
+            await PublishPrivateVoteAsync(ui, full);
+            ui.Window.MouseUp(point, MouseButton.Left);
+
+            return ui.Match.Hand.Single().IsInMasterPlan;
+        });
+
+        Assert.True(queued);
+    }
+
+    private static ListBoxItem ReadHandModule(InterfaceSession ui, int number)
+    {
+        return ui.Control<ListBox>("lstMatchHand").GetVisualDescendants().OfType<ListBoxItem>()
+            .Single(item => item.DataContext is Vertigo.Client.UI.ViewModels.Presentation.MatchCardRow card
+                && card.CardNumber == number);
+    }
+
+    [Theory]
+    [InlineData(1280, 720, 1, 2)]
+    [InlineData(1280, 720, 8, 6)]
+    [InlineData(1024, 650, 4, 4)]
+    [InlineData(1024, 650, 8, 6)]
+    public async Task MasterPlan_LargeHandAndRoundNotice_KeepsAllPilesInTheBoard(
+        int width, int height, int piles, int players)
+    {
+        int visible = await ReadAsync(async ui =>
+        {
+            ui.Window.Width = width;
+            ui.Window.Height = height;
+            _ = await OpenPlanBoardAsync(ui, (piles, players), [15, 22, 30, 40, 50, 60, 70, 80, 90, 95]);
+            if (!ui.Control<Border>("pnlRoundStart").IsVisible)
+            {
+                throw new InvalidOperationException("The round notice must be visible during the interaction.");
+            }
+
+            PreparePlan(ui);
+            AddPlanModule(ui, 15);
+            AddPlanModule(ui, 22);
+            ui.Layout();
+
+            return CountVisiblePiles(ui);
+        });
+
+        Assert.Equal(piles, visible);
+    }
+
+    [Fact]
+    public async Task MasterPlan_ClicksValidAndInvalidModules_QueuesOnlyTheLegalChain()
+    {
+        int[] draft = await ReadAsync(async ui =>
+        {
+            _ = await OpenPlanBoardAsync(ui, cards: [15, 22, 95]);
+            PreparePlan(ui);
+
+            AddPlanModule(ui, 15);
+            AddPlanModule(ui, 95);
+            AddPlanModule(ui, 22);
+
+            return ui.Match.Piles.Single().PlanModules.ToArray();
+        });
+
+        Assert.Equal(new[] { 15, 22 }, draft);
+    }
+
+    [Fact]
+    public async Task MasterPlan_FocusingHandModule_DoesNotQueueIt()
+    {
+        int[] draft = await ReadAsync(async ui =>
+        {
+            _ = await OpenPlanBoardAsync(ui, cards: [15, 22]);
+            PreparePlan(ui);
+            ReadHandModule(ui, 15).Focus();
+
+            ui.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+
+            return ui.Match.Piles.Single().PlanModules.ToArray();
+        });
+
+        Assert.Empty(draft);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task MasterPlan_UndoOrCancel_UpdatesTheProvisionalTower(bool cancel, int remaining)
+    {
+        int count = await ReadAsync(async ui =>
+        {
+            _ = await OpenPlanBoardAsync(ui, cards: [15, 22]);
+            PreparePlan(ui);
+            AddPlanModule(ui, 15);
+            AddPlanModule(ui, 22);
+
+            ui.Click(ui.Button(cancel ? ui.Match.CancelMasterPlanCommand : ui.Match.RemoveMasterPlanModuleCommand));
+
+            return ui.Match.Piles.Single().PlanModules.Count;
+        });
+
+        Assert.Equal(remaining, count);
+    }
+
+    [Fact]
+    public async Task MasterPlan_ConfirmTwice_SubmitsExactlyOneCompleteRequest()
+    {
+        string[] requests = await ReadAsync(async ui =>
+        {
+            MatchSyncUpdate full = await OpenPlanBoardAsync(ui, cards: [15, 22]);
+            ConcurrentQueue<string> submitted = new();
+            using ManualResetEventSlim release = new();
+            ui.LobbyClient.OnUseMasterPlan = request => RecordPlan(full.MatchId, request, submitted, release);
+            PreparePlan(ui);
+            AddPlanModule(ui, 15);
+            AddPlanModule(ui, 22);
+
+            SubmitPlanTwice(ui, release);
+            await (ui.Match.PlayMasterPlanCommand.ExecutionTask ?? Task.CompletedTask).WaitAsync(MatchDeadline);
+
+            return submitted.ToArray();
+        });
+
+        Assert.Equal(new[] { "1/1/15,22" }, requests);
+    }
+
+    [Fact]
+    public async Task MasterPlan_SelectingHandModule_DoesNotAddIt()
+    {
+        int[] draft = await ReadAsync(async ui =>
+        {
+            _ = await OpenPlanBoardAsync(ui, cards: [15, 22]);
+            PreparePlan(ui);
+
+            ui.Click(ReadHandModule(ui, 15));
+
+            return ui.Match.Piles.Single().PlanModules.ToArray();
+        });
+
+        Assert.Empty(draft);
+    }
+
+    private static void AddPlanModule(InterfaceSession ui, int number)
+    {
+        ui.Click(ReadHandModule(ui, number));
+        ui.Click(ui.Button(ui.Match.AddMasterPlanModuleCommand));
+    }
+
+    private static void SubmitPlanTwice(InterfaceSession ui, ManualResetEventSlim release)
+    {
+        Button confirm = ui.Button(ui.Match.PlayMasterPlanCommand);
+        try
+        {
+            ui.Click(confirm);
+            ui.Click(confirm);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    private static MatchActionReceipt RecordPlan(Guid matchId, MatchMasterPlanRequest request,
+        ConcurrentQueue<string> submitted, ManualResetEventSlim release)
+    {
+        submitted.Enqueue($"{request.ExpectedRevision}/{request.PilePosition}/{string.Join(',', request.CardNumbers)}");
+        _ = release.Wait(MatchDeadline);
+        return new MatchActionReceipt { MatchId = matchId, Revision = 2 };
+    }
+
+    private static void PreparePlan(InterfaceSession ui)
+    {
+        ui.Click(ui.Button(ui.Match.SelectMasterPlanCommand));
+        ListBox piles = ui.Control<ListBox>("lstMatchPiles");
+        ListBoxItem first = piles.GetVisualDescendants().OfType<ListBoxItem>().First();
+        ui.Click(first);
+    }
+
+    private static int CountVisiblePiles(InterfaceSession ui)
+    {
+        ListBox board = ui.Control<ListBox>("lstMatchPiles");
+        return board.GetVisualDescendants().OfType<ListBoxItem>().Count(item =>
+            item.Bounds.Width > 0 && item.Bounds.Height > 0 && item.TranslatePoint(new Point(), board) is { } origin
+            && origin.Y >= 0 && origin.Y + item.Bounds.Height <= board.Bounds.Height + 1);
+    }
+
+    private static async Task<MatchSyncUpdate> OpenPlanBoardAsync(InterfaceSession ui,
+        (int Piles, int Players)? dimensions = null, int[]? cards = null, bool available = false)
+    {
+        UserSession local = ui.SignIn();
+        MatchSyncUpdate full = MatchBoard(Guid.NewGuid(), local.PlayerId, dimensions?.Players ?? 6);
+        MatchPrivateHand hand = TestValue.Require(full.Hand);
+        hand.MasterPlans = 1;
+        hand.Cards = cards?.ToList() ?? [15];
+        if (available)
+        {
+            hand.RecyclesRemaining = 1;
+            hand.IsInversionAvailable = true;
+            hand.AvailableActions = MatchAvailableActions.Recycle | MatchAvailableActions.Inversion;
+        }
+        TestValue.Require(full.Turn).TotalRounds = 3;
+        TestValue.Require(full.Piles).AddRange(Enumerable.Range(2, (dimensions?.Piles ?? 1) - 1).Select(index =>
+            new MatchBoardPile { Position = index, TopCardNumber = 30 + index, CardCount = 1 }));
+        ui.LobbyClient.OnReadMatch = _ => full;
+        ui.Match.Activate(full.MatchId, RoomCode);
+        Task first = WaitForBoardReadAsync(ui);
+        ui.Navigation.NavigateTo(NavigationPage.Match);
+        await first;
+        return full;
+    }
+
+    private static Task PublishPrivateVoteAsync(InterfaceSession ui, MatchSyncUpdate full)
+    {
+        MatchSyncCursor before = TestValue.Require(full.Cursor);
+        MatchPrivateHand hand = TestValue.Require(full.Hand);
+        var kind = MatchBoardActionKind.ExpulsionVoteRecorded;
+        MatchSyncCursor cursor = MatchCursor((before.MatchId, before.PlayerId, before.Instance), 2, kind);
+        cursor.Hand = 2;
+        ui.LobbyClient.OnReadMatch = _ => new MatchSyncUpdate
+        {
+            BaseRevision = 1, Cursor = cursor, ServerTimeUtc = full.ServerTimeUtc,
+            Voting = new MatchVoting { Revision = 2 },
+            Hand = CopyPrivateHandAfterVote(hand)
+        };
+        Task refresh = WaitForBoardReadAsync(ui);
+        ui.LobbyClient.NotifyMatchBoardChanged(new MatchBoardChanged
+        {
+            MatchId = before.MatchId, LobbyCode = RoomCode, Revision = 2, ActionKind = kind,
+            PlayerUsername = string.Empty
+        });
+        return refresh;
+    }
+
+    private static MatchPrivateHand CopyPrivateHandAfterVote(MatchPrivateHand hand)
+    {
+        return new MatchPrivateHand
+        {
+            MatchId = hand.MatchId, PlayerId = hand.PlayerId, Revision = 2, VotingRevision = 2,
+            Cards = [.. hand.Cards], MasterPlans = hand.MasterPlans, RecyclesRemaining = hand.RecyclesRemaining,
+            IsInversionAvailable = hand.IsInversionAvailable, AvailableActions = hand.AvailableActions
+        };
+    }
+
+    [Theory]
+    [InlineData(MatchBoardActionKind.Dismantle, 95)]
+    [InlineData(MatchBoardActionKind.Recycled, 95)]
+    [InlineData(MatchBoardActionKind.StructuralInversion, 10)]
+    public async Task TowerAction_VoteBetweenPointerPressAndRelease_SubmitsTheCurrentRevision(
+        MatchBoardActionKind action, int card)
+    {
+        long[] revisions = await ReadAsync(ui => SendTowerActionAcrossVote(ui, action, card));
+
+        Assert.Equal(new long[] { 2 }, revisions);
+    }
+
+    private static async Task<long[]> SendTowerActionAcrossVote(InterfaceSession ui, MatchBoardActionKind action,
+        int card)
+    {
+        MatchSyncUpdate full = await OpenPlanBoardAsync(ui, cards: [card], available: true);
+        ConcurrentQueue<long> revisions = new();
+        ui.LobbyClient.OnDismantle = request => Record(request.ExpectedRevision);
+        ui.LobbyClient.OnRecycle = request => Record(request.ExpectedRevision);
+        ui.LobbyClient.OnInversion = request => Record(request.ExpectedRevision);
+        var command = PrepareTowerAction(ui, action);
+        Button confirm = ui.Button(command);
+        confirm.BringIntoView();
+        ui.Layout();
+        Point point = confirm.TranslatePoint(confirm.Bounds.Center - confirm.Bounds.Position, ui.Window)
+            ?? throw new InvalidOperationException("The action button is outside the window.");
+        ui.Window.MouseDown(point, MouseButton.Left);
+        await PublishPrivateVoteAsync(ui, full);
+        ui.Window.MouseUp(point, MouseButton.Left);
+        await (command.ExecutionTask ?? Task.CompletedTask).WaitAsync(MatchDeadline);
+        return revisions.ToArray();
+
+        MatchActionReceipt Record(long revision)
+        {
+            revisions.Enqueue(revision);
+            return new MatchActionReceipt { MatchId = full.MatchId, Revision = 2 };
+        }
+    }
+
+    private static CommunityToolkit.Mvvm.Input.IAsyncRelayCommand PrepareTowerAction(InterfaceSession ui,
+        MatchBoardActionKind action)
+    {
+        ui.Match.SelectedCard = ui.Match.Hand.Single();
+        if (action == MatchBoardActionKind.Recycled)
+        {
+            ui.Click(ui.Button(ui.Match.SelectRecycleCommand));
+        }
+        else if (action == MatchBoardActionKind.StructuralInversion)
+        {
+            ui.Click(ui.Button(ui.Match.SelectInversionCommand));
+        }
+
+        ui.Match.SelectedPile = ui.Match.Piles.Single();
+        return action == MatchBoardActionKind.Dismantle
+            ? ui.Match.DismantleTowerCommand : ui.Match.ConfirmSpecialActionCommand;
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    public async Task Ranking_ActivatePodiumOrListRow_OpensProfileOnlyOnce(int position, bool useKeyboard)
+    {
+        int profileVisits = await ReadAsync(async ui =>
+        {
+            ui.SignIn(isGuest: true);
+            ui.Statistics.Rows = Enumerable.Range(1, 4).Select(index => new RankingEntry
+            {
+                PlayerId = Guid.NewGuid(), Username = $"Player{index}"
+            }).ToList();
+            TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ui.Ranking.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(ui.Ranking.Rows) && ui.Ranking.Rows.Count == 4)
+                {
+                    ready.TrySetResult();
+                }
+            };
+            int visits = 0;
+            ui.Navigation.PageChanged += (_, page) => visits += page == NavigationPage.Profile ? 1 : 0;
+            ui.Navigation.NavigateTo(NavigationPage.Ranking);
+            await ready.Task.WaitAsync(MatchDeadline);
+            ui.Layout();
+            Guid playerId = ui.Ranking.Rows[position - 1].PlayerId;
+            Button row = ui.Window.GetVisualDescendants().OfType<Button>()
+                .Single(button => ReferenceEquals(button.Command, ui.Ranking.OpenProfileCommand)
+                    && Equals(button.CommandParameter, playerId));
+
+            if (useKeyboard)
+            {
+                row.Focus();
+                ui.Window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
+            }
+            else
+            {
+                ui.Click(row);
+            }
+
+            ui.Ranking.OpenProfileCommand.Execute(playerId);
+
+            return visits;
+        });
+
+        Assert.Equal(1, profileVisits);
+    }
+
+    [Fact]
+    public async Task Place_ServerRejectsAction_DoesNotPlayPlacementSound()
+    {
+        AudioCue[] sounds = await ReadAsync(async ui =>
+        {
+            await PlaceDuringRefreshAsync(ui, (2, MatchBoardActionKind.PresenceConfirmed, false), reject: true);
+            return ui.PlayedSounds.ToArray();
+        });
+
+        Assert.DoesNotContain(AudioCue.Place, sounds);
+    }
+
+    [Fact]
+    public async Task Place_ConfirmedAction_PlaysPlacementSoundOnce()
+    {
+        AudioCue[] sounds = await ReadAsync(async ui =>
+        {
+            await PlaceDuringRefreshAsync(ui, (2, MatchBoardActionKind.PresenceConfirmed, true));
+            return ui.PlayedSounds.Where(cue => cue == AudioCue.Place).ToArray();
+        });
+
+        Assert.Single(sounds);
+    }
+
+    [Theory]
+    [InlineData(2, MatchBoardActionKind.PresenceConfirmed, false)]
+    [InlineData(6, MatchBoardActionKind.ExpulsionVoteRecorded, false)]
+    [InlineData(6, MatchBoardActionKind.ExpulsionVoteRecorded, true)]
+    public async Task Place_PointerDuringNonGameplayUpdate_SubmitsOneMove(int players,
+        MatchBoardActionKind kind, bool doubleClick)
+    {
+        long[] revisions = await ReadAsync(ui => PlaceDuringRefreshAsync(ui, (players, kind, doubleClick)));
+
+        Assert.Equal(new long[] { 1 }, revisions);
+    }
+
+    [Fact]
+    public async Task Place_PointerDuringTurnChange_DoesNotSubmitAgainstObsoleteBoard()
+    {
+        long[] revisions = await ReadAsync(ui =>
+            PlaceDuringRefreshAsync(ui, (2, MatchBoardActionKind.Placement, false)));
+
+        Assert.Empty(revisions);
+    }
+
+    private static async Task<long[]> PlaceDuringRefreshAsync(InterfaceSession ui,
+        (int Players, MatchBoardActionKind Kind, bool DoubleClick) scenario, bool reject = false)
+    {
+        UserSession local = ui.SignIn();
+        Guid matchId = Guid.NewGuid();
+        MatchSyncUpdate full = MatchBoard(matchId, local.PlayerId, scenario.Players);
+        using ManualResetEventSlim releaseRead = new();
+        using ManualResetEventSlim releasePlace = new();
+        ConcurrentQueue<long> revisions = new();
+        ui.LobbyClient.OnReadMatch = request => ReadMatch(request, full, scenario.Kind, releaseRead);
+        ui.LobbyClient.OnPlaceMatchCard = request =>
+        {
+            revisions.Enqueue(request.ExpectedRevision);
+            releasePlace.Wait(MatchDeadline);
+            if (reject)
+            {
+                throw new FaultException<ServiceFault>(new ServiceFault
+                {
+                    ErrorCode = ServiceErrorCodes.MatchStaleRevision, MessageKey = "Match.Error.Stale"
+                });
+            }
+
+            return new MatchActionReceipt { MatchId = matchId, Revision = 2 };
+        };
+        ui.Match.Activate(matchId, RoomCode);
+        Task first = WaitForBoardReadAsync(ui);
+        ui.Navigation.NavigateTo(NavigationPage.Match);
+        await first;
+        ui.Match.SelectedCard = ui.Match.Hand.Single();
+        ui.Match.SelectedPile = ui.Match.Piles.Single();
+        ui.Layout();
+
+        Task refresh = ClickDuringBoardRead(ui, matchId, scenario.Kind, scenario.DoubleClick);
+        releaseRead.Set();
+        releasePlace.Set();
+        await (ui.Match.PlaceCardCommand.ExecutionTask ?? Task.CompletedTask).WaitAsync(MatchDeadline);
+        await refresh;
+
+        return revisions.ToArray();
+    }
+
+    private static Task ClickDuringBoardRead(InterfaceSession ui, Guid matchId, MatchBoardActionKind kind,
+        bool doubleClick)
+    {
+        Button place = ui.Button(ui.Match.PlaceCardCommand);
+        place.BringIntoView();
+        ui.Layout();
+        Point point = place.TranslatePoint(new Point(place.Bounds.Width / 2, place.Bounds.Height / 2), ui.Window)
+            ?? throw new InvalidOperationException("Place is outside the Headless window.");
+        if (!place.IsEffectivelyEnabled)
+        {
+            throw new InvalidOperationException("Place must be enabled before pointer input.");
+        }
+
+        ui.Window.MouseDown(point, MouseButton.Left);
+        Task refresh = WaitForBoardReadAsync(ui);
+        ui.LobbyClient.NotifyMatchBoardChanged(new MatchBoardChanged
+        {
+            MatchId = matchId, LobbyCode = RoomCode, Revision = 2, ActionKind = kind, PlayerUsername = string.Empty
+        });
+        ui.Layout();
+        ui.Window.MouseUp(point, MouseButton.Left);
+        if (doubleClick)
+        {
+            ui.Window.MouseDown(point, MouseButton.Left);
+            ui.Window.MouseUp(point, MouseButton.Left);
+        }
+
+        return refresh;
+    }
+
+    private static async Task WaitForBoardReadAsync(InterfaceSession ui)
+    {
+        TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ui.Match.PropertyChanged += Observe;
+        try
+        {
+            await completed.Task.WaitAsync(MatchDeadline);
+        }
+        finally
+        {
+            ui.Match.PropertyChanged -= Observe;
+        }
+
+        void Observe(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(ui.Match.IsLoadingBoard) && !ui.Match.IsLoadingBoard)
+            {
+                completed.TrySetResult();
+            }
+        }
+    }
+
+    private static MatchSyncUpdate MatchBoard(Guid matchId, Guid local, int players)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        MatchObservation board = new()
+        {
+            MatchId = matchId, Revision = 1, ServerTimeUtc = now, TurnDeadlineUtc = now.AddMinutes(5),
+            CurrentTurnPlayerId = local, RoundNumber = 1,
+            Players = { new MatchBoardPlayer { PlayerId = local, Username = "Local" } },
+            Piles = { new MatchBoardPile { Position = 1, TopCardNumber = 12, CardCount = 1 } }
+        };
+        board.Players.AddRange(Enumerable.Range(1, players - 1).Select(index =>
+            new MatchBoardPlayer { PlayerId = Guid.NewGuid(), Username = $"Player{index}" }));
+        MatchSyncUpdate update = MatchReads.Present(board,
+            new MatchPrivateHand { MatchId = matchId, PlayerId = local, Revision = 1, Cards = { 15 } });
+        update.Cursor = MatchCursor((matchId, local, Guid.NewGuid()), 1, MatchBoardActionKind.Placement);
+        return update;
+    }
+
+    private static MatchSyncUpdate ReadMatch(MatchSyncRequest request, MatchSyncUpdate full,
+        MatchBoardActionKind kind, ManualResetEventSlim release)
+    {
+        if (request.Known is not { } before)
+        {
+            return full;
+        }
+
+        if (!release.Wait(MatchDeadline))
+        {
+            throw new TimeoutException("The test did not release the background board read.");
+        }
+
+        MatchSyncUpdate update = new()
+        {
+            Cursor = before, BaseRevision = before.Revision, ServerTimeUtc = full.ServerTimeUtc
+        };
+        if (before.Revision != 2)
+        {
+            update.Cursor = MatchCursor((before.MatchId, before.PlayerId, before.Instance), 2, kind);
+            update.Voting = kind == MatchBoardActionKind.ExpulsionVoteRecorded ? new MatchVoting() : null;
+            update.Presence = kind == MatchBoardActionKind.PresenceConfirmed ? new MatchPresence() : null;
+            update.Turn = kind == MatchBoardActionKind.Placement ? new MatchTurn() : null;
+        }
+
+        return update;
+    }
+
+    private static MatchSyncCursor MatchCursor((Guid Match, Guid Player, Guid Instance) identity, long revision,
+        MatchBoardActionKind kind)
+    {
+        return new MatchSyncCursor
+        {
+            MatchId = identity.Match, PlayerId = identity.Player, Instance = identity.Instance, Revision = revision,
+            Piles = 1, Players = 1, RecentMoves = 1, Rounds = 1, Hand = 1,
+            Turn = kind == MatchBoardActionKind.Placement ? revision : 1,
+            Presence = kind == MatchBoardActionKind.PresenceConfirmed ? revision : 1,
+            Voting = kind == MatchBoardActionKind.ExpulsionVoteRecorded ? revision : 1
+        };
+    }
 
     [Fact]
     public async Task Login_ValidCredentials_ShowsHomeView()
@@ -173,17 +738,17 @@ public sealed class InterfaceJourneyTests
     }
 
     [Fact]
-    public async Task JoinCode_ShortCode_ShowsValidation()
+    public async Task JoinCode_ShortCode_DisablesJoinButton()
     {
-        bool visible = await ReadAsync(async ui =>
+        bool enabled = await ReadAsync(ui =>
         {
             OpenPlay(ui);
             ui.TypeText(CodeEditor(ui), "ABC");
-            await ui.ClickAsync(ui.Play.JoinCodeCommand);
-            return ui.ShowsText(ui.Text.Get("Play.CodeLength"));
+
+            return Task.FromResult(ui.Button(ui.Play.JoinCodeCommand).IsEffectivelyEnabled);
         });
 
-        Assert.True(visible);
+        Assert.False(enabled);
     }
 
     [Fact]
@@ -194,7 +759,7 @@ public sealed class InterfaceJourneyTests
             OpenPlay(ui);
             TextBox editor = CodeEditor(ui);
             ui.TypeText(editor, "ABC");
-            await ui.ClickAsync(ui.Play.JoinCodeCommand);
+            await ui.Play.JoinCodeCommand.ExecuteAsync(null);
             ui.TypeText(editor, "234");
             return ui.ShowsText(ui.Text.Get("Play.CodeLength"));
         });
@@ -290,12 +855,13 @@ public sealed class InterfaceJourneyTests
         Assert.True(usesErrorBrush);
     }
 
-    private static async Task<T> ReadAsync<T>(Func<InterfaceSession, Task<T>> read, string language = "es")
+    private static async Task<T> ReadAsync<T>(Func<InterfaceSession, Task<T>> read, string language = "es",
+        IUserSettingsStore? store = null)
     {
         using HeadlessUnitTestSession headless = HeadlessUnitTestSession.StartNew(typeof(HeadlessApp));
         return await headless.Dispatch(async () =>
         {
-            using InterfaceSession ui = new(language);
+            using InterfaceSession ui = new(language, store);
             ui.Open();
             return await read(ui);
         }, CancellationToken.None);

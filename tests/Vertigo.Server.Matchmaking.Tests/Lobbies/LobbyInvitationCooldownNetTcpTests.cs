@@ -14,6 +14,8 @@ namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 
 public sealed class LobbyInvitationCooldownNetTcpTests
 {
+    private const int UnexpectedServiceFailureEventId = 2102;
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(19, 0)]
@@ -96,16 +98,25 @@ public sealed class LobbyInvitationCooldownNetTcpTests
     [Fact]
     public async Task SendInvitation_ConcurrentRequests_OnlyOneNotificationIsSent()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: new InvitationClock());
+        await using LobbyHarness server = await LobbyHarness.StartWithIndependentConnectionsAsync(
+            new InvitationClock());
         var setup = Arrange(server);
         using var firstFactory = CreateFactory(server);
         using var secondFactory = CreateFactory(server);
         ILobbyInvitationService first = firstFactory.CreateChannel();
         ILobbyInvitationService second = secondFactory.CreateChannel();
 
-        await Task.WhenAll(
-            Task.Run(() => first.SendLobbyInvitations(setup.Code, [setup.Target.PlayerId], setup.Host.Token)),
-            Task.Run(() => second.SendLobbyInvitations(setup.Code, [setup.Target.PlayerId], setup.Host.Token)));
+        try
+        {
+            await Task.WhenAll(
+                Task.Run(() => first.SendLobbyInvitations(setup.Code, [setup.Target.PlayerId], setup.Host.Token)),
+                Task.Run(() => second.SendLobbyInvitations(setup.Code, [setup.Target.PlayerId], setup.Host.Token)));
+        }
+        catch (FaultException<ServiceFault> ex)
+        {
+            string diagnostics = string.Join(Environment.NewLine, server.Log.Messages(UnexpectedServiceFailureEventId));
+            throw new InvalidOperationException(diagnostics, ex);
+        }
 
         Assert.Equal(1, setup.Target.Notifications.InvitationCount);
     }

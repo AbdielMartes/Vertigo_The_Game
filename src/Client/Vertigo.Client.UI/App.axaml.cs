@@ -1,11 +1,13 @@
 using System;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.UI.Utilities.Audio;
 using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Sessions.Interfaces;
@@ -45,10 +47,7 @@ public partial class App : Application
                 desktop.Exit += HandleDesktopExit;
                 IUserSettingsStore settingsStore = _services.GetRequiredService<IUserSettingsStore>();
                 UiLanguage.Apply(settingsStore.Load().Language);
-                desktop.MainWindow = new MainWindow
-                {
-                    DataContext = _services.GetRequiredService<MainViewModel>()
-                };
+                desktop.MainWindow = CreateMainWindow(_services);
             }
             catch (Exception ex)
             {
@@ -57,6 +56,26 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static MainWindow CreateMainWindow(ServiceProvider services)
+    {
+        MainViewModel model = services.GetRequiredService<MainViewModel>();
+        AudioPlayback audio = services.GetRequiredService<AudioPlayback>();
+        MainWindow window = new()
+        {
+            DataContext = model,
+            WindowState = model.Settings.IsFullScreen ? WindowState.FullScreen : WindowState.Normal,
+            StopAudio = () =>
+            {
+                model.Settings.SavePendingAudio();
+                audio.Dispose();
+                return audio.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+        };
+        model.Settings.FullScreenChanged += full =>
+            window.WindowState = full ? WindowState.FullScreen : WindowState.Normal;
+        return window;
     }
 
     private static ServiceProvider BuildServices()
@@ -89,13 +108,16 @@ public partial class App : Application
         registrations.AddSingleton<LobbyInvitePicker>();
         registrations.AddTransient<HomeContext>();
         registrations.AddSingleton<IUserSettingsStore, JsonUserSettingsStore>();
+        registrations.AddSingleton<AudioPlayback>();
         registrations.AddSingleton<SecurityClientSession>();
         registrations.AddSingleton<AccountSecurityViewModel>();
         registrations.AddSingleton(provider => new SettingsViewModel(provider
             .GetRequiredService<Vertigo.Client.Core.Navigation.INavigator>(),
             provider.GetRequiredService<IUserSettingsStore>(), provider.GetRequiredService<ITextLocalizer>())
         {
-            Security = provider.GetRequiredService<AccountSecurityViewModel>()
+            Security = provider.GetRequiredService<AccountSecurityViewModel>(),
+            Connection = provider.GetRequiredService<AccessConnectionViewModel>(),
+            AudioChanged = provider.GetRequiredService<AudioPlayback>().ChangePreferences
         });
         registrations.AddSingleton<ProfileSession>();
         registrations.AddSingleton<ProfileViewModel>();
@@ -113,12 +135,17 @@ public partial class App : Application
         registrations.AddSingleton<HomeViewModel>();
         registrations.AddSingleton<HomeNotificationsViewModel>();
         registrations.AddSingleton<PendingSocialNotifications>();
-        registrations.AddSingleton<SocialNotificationSubscription>();
+        registrations.AddSingleton(provider => new SocialNotificationSubscription(
+            provider.GetRequiredService<PlayerSession>(), provider.GetRequiredService<IFriendshipNotificationClient>())
+        {
+            PlaySound = provider.GetRequiredService<AudioPlayback>().Play
+        });
         registrations.AddTransient<MatchBoardContext>(provider =>
             new MatchBoardContext(provider.GetRequiredService<ILobbyClient>(),
                 provider.GetRequiredService<PlayerSession>(), provider.GetRequiredService<UiNavigationContext>())
             {
-                ServerConnection = provider.GetRequiredService<ActiveServerConnection>()
+                ServerConnection = provider.GetRequiredService<ActiveServerConnection>(),
+                PlaySound = provider.GetRequiredService<AudioPlayback>().Play
             });
         registrations.AddSingleton<MatchViewModel>(provider =>
             new MatchViewModel(provider.GetRequiredService<MatchBoardContext>(),

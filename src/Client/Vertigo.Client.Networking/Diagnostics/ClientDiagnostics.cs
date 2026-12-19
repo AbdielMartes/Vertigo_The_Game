@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.Tracing;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
@@ -7,6 +8,7 @@ namespace Vertigo.Client.Networking.Diagnostics;
 [EventSource(Name = "Vertigo-Client")]
 public sealed class ClientDiagnostics : EventSource
 {
+    private const int MaximumTraceFrames = 8;
     public static ClientDiagnostics Log { get; } = new();
 
     private ClientDiagnostics()
@@ -19,7 +21,7 @@ public sealed class ClientDiagnostics : EventSource
         FailureKind failure = CommunicationFailureClassifier.Classify(ex);
         if (failure == FailureKind.Unexpected)
         {
-            UnexpectedFailure(operation, ex.GetBaseException().GetType().Name, ex.HResult);
+            RecordUnexpectedFailure(operation, ex);
         }
         else
         {
@@ -27,6 +29,18 @@ public sealed class ClientDiagnostics : EventSource
         }
 
         return failure;
+    }
+
+    [NonEvent]
+    public void RecordUnexpectedFailure(string operation, Exception ex)
+    {
+        Exception cause = ex.GetBaseException();
+        string stack = string.Join(" > ", new StackTrace(cause, fNeedFileInfo: false).GetFrames()
+            .Take(MaximumTraceFrames)
+            .Select(frame => frame.GetMethod())
+            .Where(method => method is not null)
+            .Select(method => $"{method?.DeclaringType?.FullName}.{method?.Name}"));
+        UnexpectedFailure(operation, cause.GetType().Name, cause.HResult, stack);
     }
 
     [Event(3101, Level = EventLevel.Warning)]
@@ -54,9 +68,9 @@ public sealed class ClientDiagnostics : EventSource
     }
 
     [Event(3105, Level = EventLevel.Error)]
-    public void UnexpectedFailure(string operation, string causeType, int hResult)
+    public void UnexpectedFailure(string operation, string causeType, int hResult, string stack = "")
     {
-        WriteEvent(3105, operation, causeType, hResult);
+        WriteEvent(3105, operation, causeType, hResult, stack);
     }
 
     [Event(3106, Level = EventLevel.Verbose)]

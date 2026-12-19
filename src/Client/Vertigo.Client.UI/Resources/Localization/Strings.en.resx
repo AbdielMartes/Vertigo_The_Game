@@ -551,14 +551,19 @@
   <data name="Match.MasterPlan.Hint" xml:space="preserve">
     <value>Choose a tower and add two or more modules in order.</value>
   </data>
-  <data name="Match.MasterPlan.AddModule" xml:space="preserve">
-    <value>Add card</value>
-  </data>
+  <data name="Match.MasterPlan.AddModule" xml:space="preserve"><value>Add</value></data>
+  <data name="Match.MasterPlan.Start" xml:space="preserve"><value>Activate</value></data>
+  <data name="Match.MasterPlan.Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Match.RoundStart.Number" xml:space="preserve"><value>Round {0} of {1}</value></data>
+  <data name="Match.RoundStart.Final" xml:space="preserve"><value>Final round</value></data>
+  <data name="Match.RoundStart.Next" xml:space="preserve"><value>Next · {0}</value></data>
+  <data name="Match.RoundStart.Height" xml:space="preserve"><value>Height</value></data>
+  <data name="Match.RoundStart.Bonus" xml:space="preserve"><value>Bonus</value></data>
   <data name="Match.MasterPlan.RemoveModule" xml:space="preserve">
-    <value>Remove last</value>
+    <value>Undo</value>
   </data>
   <data name="Match.MasterPlan.Play" xml:space="preserve">
-    <value>Play Master Plan</value>
+    <value>Confirm</value>
   </data>
   <data name="Match.Results.Title" xml:space="preserve">
     <value>Match result</value>
@@ -660,7 +665,13 @@
     <value>You were removed for inactivity.</value>
   </data>
   <data name="Match.Presence.Play" xml:space="preserve">
-    <value>It is your turn. Make a valid move within the remaining {0} s.</value>
+    <value>It is your turn. Make a valid move or confirm you are still playing.</value>
+  </data>
+  <data name="Match.Presence.LegacyPlay" xml:space="preserve">
+    <value>It is your turn. Make a valid move before it ends.</value>
+  </data>
+  <data name="Match.Presence.TurnPending" xml:space="preserve">
+    <value>Your turn ended. Waiting for the server.</value>
   </data>
   <data name="Match.Presence.Skipped" xml:space="preserve">
     <value>Your turn was skipped. You have {0} s to confirm you are still playing.</value>
@@ -929,7 +940,7 @@
     <value>TLS required</value>
   </data>
   <data name="Connection.Setup" xml:space="preserve">
-    <value>Set up the server connection to start playing.</value>
+    <value>Configure the destination outside the client and reopen Vértigo.</value>
   </data>
   <data name="Connection.Open" xml:space="preserve">
     <value>Configure connection</value>
@@ -1274,7 +1285,7 @@
   <data name="Access.Verification.AttemptsExhausted" xml:space="preserve"><value>You have used all attempts. Try again later.</value></data>
   <data name="Access.Verification.TooSoon" xml:space="preserve"><value>Wait before requesting another code.</value></data>
   <data name="Access.Verification.SendLimit" xml:space="preserve"><value>You have reached the send limit. Try again later.</value></data>
-  <data name="Access.Verification.DeliveryFailed" xml:space="preserve"><value>The email could not be sent. Try again later.</value></data>
+  <data name="Access.Verification.DeliveryFailed" xml:space="preserve"><value>We could not send the verification code. Try again later.</value></data>
   <data name="Access.Verification.StorageUnavailable" xml:space="preserve"><value>The service could not complete the request. Try again later.</value></data>
   <data name="Access.Verification.InvalidContext" xml:space="preserve"><value>The request expired or changed. Start again.</value></data>
   <data name="Access.Verification.NotFound" xml:space="preserve"><value>The code is no longer available.</value></data>
@@ -1334,4 +1345,58 @@
   <data name="Ranking.RefreshFailed" xml:space="preserve"><value>We could not refresh the rankings. Try again later.</value></data>
   <data name="Play.CreateUnavailable" xml:space="preserve"><value>We could not confirm room creation. Check whether you already have a room before trying again.</value></data>
   <data name="Play.JoinUnavailable" xml:space="preserve"><value>We could not confirm that you joined the room. Check your room status before trying again.</value></data>
+  <data name="Access.GuestSessionEnded" xml:space="preserve">
+    <value>Your guest session is no longer available. To keep playing, sign in as a guest again.</value>
+  </data>
+  <data name="Match.Results.Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Match.Results.ConnectionLost" xml:space="preserve">
+    <value>The connection to the server was lost. You can continue to the main menu.</value>
+  </data>
+  <data name="Access.Verification.RegistrationUnconfirmed" xml:space="preserve">
+    <value>We could not confirm registration. Try signing in before registering again.</value>
+  </data>
+  <data name="Access.Verification.RetryPreviousCode" xml:space="preserve">
+    <value>We could not confirm that the new code was sent. If you have a valid code, you can try using it.</value>
+  </data>
+  <data name="Access.Verification.DeliveryUnconfirmed" xml:space="preserve">
+    <value>We could not confirm the delivery. Request another code when available.</value>
+  </data>
+  <data name="Match.Results.Cancelled" xml:space="preserve"><value>Match canceled</value></data>
+  <data name="Settings.Audio" xml:space="preserve">
+    <value>Audio</value>
+  </data>
+  <data name="Settings.MusicVolume" xml:space="preserve">
+    <value>Music</value>
+  </data>
+  <data name="Settings.EffectsVolume" xml:space="preserve">
+    <value>Sound effects</value>
+  </data>
+  <data name="Settings.NotificationVolume" xml:space="preserve">
+    <value>Notification volume</value>
+  </data>
+  <data name="Settings.ResetAudio" xml:space="preserve">
+    <value>Reset volumes</value>
+  </data>
+  <data name="Settings.SoundNotifications" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="Settings.OwnTurnSound" xml:space="preserve">
+    <value>Start of my turn</value>
+  </data>
+  <data name="Settings.FriendRequestSound" xml:space="preserve">
+    <value>Friend requests</value>
+  </data>
+  <data name="Settings.LobbyInvitationSound" xml:space="preserve">
+    <value>Match invitations</value>
+  </data>
+  <data name="Settings.FullScreen" xml:space="preserve">
+    <value>Full screen</value>
+  </data>
+  <data name="Settings.ResetGeneral" xml:space="preserve">
+    <value>Reset general preferences</value>
+  </data>
+  <data name="Settings.AudioMuteHint" xml:space="preserve"><value>To mute a category, set its volume to 0%.</value></data>
+  <data name="Settings.ConnectionAtAccess" xml:space="preserve">
+    <value>The destination is configured outside the client.</value>
+  </data>
 </root>

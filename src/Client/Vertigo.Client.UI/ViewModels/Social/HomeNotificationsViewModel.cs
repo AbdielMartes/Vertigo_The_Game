@@ -151,9 +151,10 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
 
     private async Task<bool> EnsureSubscribedAsync(long generation, int revision)
     {
+        bool isSubscribed;
         try
         {
-            return await _subscription.EnsureAsync(generation);
+            isSubscribed = await _subscription.EnsureAsync(generation);
         }
         catch (Exception ex)
         {
@@ -169,8 +170,10 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
                 SocialOperation.RecordUnexpected(ex, nameof(EnsureSubscribedAsync));
             }
 
-            return false;
+            isSubscribed = false;
         }
+
+        return isSubscribed;
     }
 
     private void ApplyResult(long generation, ClientResult<List<HomeNotification>> result, bool isSubscribed)

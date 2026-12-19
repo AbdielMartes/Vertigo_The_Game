@@ -895,6 +895,47 @@ public sealed class EmailVerificationTests
     }
 
     [SqlServerFact]
+    public void Verify_AfterRejectedResend_AcceptsPreviousCode()
+    {
+        using VerificationTestFixture fixture = new();
+        EmailVerificationIntent intent = Start();
+        EmailVerificationService service = fixture.Open();
+        Guid active = SentId(service.Request(intent, Source));
+        string originalCode = fixture.LastCode();
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        EmailVerificationService failing = fixture.Open(new FakeEmailSender
+        {
+            Failure = new EmailDeliveryException(EmailDeliveryFailure.Authentication, 535)
+        });
+
+        _ = failing.Request(intent, Source);
+        EmailVerificationResult verification = service.Verify(active, intent, originalCode);
+
+        Assert.Equal(EmailVerificationOutcome.Verified, verification.Outcome);
+    }
+
+    [SqlServerFact]
+    public void Verify_AfterSmtpAcceptanceAndActivationRollback_AcceptsPreviousCode()
+    {
+        using VerificationTestFixture fixture = new();
+        EmailVerificationIntent intent = Start();
+        EmailVerificationService service = fixture.Open();
+        Guid active = SentId(service.Request(intent, Source));
+        string originalCode = fixture.LastCode();
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        fixture.Execute($"""
+            ALTER TABLE dbo.EmailVerificationChallenges ADD CONSTRAINT CK_TestActiveChallenge
+                CHECK (ChallengeId = '{active:D}' OR State <> {(int)EmailVerificationState.Active});
+            """);
+
+        _ = service.Request(intent, Source);
+        _ = fixture.Mail.Messages[1];
+        EmailVerificationResult verification = service.Verify(active, intent, originalCode);
+
+        Assert.Equal(EmailVerificationOutcome.Verified, verification.Outcome);
+    }
+
+    [SqlServerFact]
     public void Request_ProviderFailure_MatchesOutcome()
     {
         using VerificationTestFixture fixture = new();

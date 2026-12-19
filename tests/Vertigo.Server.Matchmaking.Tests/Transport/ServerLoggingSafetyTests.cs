@@ -1,6 +1,10 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Serilog;
+using Vertigo.Server.CrossCutting.Recovery;
+using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Host.Logging;
 using Xunit.Abstractions;
 
@@ -8,6 +12,73 @@ namespace Vertigo.Server.Matchmaking.Tests.Transport;
 
 public sealed class ServerLoggingSafetyTests
 {
+    [Fact]
+    public void Recover_InvalidJournal_ReportsOneSanitizedTechnicalRecordWithMatchId()
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using IHost host = new HostBuilder().Build();
+            IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { [LoggingSettings.DirectoryKey] = root.FullName }).Build();
+            using RecoveryDirectory journal = new(Path.Combine(root.FullName, "journal"));
+            Guid id = Guid.NewGuid();
+            string match = Directory.CreateDirectory(Path.Combine(journal.Root, "matches-v1", id.ToString("N")))
+                .FullName;
+            File.WriteAllText(Path.Combine(match, "start.json"), "{\"FAKE_PRIVATE_JOURNAL\":");
+
+            using (var logger = ServerLoggingConfiguration.CreateLogger(config,
+                host.Services.GetRequiredService<IHostEnvironment>()))
+            using (ILoggerFactory factory = LoggerFactory.Create(logging => logging.AddSerilog(logger)))
+            {
+                _ = new InMemoryMatchSessionStarter(TimeProvider.System, journal,
+                    factory.CreateLogger<InMemoryMatchSessionStarter>());
+            }
+
+            string path = Directory.GetFiles(Path.Combine(root.FullName, "Technical"), "*.log").Single();
+            string record = File.ReadAllText(path);
+            string matchRecord = $@"\A(?!.*FAKE_PRIVATE_JOURNAL)[^\r\n]*2216[^\r\n]*Json[^\r\n]*{id:D}[^\r\n]*\r?\n\z";
+
+            Assert.Matches(matchRecord, record);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("FAKE_NESTED_CREDENTIAL_721")]
+    [InlineData("FAKE_TOP_LEVEL_PASSWORD_841")]
+    [InlineData("/Users/fake-person/library/vertigo")]
+    public void CreateLogger_UntrustedDiagnosticValues_ExcludesUnsafeText(string unsafeText)
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using IHost host = new HostBuilder().Build();
+            IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { [LoggingSettings.DirectoryKey] = root.FullName }).Build();
+
+            using (var logger = ServerLoggingConfiguration.CreateLogger(configuration,
+                host.Services.GetRequiredService<IHostEnvironment>()))
+            {
+                logger.Warning("Structured {@Context} and {Password}", new { Token = "FAKE_NESTED_CREDENTIAL_721" },
+                    "FAKE_TOP_LEVEL_PASSWORD_841");
+                logger.ForContext("SourceContext", "Microsoft.AspNetCore.Hosting.Diagnostics")
+                    .Warning("Framework directory {Directory}", "/Users/fake-person/library/vertigo");
+            }
+
+            string path = Directory.GetFiles(Path.Combine(root.FullName, "Technical")).Single();
+            string log = File.ReadAllText(path);
+            Assert.DoesNotContain(unsafeText, log, StringComparison.Ordinal);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     private readonly ITestOutputHelper _output;
 
     public ServerLoggingSafetyTests(ITestOutputHelper output)
@@ -491,6 +562,36 @@ public sealed class ServerLoggingSafetyTests
         finally
         {
             File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void CreateLogger_ReadOnlyDestination_DoesNotWriteToTheDeniedDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        DirectoryInfo root = Directory.CreateTempSubdirectory();
+        try
+        {
+            File.SetUnixFileMode(root.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            using IHost host = new HostBuilder().Build();
+            IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { [LoggingSettings.DirectoryKey] = root.FullName }).Build();
+            using var logger = ServerLoggingConfiguration.CreateLogger(configuration,
+                host.Services.GetRequiredService<IHostEnvironment>());
+
+            logger.Warning("Technical event for the read-only logging test.");
+
+            Assert.Empty(root.EnumerateFileSystemInfos());
+        }
+        finally
+        {
+            File.SetUnixFileMode(root.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite
+                | UnixFileMode.UserExecute);
+            root.Delete(recursive: true);
         }
     }
 }

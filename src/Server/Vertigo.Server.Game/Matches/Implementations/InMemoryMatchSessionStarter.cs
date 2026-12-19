@@ -12,8 +12,6 @@ public sealed class InMemoryMatchSessionStarter :
     IMatchSessionStarter, IMatchLifecycle, IMatchPresence, IMatchStateReader, IMatchCommandService, IMatchRecovery,
     ICompletedMatchSource
 {
-    private const int MinimumPlayerCount = 2;
-    private const int MaximumPlayerCount = 6;
     private static readonly TimeSpan ResultRecoveryPeriod = TimeSpan.FromMinutes(5);
     private static readonly EventId StartedEvent = new(2210, "MatchStarted");
     private static readonly EventId LifecycleEvent = new(2211, "MatchLifecycleChanged");
@@ -21,6 +19,8 @@ public sealed class InMemoryMatchSessionStarter :
     private static readonly EventId ResultPendingEvent = new(2213, "MatchResultPending");
     private static readonly EventId ResultPersistedEvent = new(2214, "MatchResultPersisted");
     private static readonly EventId MatchReleasedEvent = new(2215, "MatchReleased");
+    private static readonly EventId InvalidJournalEvent = new(2216, "InvalidMatchJournal");
+    private static readonly EventId RollbackFailureEvent = new(2218, "MatchJournalRollbackFailed");
 
     private readonly object _syncRoot = new();
     private readonly Dictionary<Guid, MatchRecord> _matchesByLobby = new();
@@ -68,12 +68,16 @@ public sealed class InMemoryMatchSessionStarter :
 
     public void AcknowledgeResult(Guid matchId)
     {
-        _journal?.AcknowledgeStatistics(matchId);
         lock (_syncRoot)
         {
-            if (_pendingResults.Remove(matchId))
+            if (_pendingResults.ContainsKey(matchId))
             {
-                _logger?.LogInformation(ResultPersistedEvent, "Statistics recorded for match {MatchId}.", matchId);
+                _journal?.AcknowledgeStatistics(matchId);
+                _pendingResults.Remove(matchId);
+                if (_logger?.IsEnabled(LogLevel.Information) == true)
+                {
+                    _logger.LogInformation(ResultPersistedEvent, "Statistics recorded for match {MatchId}.", matchId);
+                }
             }
 
             if (_matchesById.TryGetValue(matchId, out MatchRecord? record))
@@ -104,6 +108,11 @@ public sealed class InMemoryMatchSessionStarter :
         {
             if (_matchesByLobby.TryGetValue(request.LobbyInstanceId, out MatchRecord? existing))
             {
+                if (!_matchesById.ContainsKey(existing.Creation.MatchId))
+                {
+                    throw new InvalidDataException("The existing match could not be restored.");
+                }
+
                 EnsureSameRequest(existing.Creation, request);
                 result = existing.Creation;
             }
@@ -113,8 +122,11 @@ public sealed class InMemoryMatchSessionStarter :
                 _matchesByLobby.Add(request.LobbyInstanceId, created);
                 _matchesById.Add(created.Creation.MatchId, created);
                 result = created.Creation;
-                _logger?.LogInformation(StartedEvent, "Match {MatchId} started with {PlayerCount} players.",
-                    result.MatchId, request.PlayerIds.Count);
+                if (_logger?.IsEnabled(LogLevel.Information) == true)
+                {
+                    _logger.LogInformation(StartedEvent, "Match {MatchId} started with {PlayerCount} players.",
+                        result.MatchId, request.PlayerIds.Count);
+                }
             }
         }
 
@@ -444,7 +456,10 @@ public sealed class InMemoryMatchSessionStarter :
             _journalPositions.Remove(matchId);
             _matchesByLobby.Remove(record.Creation.LobbyInstanceId);
             _recoveredMatches.Remove(matchId);
-            _logger?.LogInformation(MatchReleasedEvent, "Released terminal match {MatchId}.", matchId);
+            if (_logger?.IsEnabled(LogLevel.Information) == true)
+            {
+                _logger.LogInformation(MatchReleasedEvent, "Released terminal match {MatchId}.", matchId);
+            }
         }
 
         return released;
@@ -452,22 +467,42 @@ public sealed class InMemoryMatchSessionStarter :
 
     private void RecoverActiveMatches(MatchJournal journal)
     {
-        foreach (MatchJournal.Header header in journal.ReadStartedMatches())
+        foreach (Guid matchId in journal.ReadStartedMatchIds())
         {
-            MatchRecord record = Replay(journal, header);
-            if (record.IsTerminal && !journal.AreStatisticsRecorded(header.Session.MatchId))
+            try
             {
-                TrackCompletedResult(record);
+                if (journal.ReadHeader(matchId) is { } header)
+                {
+                    RecoverMatch(journal, header);
+                }
             }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            {
+                _logger?.LogError(InvalidJournalEvent, ex,
+                    "Cannot replay recovery journal for match {MatchId}.", matchId);
+            }
+        }
+    }
 
-            if (record.IsTerminal && !CanRestoreResult(record))
-            {
-                _journalPositions.Remove(header.Session.MatchId);
-            }
-            else
-            {
-                RestoreMatch(record, header);
-            }
+    private void RecoverMatch(MatchJournal journal, MatchJournal.Header header)
+    {
+        MatchRecord record = Replay(journal, header);
+        Guid id = header.Session.MatchId;
+        DateTimeOffset lastEvent = _journalPositions[id].LastEvent;
+        Apply(record, new(lastEvent, new(nameof(MatchRecord.TryInvalidateGuestsForRestart), Guid.Empty)),
+            now => record.TryInvalidateGuestsForRestart(now), applyRuleUpgrades: false);
+        if (record.IsTerminal && !_pendingResults.ContainsKey(id) && !journal.AreStatisticsRecorded(id, _logger))
+        {
+            TrackCompletedResult(record);
+        }
+
+        if (record.IsTerminal && !CanRestoreResult(record))
+        {
+            _journalPositions.Remove(id);
+        }
+        else
+        {
+            RestoreMatch(record, header);
         }
     }
 
@@ -485,19 +520,23 @@ public sealed class InMemoryMatchSessionStarter :
         if (!record.IsTerminal)
         {
             DateTimeOffset lastEvent = _journalPositions[id].LastEvent;
-            Apply(record, new(lastEvent, new(nameof(MatchRecord.PauseForRecovery), Guid.Empty)),
-                now => record.PauseForRecovery(now));
+            MatchJournal.Entry pause = new(lastEvent, Entry(
+                nameof(MatchRecord.PauseForRecovery), Guid.Empty, header.HasIndependentTurnClock).Action);
+            Apply(record, pause, now => record.PauseForRecovery(now, header.HasIndependentTurnClock));
         }
 
         if (header.Lobby is not null)
         {
             _recoveredMatches.Add(id, (header.Session, header.Lobby,
                 record.IsTerminal ? record.ReadResultObservers() : record.ActivePlayers));
-            _logger?.LogInformation(RecoveredEvent, "Match {MatchId} restored pending reconnection.", id);
+            if (_logger?.IsEnabled(LogLevel.Information) == true)
+            {
+                _logger.LogInformation(RecoveredEvent, "Match {MatchId} restored pending reconnection.", id);
+            }
         }
     }
 
-    private MatchRecord Replay(MatchJournal journal, MatchJournal.Header header)
+    private MatchRecord Replay(MatchJournal journal, MatchJournal.Header header, int minimumSequence = 0)
     {
         MatchRecord record = MatchJournal.CreateRecord(header);
         int sequence = 0;
@@ -529,11 +568,17 @@ public sealed class InMemoryMatchSessionStarter :
             lastEvent = commit.Entry.Time;
         }
 
+        if (sequence < minimumSequence)
+        {
+            throw new InvalidDataException("The recovery journal lost committed events.");
+        }
+
         _journalPositions[header.Session.MatchId] = (header, sequence, lastEvent);
         return record;
     }
 
-    private T Apply<T>(MatchRecord record, MatchJournal.Entry entry, Func<DateTimeOffset, T> operation)
+    private T Apply<T>(MatchRecord record, MatchJournal.Entry entry, Func<DateTimeOffset, T> operation,
+        bool applyRuleUpgrades = true)
     {
         Guid id = record.Creation.MatchId;
         bool wasTerminal = record.IsTerminal;
@@ -542,9 +587,7 @@ public sealed class InMemoryMatchSessionStarter :
         T result;
         try
         {
-            record.EnableEarlyResultRules();
-            bool upgradeNextRound = record.ScheduleCurrentRules();
-            bool upgradeSpecial = record.ScheduleSpecialActions();
+            (bool upgradeNextRound, bool upgradeSpecial) = applyRuleUpgrades ? ScheduleRuleUpgrades(record) : default;
             result = operation(entry.Time);
             if (_journal is not null && previous != (record.BoardRevision, record.LifecycleRevision))
             {
@@ -554,7 +597,7 @@ public sealed class InMemoryMatchSessionStarter :
                     {
                         HasNextRoundUpgrade = upgradeNextRound,
                         HasSpecialActionsUpgrade = upgradeSpecial,
-                        HasEarlyResultRules = true
+                        HasEarlyResultRules = applyRuleUpgrades
                     });
                 _journalPositions[id] = (header, sequence + 1, entry.Time);
             }
@@ -563,9 +606,7 @@ public sealed class InMemoryMatchSessionStarter :
         {
             if (_journal is not null)
             {
-                MatchRecord restored = Replay(_journal, _journalPositions[id].Header);
-                _matchesById[id] = restored;
-                _matchesByLobby[record.Creation.LobbyInstanceId] = restored;
+                RestoreAfterFailedWrite(_journal, record);
             }
 
             throw;
@@ -584,13 +625,45 @@ public sealed class InMemoryMatchSessionStarter :
         return result;
     }
 
+    private void RestoreAfterFailedWrite(MatchJournal journal, MatchRecord record)
+    {
+        Guid id = record.Creation.MatchId;
+        try
+        {
+            (MatchJournal.Header header, int sequence, _) = _journalPositions[id];
+            MatchRecord restored = Replay(journal, header, sequence);
+            _matchesById[id] = restored;
+            _matchesByLobby[record.Creation.LobbyInstanceId] = restored;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or JsonException or InvalidDataException)
+        {
+            _matchesById.Remove(id);
+            _recoveredMatches.Remove(id);
+            _logger?.LogError(RollbackFailureEvent, ex,
+                "Cannot restore match {MatchId} after a failed journal write.", id);
+        }
+    }
+
+    private static (bool NextRound, bool SpecialActions) ScheduleRuleUpgrades(MatchRecord record)
+    {
+        record.EnableEarlyResultRules();
+        return (record.ScheduleCurrentRules(), record.ScheduleSpecialActions());
+    }
+
     private void TraceTransition(MatchRecord record, MatchJournal.Action action, MatchLifecycleStatus previousStatus)
     {
+        if (_logger?.IsEnabled(LogLevel.Information) != true)
+        {
+            return;
+        }
+
         (long Revision, Guid? PlayerId, MatchBoardActionKind? Kind) activity = record.ReadLatestActivity();
         if (previousStatus != record.LifecycleStatus || action.Kind is nameof(MatchRecord.TryReconnect)
-            or nameof(MatchRecord.TrySetConnected) or nameof(MatchRecord.TryLeaveMatch))
+            or nameof(MatchRecord.TrySetConnected) or nameof(MatchRecord.TryLeaveMatch)
+            or nameof(MatchRecord.TryInvalidateGuestsForRestart))
         {
-            _logger?.LogInformation(LifecycleEvent,
+            _logger.LogInformation(LifecycleEvent,
                 "Match {MatchId} {PreviousStatus} to {MatchStatus}. Action {Operation}. Player {PlayerId}. "
                 + "End reason {EndReason}. Winners {WinnerCount}.",
                 record.Creation.MatchId, previousStatus, record.LifecycleStatus, action.Kind,
@@ -599,7 +672,7 @@ public sealed class InMemoryMatchSessionStarter :
         else if ((action.Kind is nameof(MatchRecord.TryExpireTurn) or nameof(MatchRecord.TryVoteToExpel))
             && activity.Kind is MatchBoardActionKind.TurnExpired or MatchBoardActionKind.ExpelledByVote)
         {
-            _logger?.LogInformation(LifecycleEvent, "Match {MatchId}. Action {Action}. Player {PlayerId}.",
+            _logger.LogInformation(LifecycleEvent, "Match {MatchId}. Action {Action}. Player {PlayerId}.",
                 record.Creation.MatchId, activity.Kind, activity.PlayerId);
         }
     }
@@ -609,8 +682,11 @@ public sealed class InMemoryMatchSessionStarter :
         if (record.ReadCompletedResult() is { } result)
         {
             _pendingResults[result.MatchId] = result;
-            _logger?.LogInformation(ResultPendingEvent, "Result for match {MatchId} queued after {Rounds} rounds.",
-                result.MatchId, result.Rounds);
+            if (_logger?.IsEnabled(LogLevel.Information) == true)
+            {
+                _logger.LogInformation(ResultPendingEvent, "Result for match {MatchId} queued after {Rounds} rounds.",
+                    result.MatchId, result.Rounds);
+            }
         }
     }
 
@@ -690,7 +766,12 @@ public sealed class InMemoryMatchSessionStarter :
             MatchJournal.Header header = new(
                 session,
                 request.Lobby,
-                Guid.NewGuid()) { HasCurrentRules = true, HasSpecialActions = true };
+                Guid.NewGuid())
+            {
+                HasCurrentRules = true,
+                HasSpecialActions = true,
+                HasIndependentTurnClock = true
+            };
             record = MatchJournal.CreateRecord(header);
             _journal.Start(header);
             _journalPositions.Add(session.MatchId, (header, 0, now));
@@ -702,10 +783,7 @@ public sealed class InMemoryMatchSessionStarter :
     private static void Validate(MatchStartRequest request)
     {
         if (request.LobbyInstanceId == Guid.Empty || string.IsNullOrWhiteSpace(request.LobbyCode)
-            || request.HostPlayerId == Guid.Empty || request.PlayerIds is null
-            || request.PlayerIds.Count is < MinimumPlayerCount or > MaximumPlayerCount
-            || request.PlayerIds.Distinct().Count() != request.PlayerIds.Count
-            || !request.PlayerIds.Contains(request.HostPlayerId) || request.PlayerIds.Any(id => id == Guid.Empty))
+            || !MatchRecord.HasValidPlayers(request.PlayerIds, request.HostPlayerId))
         {
             throw new ArgumentException("Invalid match initialization data.", nameof(request));
         }

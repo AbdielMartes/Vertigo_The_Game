@@ -10,21 +10,24 @@ namespace Vertigo.Server.Host.Matches;
 internal sealed class MatchStatisticsWorker : BackgroundService
 {
     private const int PendingBatchSize = 16;
-    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
 
     private readonly ICompletedMatchSource _matches;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly MatchStatisticsDiagnostics _diagnostics;
+    private readonly TimeProvider _clock;
 
     public MatchStatisticsWorker(ICompletedMatchSource matches, IServiceScopeFactory scopeFactory,
-        MatchStatisticsDiagnostics diagnostics)
+        MatchStatisticsDiagnostics diagnostics, TimeProvider? clock = null)
     {
         _matches = matches;
         _scopeFactory = scopeFactory;
         _diagnostics = diagnostics;
+        _clock = clock ?? TimeProvider.System;
     }
 
-    internal void ProcessPending(CancellationToken cancellationToken)
+    internal TimeSpan ProcessPending(CancellationToken cancellationToken)
     {
         foreach (CompletedMatch match in _matches.GetPendingResults(PendingBatchSize))
         {
@@ -43,17 +46,20 @@ internal sealed class MatchStatisticsWorker : BackgroundService
             {
                 _matches.DeferResult(match.MatchId);
                 _diagnostics.ReportFailure(match, ex);
-                break;
+                return RetryInterval;
             }
         }
+
+        return CheckInterval;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using PeriodicTimer timer = new(CheckInterval);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        TimeSpan interval = CheckInterval;
+        while (!stoppingToken.IsCancellationRequested)
         {
-            ProcessPending(stoppingToken);
+            await Task.Delay(interval, _clock, stoppingToken);
+            interval = ProcessPending(stoppingToken);
         }
     }
 

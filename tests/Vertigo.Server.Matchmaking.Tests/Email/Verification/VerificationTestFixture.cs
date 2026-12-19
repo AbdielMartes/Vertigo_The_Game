@@ -38,8 +38,12 @@ internal sealed class VerificationTestFixture : IDisposable
 
     internal EmailVerificationScope Bind(EmailVerificationIntent intent)
     {
-        Assert.True(_codes.TryBind(intent, out EmailVerificationScope? scope));
-        return Assert.IsType<EmailVerificationScope>(scope);
+        if (!_codes.TryBind(intent, out EmailVerificationScope? scope))
+        {
+            throw new InvalidOperationException("The verification test intent cannot be bound.");
+        }
+
+        return scope;
     }
 
     internal static EmailVerificationIntent Start(
@@ -57,7 +61,11 @@ internal sealed class VerificationTestFixture : IDisposable
     {
         Match match = Regex.Match(text.ReplaceLineEndings("\n"), @"(?m)^[0-9]{6}$", RegexOptions.CultureInvariant,
             TimeSpan.FromSeconds(1));
-        Assert.True(match.Success, "The message does not contain a six-digit verification code.");
+        if (!match.Success)
+        {
+            throw new InvalidDataException("The test email does not contain a six-digit verification code.");
+        }
+
         return match.Value;
     }
 

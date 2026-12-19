@@ -13,7 +13,8 @@ public sealed partial class MatchViewModel
     private const int VisibleMoveLimit = 4;
 
     private SpecialAction _specialAction;
-    private long _specialActionRevision;
+    private bool _isPreparingMasterPlan;
+    private long? _planSession;
 
     public IRelayCommand SelectRecycleCommand { get; }
     public IRelayCommand SelectInversionCommand { get; }
@@ -23,6 +24,7 @@ public sealed partial class MatchViewModel
 
     public bool IsRecycling => _specialAction == SpecialAction.Recycle;
     public bool IsInverting => _specialAction == SpecialAction.Inversion;
+    public bool IsPreparingMasterPlan => _isPreparingMasterPlan;
     public bool IsSpecialActionSelected => _specialAction != SpecialAction.None;
     public bool ShowSpecialResources => RecyclesRemaining.HasValue;
     public string RecycleText => _text.Get("Match.Action.Recycle");
@@ -63,7 +65,7 @@ public sealed partial class MatchViewModel
     public bool ShowDeckResource => _remainingDeckModules.HasValue;
     public string ActionStatusText => ReadActionStatusKey() is { Length: > 0 } key ? _text.Get(key) : string.Empty;
 
-    private bool CanDismantlePile => !IsSpecialActionSelected && !_hasLegalPlacement;
+    private bool CanDismantlePile => !IsSpecialActionSelected && !IsPreparingMasterPlan && !_hasLegalPlacement;
 
     private bool CanInspectRecycle()
     {
@@ -77,7 +79,7 @@ public sealed partial class MatchViewModel
 
     private bool CanInspectSpecialAction()
     {
-        return ShowSpecialResources && CanSubmitTurn() && !HasMasterPlanDraft
+        return ShowSpecialResources && CanSubmitTurn() && !IsPreparingMasterPlan && !HasMasterPlanDraft
             && SelectedCard is { CardNumber: not null } card && Hand.Contains(card);
     }
 
@@ -86,7 +88,6 @@ public sealed partial class MatchViewModel
         if (action == SpecialAction.Inversion ? CanInspectInversion() : CanInspectRecycle())
         {
             _specialAction = action;
-            _specialActionRevision = _currentBoardRevision;
             SelectedPile = null;
             RefreshTurnCommands();
         }
@@ -94,12 +95,12 @@ public sealed partial class MatchViewModel
 
     private bool CanConfirmSpecialAction()
     {
-        return _specialActionRevision == _currentBoardRevision && (_specialAction switch
+        return _specialAction switch
         {
             SpecialAction.Recycle => CanRecycleSelectedModule(),
             SpecialAction.Inversion => CanInvertSelectedTower(),
             _ => false
-        });
+        };
     }
 
     private async Task ConfirmSpecialActionAsync()
@@ -116,7 +117,8 @@ public sealed partial class MatchViewModel
     private bool CanClearModuleSelection()
     {
         return !_isSubmittingTurn && !IsExitConfirmationOpen
-            && (SelectedCard is not null || IsSpecialActionSelected);
+            && (SelectedCard is not null || SelectedPile is not null
+                || IsSpecialActionSelected || IsPreparingMasterPlan);
     }
 
     private void CancelMatchInteraction()
@@ -139,6 +141,7 @@ public sealed partial class MatchViewModel
         if (CanClearModuleSelection())
         {
             ResetSpecialSelection();
+            CancelMasterPlan();
             SelectedCard = null;
             SelectedPile = null;
             RefreshTurnCommands();
@@ -148,7 +151,45 @@ public sealed partial class MatchViewModel
     private void ResetSpecialSelection()
     {
         _specialAction = SpecialAction.None;
-        _specialActionRevision = 0;
+    }
+
+    private bool CanSelectMasterPlan()
+    {
+        return CanSubmitTurn() && HasMasterPlans && !IsPreparingMasterPlan && (_session?.IsAuthenticated ?? true);
+    }
+
+    private void SelectMasterPlan()
+    {
+        ResetSpecialSelection();
+        SelectedCard = null;
+        SelectedPile = null;
+        _planSession = _session?.Generation;
+        SetProperty(ref _isPreparingMasterPlan, true, nameof(IsPreparingMasterPlan));
+        RefreshTurnCommands();
+    }
+
+    private void CancelMasterPlan()
+    {
+        if (SetProperty(ref _isPreparingMasterPlan, false, nameof(IsPreparingMasterPlan)))
+        {
+            _planSession = null;
+            ClearMasterPlanDraft();
+            RefreshTurnCommands();
+        }
+    }
+
+    private bool HasCurrentPlanSession()
+    {
+        return _session is null || (_planSession.HasValue && _session.Generation == _planSession);
+    }
+
+    private void UpdatePilePlanPreview()
+    {
+        int[] modules = MasterPlanSteps.Where(step => !step.IsTowerTop).Select(step => step.Number).ToArray();
+        foreach (MatchPileRow pile in Piles)
+        {
+            pile.PlanModules = pile == SelectedPile ? modules : [];
+        }
     }
 
     private void RefreshSpecialActionPresentation()
@@ -188,7 +229,7 @@ public sealed partial class MatchViewModel
 
     private bool IsDirectPlacementCompatible(MatchPileRow pile)
     {
-        return !HasMasterPlanDraft && IsSelectedModuleCompatible(pile);
+        return !IsPreparingMasterPlan && !HasMasterPlanDraft && IsSelectedModuleCompatible(pile);
     }
 
     private bool CanAppendToPlanAt(MatchPileRow pile)

@@ -1,3 +1,5 @@
+using System;
+
 namespace Vertigo.Contracts.Models;
 
 public static class LobbyCodeRules
@@ -8,22 +10,23 @@ public static class LobbyCodeRules
     public static bool TryNormalize(string? input, out string code)
     {
         string trimmed = (input ?? string.Empty).Trim();
-        string candidate = trimmed.ToUpperInvariant();
-        bool isValid = candidate.Length == Length;
+        bool isValid = trimmed.Length == Length && AreCharactersValid(trimmed);
+        code = isValid ? trimmed.ToUpperInvariant() : string.Empty;
+        return isValid;
+    }
 
-        if (isValid)
+    public static bool AreCharactersValid(ReadOnlySpan<char> input)
+    {
+        bool isValid = true;
+        foreach (char character in input)
         {
-            foreach (char character in candidate)
+            if (!char.IsAscii(character) || !Alphabet.Contains(char.ToUpperInvariant(character)))
             {
-                if (!Alphabet.Contains(character))
-                {
-                    isValid = false;
-                    break;
-                }
+                isValid = false;
+                break;
             }
         }
 
-        code = isValid ? candidate : string.Empty;
         return isValid;
     }
 }

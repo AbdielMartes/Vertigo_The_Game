@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Internal;
+using Vertigo.Server.Host.Logging;
 using Vertigo.Server.Host.Transport;
 
 namespace Vertigo.Server.Host.Matches;
@@ -39,8 +40,9 @@ internal sealed class MatchStatisticsDiagnostics
             long pendingSeconds = (long)Math.Max(0, (_clock.GetUtcNow().UtcDateTime - match.CompletedAt).TotalSeconds);
             _logger.LogWarning(FailedRecording,
                 "Could not record statistics for match {MatchId}. Pending for {PendingSeconds} seconds. "
-                + "Cause: {ErrorType} ({HResult}). Attempt: {Attempt}.",
-                match.MatchId, pendingSeconds, cause.GetType().FullName, cause.HResult, _consecutiveFailures);
+                + "Cause: {ErrorType} ({HResult}). Attempt: {Attempt}. Stack: {Stack}",
+                match.MatchId, pendingSeconds, cause.GetType().FullName, cause.HResult, _consecutiveFailures,
+                SafeServerLogSink.DescribeTrace(cause));
         }
     }
 }

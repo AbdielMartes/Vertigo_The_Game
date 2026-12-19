@@ -11,7 +11,7 @@ internal static class RoundClosureSmoke
     private const int MaximumRoundActions = 100;
     private const int MaximumPlacementDifference = 10;
     private static readonly TimeSpan NotificationTimeout = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan TurnExpiryTimeout = TimeSpan.FromSeconds(75);
+    private static readonly TimeSpan ExpectedTurnDuration = TimeSpan.FromSeconds(45);
 
     public static async Task<bool> VerifyAsync(
         (ILobbyClient Lobby, UserSession Session) first,
@@ -109,17 +109,21 @@ internal static class RoundClosureSmoke
     {
         string lobbyCode = state.LobbyCode;
         MatchObservation board = state.Board;
-        using CancellationTokenSource timeout = new(TurnExpiryTimeout);
-        CheckTimeout(await first.Changes.ReadAsync(timeout.Token), board, MatchBoardActionKind.TurnSkipped);
-        CheckTimeout(await second.Changes.ReadAsync(timeout.Token), board, MatchBoardActionKind.TurnSkipped);
+        await VerifyTurnDeadlineAsync((first, second), board, MatchBoardActionKind.TurnSkipped);
         MatchObservation skipped = first.Lobby.ReadBoard(lobbyCode, first.Session.Token);
         Check(skipped.ExpelledPlayerIds.Count == 0 && skipped.CurrentTurnPlayerId != board.CurrentTurnPlayerId
             && skipped.PresenceDeadlinesUtc.ContainsKey(board.CurrentTurnPlayerId),
             "The skipped player did not keep their seat during the grace period.");
-        CheckTimeout(await first.Changes.ReadAsync(timeout.Token), skipped, MatchBoardActionKind.TurnExpired);
-        CheckTimeout(await second.Changes.ReadAsync(timeout.Token), skipped, MatchBoardActionKind.TurnExpired);
-        CheckAbandonment(first.Lobby.ReadBoard(lobbyCode, first.Session.Token), board);
-        CheckAbandonment(second.Lobby.ReadBoard(lobbyCode, second.Session.Token), board);
+
+        RoundParticipant active = skipped.CurrentTurnPlayerId == first.Session.PlayerId ? first : second;
+        TurnResult response = PlayTurn((active.Lobby, active.Session), skipped, lobbyCode);
+        await VerifyTurnNoticesAsync((first.Changes, second.Changes), response, active.Session.Username);
+        MatchObservation retry = response.Board;
+        VerifyRetryTurn(skipped, retry, board.CurrentTurnPlayerId);
+
+        await VerifyTurnDeadlineAsync((first, second), retry, MatchBoardActionKind.TurnExpired);
+        CheckAbandonment(first.Lobby.ReadBoard(lobbyCode, first.Session.Token), retry);
+        CheckAbandonment(second.Lobby.ReadBoard(lobbyCode, second.Session.Token), retry);
 
         RoundParticipant expelled =
             board.CurrentTurnPlayerId == first.Session.PlayerId ? first : second;
@@ -127,6 +131,27 @@ internal static class RoundClosureSmoke
         Check(hand.MatchId == board.MatchId && hand.PlayerId == expelled.Session.PlayerId
             && hand.Cards.Count == 0 && hand.MasterPlans == 0,
             "The expelled client could not refresh its board with an empty private hand.");
+    }
+
+    private static void VerifyRetryTurn(MatchObservation before, MatchObservation retry, Guid playerId)
+    {
+        Check(retry.CurrentTurnPlayerId == playerId && before.ServerTimeUtc is DateTimeOffset beforeMove
+            && retry.ServerTimeUtc is DateTimeOffset afterMove && retry.TurnDeadlineUtc is DateTimeOffset deadline
+            && deadline >= beforeMove + ExpectedTurnDuration && deadline <= afterMove + ExpectedTurnDuration,
+            "The original player did not receive a full 45-second turn.");
+    }
+
+    private static async Task VerifyTurnDeadlineAsync((RoundParticipant First, RoundParticipant Second) players,
+        MatchObservation board, MatchBoardActionKind expected)
+    {
+        DateTimeOffset deadline = board.TurnDeadlineUtc
+            ?? throw new MatchSmokeCheckException("The server did not publish a turn deadline.");
+        DateTimeOffset serverTime = board.ServerTimeUtc
+            ?? throw new MatchSmokeCheckException("The server did not publish a clock sample.");
+        TimeSpan remaining = deadline > serverTime ? deadline - serverTime : TimeSpan.Zero;
+        using CancellationTokenSource timeout = new(remaining + NotificationTimeout);
+        CheckTimeout(await players.First.Changes.ReadAsync(timeout.Token), board, expected);
+        CheckTimeout(await players.Second.Changes.ReadAsync(timeout.Token), board, expected);
     }
 
     private static TurnResult PlayTurn(
@@ -269,7 +294,7 @@ internal static class RoundClosureSmoke
         Guid remaining = before.Players.Single(player => player.PlayerId != expelled).PlayerId;
         bool hadCompletedRound = before.RoundSummaries.Count > 0;
         Check(after.EndReason == MatchEndReason.Abandonment && after.CurrentTurnPlayerId == Guid.Empty
-            && after.TurnDeadlineUtc is null && after.Revision == before.Revision + 2
+            && after.TurnDeadlineUtc is null && after.Revision == before.Revision + 1
             && after.WinnerIds.SequenceEqual(hadCompletedRound ? new[] { remaining } : Array.Empty<Guid>())
             && after.Players.Single(player =>
                 player.PlayerId == remaining).FinalPosition == (hadCompletedRound ? 1 : null)
@@ -307,7 +332,7 @@ internal static class RoundClosureSmoke
     {
         if (!condition)
         {
-            throw new InvalidOperationException(message);
+            throw new MatchSmokeCheckException(message);
         }
     }
 

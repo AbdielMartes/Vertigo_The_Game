@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Vertigo.Client.UI.ViewModels.Presentation;
 
 public sealed class MatchPileRow : ViewModelBase
@@ -6,6 +8,7 @@ public sealed class MatchPileRow : ViewModelBase
     private bool _isPlanCompatible;
     private bool _canDismantle;
     private string _compatibilityText = string.Empty;
+    private IReadOnlyList<int> _planModules = [];
 
     public int Position { get; init; }
     public int? TopCardNumber { get; init; }
@@ -62,4 +65,17 @@ public sealed class MatchPileRow : ViewModelBase
     }
 
     public bool IsEmpty => !TopCardNumber.HasValue;
+    public bool HasPlanModules => _planModules.Count > 0;
+
+    public IReadOnlyList<int> PlanModules
+    {
+        get => _planModules;
+        internal set
+        {
+            if (SetProperty(ref _planModules, value))
+            {
+                OnPropertyChanged(nameof(HasPlanModules));
+            }
+        }
+    }
 }

@@ -127,5 +127,6 @@ static void LogoutQuietly(ServiceProvider provider)
     }
     catch (Exception ex) when (ex is System.ServiceModel.CommunicationException or TimeoutException)
     {
+        Console.Error.WriteLine(Describe(nameof(LogoutQuietly), ex));
     }
 }

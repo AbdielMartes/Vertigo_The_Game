@@ -5,7 +5,6 @@
              xmlns:validation="clr-namespace:Vertigo.Registration;assembly=Vertigo.Registration"
              xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:controls="using:Vertigo.Client.UI.Controls"
-             xmlns:network="clr-namespace:Vertigo.Client.Networking.Transport;assembly=Vertigo.Client.Networking"
              x:Class="Vertigo.Client.UI.Views.AccessView"
              x:DataType="vm:AccessViewModel"
              x:CompileBindings="True"
@@ -67,97 +66,39 @@
                                 OverlayDismissEventPassThrough="True"
                                 Opened="HandleSettingsOpened"
                                 Closed="HandleSettingsClosed">
-                            <StackPanel Width="280" Spacing="{DynamicResource Space8}">
-                                <ScrollViewer x:Name="scrollConnectionSettings"
-                                          MaxHeight="432"
-                                          HorizontalScrollBarVisibility="Disabled">
-                                    <StackPanel Margin="0,0,12,0" Spacing="{DynamicResource Space8}">
-                                        <TextBlock Classes="vertigo-section"
-                                                   Text="{Binding Connection.GeneralText}"/>
-                                        <TextBlock Classes="vertigo-label"
-                                                   Text="{Binding Connection.LanguageText}"/>
-                                        <StackPanel Orientation="Horizontal"
-                                                    Spacing="{DynamicResource Space16}">
+                            <Grid x:Name="grdAccessSettings" Width="360" RowDefinitions="Auto,*" RowSpacing="10"
+                                  DataContext="{Binding Settings}" x:DataType="vm:SettingsViewModel">
+                                <TextBlock Classes="vertigo-section" Text="{Binding HeadingText}"/>
+                                <ScrollViewer x:Name="scrollAccessSettings" Grid.Row="1"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel Spacing="8" Margin="0,0,8,0">
+                                        <TextBlock Classes="vertigo-label" Text="{Binding GeneralText}"/>
+                                        <WrapPanel ItemSpacing="12" LineSpacing="4">
                                             <RadioButton x:Name="rdoSettingsLanguage"
-                                                         IsChecked="{Binding Connection.IsSpanishSelected,
-                                                             Mode=OneWay}"
-                                                         GroupName="SettingsLanguage"
-                                                         Command="{Binding Connection.ChooseLanguageCommand}"
-                                                         CommandParameter="es"
-                                                         Content="{Binding Connection.SpanishText}"/>
-                                            <RadioButton IsChecked="{Binding Connection.IsEnglishSelected,
-                                                             Mode=OneWay}"
-                                                         GroupName="SettingsLanguage"
-                                                         Command="{Binding Connection.ChooseLanguageCommand}"
-                                                         CommandParameter="en"
-                                                         Content="{Binding Connection.EnglishText}"/>
-                                        </StackPanel>
+                                                         IsChecked="{Binding IsSpanishSelected, Mode=OneWay}"
+                                                         GroupName="AccessLanguage"
+                                                         Command="{Binding ChooseLanguageCommand}"
+                                                         CommandParameter="es" Content="{Binding SpanishText}"/>
+                                            <RadioButton IsChecked="{Binding IsEnglishSelected, Mode=OneWay}"
+                                                         GroupName="AccessLanguage"
+                                                         Command="{Binding ChooseLanguageCommand}"
+                                                         CommandParameter="en" Content="{Binding EnglishText}"/>
+                                            <CheckBox x:Name="chkAccessFullScreen"
+                                                      IsChecked="{Binding IsFullScreen, Mode=TwoWay}"
+                                                      Content="{Binding FullScreenText}"/>
+                                        </WrapPanel>
+                                        <Button Classes="vertigo-button neutral" HorizontalAlignment="Left"
+                                                Command="{Binding ResetGeneralCommand}"
+                                                Content="{Binding ResetGeneralText}"/>
                                         <Separator/>
-                                        <TextBlock Classes="vertigo-section"
-                                                   Text="{Binding Connection.ServerText}"/>
-                                        <TextBlock Classes="vertigo-label" Text="{Binding Connection.HostText}"/>
-                                        <controls:LimitedTextBox
-                                            x:Name="txtConnectionHost"
-                                            AutomationProperties.Name="{Binding Connection.HostText}"
-                                            Classes="vertigo-input"
-                                            IsReadOnly="{Binding Connection.HostExternallyManaged}"
-                                            MaxLength="{x:Static network:ServerDestination.MaximumHostLength}"
-                                            Text="{Binding Connection.Host, Mode=TwoWay,
-                                                     UpdateSourceTrigger=PropertyChanged}"/>
-                                        <TextBlock Classes="vertigo-label" Text="{Binding Connection.PortText}"/>
-                                        <TextBox AutomationProperties.Name="{Binding Connection.PortText}"
-                                                 Classes="vertigo-input"
-                                                 IsReadOnly="{Binding Connection.PortExternallyManaged}"
-                                                 Text="{Binding Connection.Port, Mode=TwoWay,
-                                                     UpdateSourceTrigger=PropertyChanged}"/>
-                                        <TextBlock TextWrapping="Wrap" Text="{Binding Connection.TlsText}"/>
-                                        <TextBlock
-                                            IsVisible="{Binding Connection.IsExternallyManaged}"
-                                            TextWrapping="Wrap"
-                                            Text="{Binding Connection.ExternalText}"/>
-                                        <TextBlock IsVisible="{Binding Connection.IsVerified}" TextWrapping="Wrap"
-                                                   Text="{Binding Connection.ActiveText}"/>
-                                        <ContentControl AutomationProperties.LiveSetting="Assertive"
-                                                Classes="vertigo-message"
-                                                IsVisible="{Binding Connection.ErrorText,
-                                               Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
-                                            <TextBlock Classes="vertigo-message-text"
-                                                       TextWrapping="Wrap"
-                                                       Text="{Binding Connection.ErrorText}"/>
-                                        </ContentControl>
-                                        <ContentControl AutomationProperties.LiveSetting="Polite"
-                                                        Classes="vertigo-message status"
-                                                        IsVisible="{Binding Connection.IsChecking}">
-                                            <TextBlock Classes="vertigo-message-text"
-                                                       Text="{Binding Connection.CheckingText}"/>
-                                        </ContentControl>
-                                        <Button Classes="vertigo-button neutral"
-                                                Command="{Binding Connection.UseLocalCommand}"
-                                                Content="{Binding Connection.UseLocalText}"/>
-                                        <Button Classes="vertigo-button neutral"
-                                                Command="{Binding Connection.ConnectCommand}"
-                                                Content="{Binding Connection.ConnectText}"/>
-                                        <Button Classes="vertigo-button neutral"
-                                                IsVisible="{Binding Connection.IsChecking}"
-                                                Command="{Binding Connection.CancelCheckCommand}"
-                                                Content="{Binding Connection.CancelCheckText}"/>
-                                        <TextBlock
-                                            AutomationProperties.LiveSetting="Polite"
-                                            IsVisible="{Binding Connection.IsCandidateVerified}"
-                                            TextWrapping="Wrap"
-                                            Text="{Binding Connection.VerifiedText}"/>
+                                        <views:AudioVolumeSettings x:Name="accessAudioVolumes"/>
+                                        <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"
+                                                   AutomationProperties.LiveSetting="Assertive"
+                                                   IsVisible="{Binding ErrorMessage,
+                                                       Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
                                     </StackPanel>
                                 </ScrollViewer>
-                                <Separator/>
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{DynamicResource Space8}">
-                                    <Button Classes="vertigo-button primary"
-                                            Command="{Binding Connection.SaveCommand}"
-                                            Content="{Binding Connection.SaveText}"/>
-                                    <Button Grid.Column="1" Classes="vertigo-button neutral"
-                                            Click="HandleCancelSettingsClick"
-                                            Content="{Binding Connection.CancelText}"/>
-                                </Grid>
-                            </StackPanel>
+                            </Grid>
                         </Flyout>
                     </Button.Flyout>
                 </Button>
@@ -220,11 +161,14 @@
                                        IsVisible="{Binding ShowRegistrationForm}"
                                        Text="{Binding RegisterHeadingText}"/>
                             <ContentControl Classes="vertigo-message info" IsVisible="{Binding Connection.ShowSetup}">
-                                <StackPanel Spacing="{DynamicResource Space8}">
-                                    <TextBlock Classes="vertigo-message-text" Text="{Binding Connection.SetupText}"/>
-                                    <Button Classes="vertigo-button neutral"
-                                            Click="HandleConfigureConnectionClick"
-                                            Content="{Binding Connection.OpenText}"/>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="vertigo-message-text" TextWrapping="Wrap"
+                                               Text="{Binding Connection.SetupText}"/>
+                                    <TextBlock Classes="vertigo-message-text" TextWrapping="Wrap"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               Text="{Binding Connection.ErrorText}"
+                                               IsVisible="{Binding Connection.ErrorText,
+                                                 Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
                                 </StackPanel>
                             </ContentControl>
                             <StackPanel IsVisible="{Binding ShowSignIn}" Spacing="{DynamicResource Space12}">

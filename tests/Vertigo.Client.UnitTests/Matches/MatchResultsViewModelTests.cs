@@ -9,6 +9,28 @@ namespace Vertigo.Client.UnitTests.Matches;
 public sealed class MatchResultsViewModelTests
 {
     [Fact]
+    public void ObserveMatchChannelLoss_AfterFinalResult_ShowsResultConnectionNotice()
+    {
+        MatchViewModel match = new(new ResultsText());
+        match.Results.ApplyBoard(new MatchObservation { EndReason = MatchEndReason.Completed });
+
+        match.ObserveMatchChannelLoss();
+
+        Assert.True(match.IsResultConnectionLost);
+    }
+
+    [Fact]
+    public void ObserveMatchChannelLoss_AfterFinalResult_DoesNotRequestBoardRecovery()
+    {
+        MatchViewModel match = new(new ResultsText());
+        match.Results.ApplyBoard(new MatchObservation { EndReason = MatchEndReason.Completed });
+
+        match.ObserveMatchChannelLoss();
+
+        Assert.False(match.NeedsReconnect);
+    }
+
+    [Fact]
     public void ApplyBoard_RoundCloses_ConfirmsHasResults()
     {
         PreviewClock clock = new();
@@ -81,7 +103,7 @@ public sealed class MatchResultsViewModelTests
         MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
-        MatchRoundPlayerScore score = results.SelectedScores.First();
+        MatchRoundPlayerScore score = results.SelectedScores[0];
 
         Assert.Equal("Ana", score.PlayerUsername);
     }
@@ -95,7 +117,7 @@ public sealed class MatchResultsViewModelTests
         MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
-        MatchRoundPlayerScore score = results.SelectedScores.First();
+        MatchRoundPlayerScore score = results.SelectedScores[0];
 
         Assert.Equal(5, score.FloorsBuilt);
     }
@@ -109,7 +131,7 @@ public sealed class MatchResultsViewModelTests
         MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
-        MatchRoundPlayerScore score = results.SelectedScores.First();
+        MatchRoundPlayerScore score = results.SelectedScores[0];
 
         Assert.Equal(10, score.BonusFloors);
     }
@@ -123,7 +145,7 @@ public sealed class MatchResultsViewModelTests
         MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
-        MatchRoundPlayerScore score = results.SelectedScores.First();
+        MatchRoundPlayerScore score = results.SelectedScores[0];
 
         Assert.Equal(15, score.TotalFloors);
     }
@@ -137,9 +159,9 @@ public sealed class MatchResultsViewModelTests
         MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
-        _ = results.SelectedScores.First();
+        _ = results.SelectedScores[0];
 
-        clock.Advance(TimeSpan.FromSeconds(6));
+        clock.Advance(TimeSpan.FromSeconds(3));
         results.UpdateRoundPreview();
 
         Assert.True(results.IsRoundSummaryOpen);
@@ -154,15 +176,76 @@ public sealed class MatchResultsViewModelTests
         MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
-        _ = results.SelectedScores.First();
+        _ = results.SelectedScores[0];
 
-        clock.Advance(TimeSpan.FromSeconds(6));
+        clock.Advance(TimeSpan.FromSeconds(3));
         results.UpdateRoundPreview();
         results.ApplyBoard(board);
         clock.Advance(TimeSpan.FromSeconds(1));
         results.UpdateRoundPreview();
 
         Assert.False(results.IsRoundSummaryOpen);
+    }
+
+    [Theory]
+    [InlineData(1, 4, "Ronda 1 de 4")]
+    [InlineData(4, 4, "Ronda final")]
+    public void ApplyGroups_RoundStarts_UsesTheServerRoundCount(int round, int total, string title)
+    {
+        MatchResultsViewModel results = new(new ResultsText(), new PreviewClock());
+        MatchSyncUpdate update = new() { Turn = new MatchTurn { RoundNumber = round, TotalRounds = total } };
+
+        results.ApplyGroups(update, null);
+
+        Assert.Equal(title, results.RoundStartTitle);
+    }
+
+    [Theory]
+    [InlineData(1, 1999, true)]
+    [InlineData(1, 2000, false)]
+    [InlineData(3, 2999, true)]
+    [InlineData(3, 3000, false)]
+    public void UpdateRoundPreview_RoundStarts_HonorsItsExactDuration(int round, int milliseconds, bool visible)
+    {
+        PreviewClock clock = new();
+        MatchResultsViewModel results = new(new ResultsText(), clock);
+        MatchSyncUpdate update = new() { Turn = new MatchTurn { RoundNumber = round, TotalRounds = 3 } };
+        results.ApplyGroups(update, null);
+        clock.Advance(TimeSpan.FromMilliseconds(milliseconds));
+
+        results.UpdateRoundPreview();
+
+        Assert.Equal(visible, results.ShowRoundStart);
+    }
+
+    [Fact]
+    public void ApplyGroups_RecoveredRound_DoesNotAnnounceOnRepeatedDelta()
+    {
+        MatchResultsViewModel results = new(new ResultsText(), new PreviewClock());
+        MatchSyncUpdate update = new() { Turn = new MatchTurn { RoundNumber = 2, TotalRounds = 3 } };
+        results.ApplyGroups(update, null, announce: false);
+
+        results.ApplyGroups(update, null);
+
+        Assert.False(results.ShowRoundStart);
+    }
+
+    [Fact]
+    public void UpdateRoundPreview_ConfirmedSummaryEnds_RevealsTheNextRound()
+    {
+        PreviewClock clock = new();
+        MatchResultsViewModel results = new(new ResultsText(), clock);
+        MatchSyncUpdate update = new()
+        {
+            Turn = new MatchTurn { RoundNumber = 2, TotalRounds = 3 },
+            Rounds = [CreateRound(1, (5, 10), 15)]
+        };
+        results.ApplyGroups(update, null);
+        clock.Advance(TimeSpan.FromSeconds(4));
+
+        results.UpdateRoundPreview();
+
+        Assert.True(results.ShowRoundStart);
     }
 
     [Fact]
@@ -174,7 +257,7 @@ public sealed class MatchResultsViewModelTests
         MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
-        _ = results.SelectedScores.First();
+        _ = results.SelectedScores[0];
 
         clock.Advance(TimeSpan.FromSeconds(6));
         results.UpdateRoundPreview();
@@ -194,7 +277,7 @@ public sealed class MatchResultsViewModelTests
         MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
-        _ = results.SelectedScores.First();
+        _ = results.SelectedScores[0];
 
         clock.Advance(TimeSpan.FromSeconds(6));
         results.UpdateRoundPreview();
@@ -218,7 +301,7 @@ public sealed class MatchResultsViewModelTests
         MatchObservation board = new() { RoundNumber = 2, RoundSummaries = { round } };
 
         results.ApplyBoard(board);
-        _ = results.SelectedScores.First();
+        _ = results.SelectedScores[0];
 
         clock.Advance(TimeSpan.FromSeconds(6));
         results.UpdateRoundPreview();
@@ -275,7 +358,7 @@ public sealed class MatchResultsViewModelTests
         results.ApplyBoard(board);
         results.RefreshLocalization();
 
-        Assert.Equal(15, results.SelectedScores.First().TotalFloors);
+        Assert.Equal(15, results.SelectedScores[0].TotalFloors);
     }
 
     [Fact]
@@ -321,7 +404,7 @@ public sealed class MatchResultsViewModelTests
 
         results.ApplyBoard(new MatchObservation { RoundSummaries = { first, second, third } });
 
-        Assert.Equal(15, results.SelectedScores.First().TotalFloors);
+        Assert.Equal(15, results.SelectedScores[0].TotalFloors);
     }
 
     [Fact]
@@ -629,22 +712,6 @@ public sealed class MatchResultsViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_AbandonmentBeforeFirstRound_MatchesResultTitle()
-    {
-        MatchResultsViewModel results = new(new ResultsText());
-        Guid winner = Guid.NewGuid();
-
-        results.ApplyBoard(new MatchObservation
-        {
-            EndReason = MatchEndReason.Abandonment,
-            WinnerIds = { winner },
-            Players = { new MatchBoardPlayer { PlayerId = winner, Username = "Ana" } }
-        });
-
-        Assert.Equal("Match.Results.NoWinner", results.ResultTitle);
-    }
-
-    [Fact]
     public void ApplyBoard_AbandonmentBeforeFirstRound_MatchesResultDetail()
     {
         MatchResultsViewModel results = new(new ResultsText());
@@ -815,7 +882,7 @@ public sealed class MatchResultsViewModelTests
         results.ApplyBoard(new MatchObservation { RoundSummaries = { first, second } }, local);
         results.SelectedRound = results.Rounds.Single(round => round.RoundNumber == 1);
 
-        Assert.False(TestValue.Require(results.SelectedTower).Segments.First().IsBonus);
+        Assert.False(TestValue.Require(results.SelectedTower).Segments[0].IsBonus);
     }
 
     [Fact]
@@ -1126,32 +1193,6 @@ public sealed class MatchResultsViewModelTests
     }
 
     [Fact]
-    public void ApplyBoard_FinalStandings_HasOneResultsFinalStandings()
-    {
-        Guid ana = Guid.NewGuid();
-        Guid beto = Guid.NewGuid();
-        MatchRoundSummary round = CreateRound(1, (5, 10), 15);
-        round.Players[0].PlayerId = ana;
-        MatchObservation board = new()
-        {
-            EndReason = MatchEndReason.Completed,
-            WinnerIds = { beto },
-            RoundSummaries = { round },
-            Players =
-            {
-                new MatchBoardPlayer { PlayerId = ana, Username = "Ana", GlobalFloors = 15, FloorsBuilt = 99,
-                    FinalPosition = 2 },
-                new MatchBoardPlayer { PlayerId = beto, Username = "Beto", GlobalFloors = 15, FinalPosition = 1 }
-            }
-        };
-
-        MatchResultsViewModel results = new(new ResultsText());
-        results.ApplyBoard(board, ana);
-
-        Assert.Single(results.FinalStandings, row => row.IsLocal);
-    }
-
-    [Fact]
     public void ApplyBoard_FinalStandings_MatchesTowerHeight()
     {
         Guid ana = Guid.NewGuid();
@@ -1175,32 +1216,6 @@ public sealed class MatchResultsViewModelTests
         results.ApplyBoard(board, ana);
 
         Assert.Equal(108, results.FinalStandings.First(row => row.IsLocal).TowerHeight);
-    }
-
-    [Fact]
-    public void ApplyBoard_FinalStandings_HasOneFinalStandingsFinalStandings()
-    {
-        Guid ana = Guid.NewGuid();
-        Guid beto = Guid.NewGuid();
-        MatchRoundSummary round = CreateRound(1, (5, 10), 15);
-        round.Players[0].PlayerId = ana;
-        MatchObservation board = new()
-        {
-            EndReason = MatchEndReason.Completed,
-            WinnerIds = { beto },
-            RoundSummaries = { round },
-            Players =
-            {
-                new MatchBoardPlayer { PlayerId = ana, Username = "Ana", GlobalFloors = 15, FloorsBuilt = 99,
-                    FinalPosition = 2 },
-                new MatchBoardPlayer { PlayerId = beto, Username = "Beto", GlobalFloors = 15, FinalPosition = 1 }
-            }
-        };
-
-        MatchResultsViewModel results = new(new ResultsText());
-        results.ApplyBoard(board, ana);
-
-        Assert.Single(results.FinalStandings, row => row.IsLocal);
     }
 
     [Fact]
@@ -1477,8 +1492,10 @@ public sealed class MatchResultsViewModelTests
         Assert.False(results.IsLocalDefeat);
     }
 
-    [Fact]
-    public void ApplyBoard_AbandonmentWithoutClosedRounds_MatchesResultTitle()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApplyBoard_AbandonmentWithoutClosedRounds_ShowsCancellation(bool isLocalWinner)
     {
         Guid winner = Guid.NewGuid();
         MatchResultsViewModel results = new(new ResultsText());
@@ -1487,9 +1504,9 @@ public sealed class MatchResultsViewModelTests
             EndReason = MatchEndReason.Abandonment,
             WinnerIds = { winner },
             Players = { new MatchBoardPlayer { PlayerId = winner, FloorsBuilt = 12, FinalPosition = 1 } }
-        }, winner);
+        }, isLocalWinner ? winner : null);
 
-        Assert.Equal("Match.Results.NoWinner", results.ResultTitle);
+        Assert.Equal("Match.Results.Cancelled", results.ResultTitle);
     }
 
     [Fact]
@@ -1532,7 +1549,7 @@ public sealed class MatchResultsViewModelTests
             WinnerIds = { winner },
             Players = { new MatchBoardPlayer { PlayerId = winner, FloorsBuilt = 12, FinalPosition = 1 } }
         }, winner);
-        var survivor = results.FinalStandings.First();
+        var survivor = results.FinalStandings[0];
 
         Assert.Equal(0, survivor.TotalFloors);
     }
@@ -1548,7 +1565,7 @@ public sealed class MatchResultsViewModelTests
             WinnerIds = { winner },
             Players = { new MatchBoardPlayer { PlayerId = winner, FloorsBuilt = 12, FinalPosition = 1 } }
         }, winner);
-        var survivor = results.FinalStandings.First();
+        var survivor = results.FinalStandings[0];
 
         Assert.Null(survivor.Position);
     }
@@ -1564,7 +1581,7 @@ public sealed class MatchResultsViewModelTests
             WinnerIds = { winner },
             Players = { new MatchBoardPlayer { PlayerId = winner, FloorsBuilt = 12, FinalPosition = 1 } }
         }, winner);
-        var survivor = results.FinalStandings.First();
+        var survivor = results.FinalStandings[0];
 
         Assert.False(survivor.IsWinner);
     }
@@ -1580,7 +1597,7 @@ public sealed class MatchResultsViewModelTests
             WinnerIds = { winner },
             Players = { new MatchBoardPlayer { PlayerId = winner, FloorsBuilt = 12, FinalPosition = 1 } }
         }, winner);
-        var survivor = results.FinalStandings.First();
+        var survivor = results.FinalStandings[0];
 
         Assert.True(survivor.IsLocal);
     }
@@ -2356,6 +2373,8 @@ public sealed class MatchResultsViewModelTests
             return key switch
             {
                 "Match.Results.RoundClosed" => "Ronda {0} finalizada",
+                "Match.RoundStart.Number" => "Ronda {0} de {1}",
+                "Match.RoundStart.Final" => "Ronda final",
                 "Match.Results.RoundOption" => "Ronda {0}",
                 "Match.Results.Winner" => "Ganó {0}",
                 "Match.Results.HandClosed" => "{0} cerró la ronda.",

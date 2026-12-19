@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Vertigo.Client.UI.ViewModels"
+             x:Class="Vertigo.Client.UI.Views.AudioVolumeSettings"
+             x:DataType="vm:SettingsViewModel"
+             x:CompileBindings="True">
+    <StackPanel Spacing="6">
+        <TextBlock Classes="vertigo-section" Text="{Binding AudioText}"/>
+        <Grid ColumnDefinitions="Auto,*,42" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8">
+            <TextBlock Grid.Row="0" Classes="vertigo-label" VerticalAlignment="Center"
+                       Text="{Binding MusicVolumeText}"/>
+            <Slider x:Name="sldMusicVolume" Grid.Row="0" Grid.Column="1"
+                    AutomationProperties.Name="{Binding MusicVolumeText}"
+                    Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding MusicVolume, Mode=TwoWay}"/>
+            <TextBlock Grid.Row="0" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"
+                       Text="{Binding MusicVolume, StringFormat='{}{0:0}%'}"/>
+            <TextBlock Grid.Row="1" Classes="vertigo-label" VerticalAlignment="Center"
+                       Text="{Binding EffectsVolumeText}"/>
+            <Slider x:Name="sldEffectsVolume" Grid.Row="1" Grid.Column="1"
+                    AutomationProperties.Name="{Binding EffectsVolumeText}"
+                    Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding EffectsVolume, Mode=TwoWay}"/>
+            <TextBlock Grid.Row="1" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"
+                       Text="{Binding EffectsVolume, StringFormat='{}{0:0}%'}"/>
+            <TextBlock Grid.Row="2" Classes="vertigo-label" VerticalAlignment="Center"
+                       Text="{Binding NotificationVolumeText}"/>
+            <Slider x:Name="sldNotificationVolume" Grid.Row="2" Grid.Column="1"
+                    AutomationProperties.Name="{Binding NotificationVolumeText}"
+                    Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding NotificationVolume, Mode=TwoWay}"/>
+            <TextBlock Grid.Row="2" Grid.Column="2" TextAlignment="Right" VerticalAlignment="Center"
+                       Text="{Binding NotificationVolume, StringFormat='{}{0:0}%'}"/>
+        </Grid>
+        <TextBlock Classes="vertigo-secondary" TextWrapping="Wrap" Text="{Binding MuteHintText}"/>
+        <Button Classes="vertigo-button neutral" HorizontalAlignment="Left"
+                Command="{Binding ResetAudioCommand}" Content="{Binding ResetAudioText}"/>
+    </StackPanel>
+</UserControl>

@@ -61,64 +61,126 @@ public sealed class MatchJournalTests
         };
     }
 
-    [Fact]
-    public void TryExpireTurn_WriteFails_LeavesUnsetTryExpireTurn()
+    [Theory]
+    [InlineData("start.json", "")]
+    [InlineData("start.json", "{\"Session\":")]
+    [InlineData("0000000001.event.json", "invalid")]
+    [InlineData("0000000001.event.json", "{}")]
+    [InlineData("start.json.pending", "{\"Session\":")]
+    [InlineData("0000000001.event.json.pending", "{\"Entry\":")]
+    public void Recover_InterruptedOrInvalidJournal_KeepsOtherMatchReadable(string file, string contents)
     {
-        DirectoryInfo storage = Directory.CreateTempSubdirectory();
-        try
+        using TemporaryJournal fixture = new();
+        Guid otherHost = Guid.NewGuid();
+        Guid otherMatch = fixture.Start(otherHost);
+        string matchPath = fixture.MatchPath;
+        if (file == "start.json.pending")
         {
-            using RecoveryDirectory directory = new(storage.FullName);
-            ControlledClock clock = new();
-            InMemoryMatchSessionStarter game = new(clock, directory);
-            Guid host = Guid.NewGuid();
-            Guid matchId = game.StartObserved(new MatchStartRequest
-            {
-                HostPlayerId = host,
-                LobbyCode = "TESTAB",
-                LobbyInstanceId = Guid.NewGuid(),
-                PlayerIds = new[] { host, Guid.NewGuid() }
-            }).MatchId;
-
-            MatchSyncUpdate original = TestValue.Require(game.ReadUpdate(matchId, host, null));
-            _ = MatchReads.Observe(original).Board;
-            _ = Path.Combine(storage.FullName, "matches-v1", matchId.ToString("N"));
-
-            Assert.Null(game.TryExpireTurn(matchId));
+            File.Delete(Path.Combine(matchPath, "start.json"));
         }
-        finally
-        {
-            storage.Delete(recursive: true);
-        }
+        File.WriteAllText(Path.Combine(matchPath, file), contents);
+
+        InMemoryMatchSessionStarter recovered = new(fixture.Clock, fixture.Directory);
+        Guid[] readable = new[] { (fixture.MatchId, fixture.Host), (otherMatch, otherHost) }
+            .Where(match => recovered.ReadUpdate(match.Item1, match.Item2, null) is not null)
+            .Select(match => match.Item1).ToArray();
+
+        Guid[] expected = file == "0000000001.event.json.pending" ? [fixture.MatchId, otherMatch] : [otherMatch];
+        Assert.Equal(expected, readable);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("tru")]
+    [InlineData("false")]
+    public void AreStatisticsRecorded_InvalidMarker_ReturnsFalse(string contents)
+    {
+        using TemporaryJournal fixture = new();
+        MatchJournal journal = new(fixture.Directory);
+        string marker = Path.Combine(fixture.MatchPath, "statistics-recorded.json");
+        File.WriteAllText(marker, contents);
+
+        bool isRecorded = journal.AreStatisticsRecorded(fixture.MatchId);
+
+        Assert.False(isRecorded);
     }
 
     [Fact]
-    public void TryExpireTurn_WriteFails_LeavesEmptyGetFiles()
+    public void TryExpireTurn_WhenWriteAndReplayFail_DoesNotPublishUndurableBoard()
     {
-        DirectoryInfo storage = Directory.CreateTempSubdirectory();
+        using TemporaryJournal fixture = new();
+        MatchSyncUpdate original = TestValue.Require(fixture.Game.ReadUpdate(fixture.MatchId, fixture.Host, null));
+        fixture.Clock.Now = TestValue.Require(MatchReads.Observe(original).Board.TurnDeadlineUtc);
+        File.WriteAllText(Path.Combine(fixture.MatchPath, "0000000001.event.json"), "invalid");
+        Directory.CreateDirectory(Path.Combine(fixture.MatchPath, "0000000001.event.json.pending"));
+
+        _ = Record.Exception(() => fixture.Game.TryExpireTurn(fixture.MatchId));
+        MatchSyncUpdate? next = fixture.Game.ReadUpdate(fixture.MatchId, fixture.Host, original.Cursor);
+
+        Assert.Null(next);
+    }
+
+    [Fact]
+    public void Open_ReadOnlyRecoveryDirectory_RejectsTheHostLease()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        DirectoryInfo root = Directory.CreateTempSubdirectory();
         try
         {
-            using RecoveryDirectory directory = new(storage.FullName);
-            ControlledClock clock = new();
-            InMemoryMatchSessionStarter game = new(clock, directory);
-            Guid host = Guid.NewGuid();
-            Guid matchId = game.StartObserved(new MatchStartRequest
+            File.SetUnixFileMode(root.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+            Exception? error = Record.Exception(() =>
+            {
+                using RecoveryDirectory journal = new(root.FullName);
+            });
+
+            Assert.IsType<UnauthorizedAccessException>(error);
+        }
+        finally
+        {
+            File.SetUnixFileMode(root.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite
+                | UnixFileMode.UserExecute);
+            root.Delete(recursive: true);
+        }
+    }
+
+    private sealed class TemporaryJournal : IDisposable
+    {
+        private readonly DirectoryInfo _storage = System.IO.Directory.CreateTempSubdirectory();
+
+        internal RecoveryDirectory Directory { get; }
+        internal ControlledClock Clock { get; } = new();
+        internal InMemoryMatchSessionStarter Game { get; }
+        internal Guid Host { get; } = Guid.NewGuid();
+        internal Guid MatchId { get; }
+        internal string MatchPath => Path.Combine(_storage.FullName, "matches-v1", MatchId.ToString("N"));
+
+        internal TemporaryJournal()
+        {
+            Directory = new RecoveryDirectory(_storage.FullName);
+            Game = new InMemoryMatchSessionStarter(Clock, Directory);
+            MatchId = Start(Host);
+        }
+
+        internal Guid Start(Guid host)
+        {
+            return Game.StartObserved(new MatchStartRequest
             {
                 HostPlayerId = host,
                 LobbyCode = "TESTAB",
                 LobbyInstanceId = Guid.NewGuid(),
                 PlayerIds = new[] { host, Guid.NewGuid() }
             }).MatchId;
-
-            MatchSyncUpdate original = TestValue.Require(game.ReadUpdate(matchId, host, null));
-            _ = MatchReads.Observe(original).Board;
-            string matchPath = Path.Combine(storage.FullName, "matches-v1", matchId.ToString("N"));
-            _ = game.TryExpireTurn(matchId);
-
-            Assert.Empty(Directory.GetFiles(matchPath, "*.event.json"));
         }
-        finally
+
+        public void Dispose()
         {
-            storage.Delete(recursive: true);
+            Directory.Dispose();
+            _storage.Delete(recursive: true);
         }
     }
 

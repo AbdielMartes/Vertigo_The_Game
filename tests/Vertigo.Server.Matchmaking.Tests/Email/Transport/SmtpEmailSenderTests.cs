@@ -354,7 +354,7 @@ public sealed class SmtpEmailSenderTests
         Assert.DoesNotContain(recipient, error.Message);
     }
 
-    private static ILoggerFactory CreateLoggerFactory(EmailTestLogSink sink)
+    private static SerilogLoggerFactory CreateLoggerFactory(EmailTestLogSink sink)
     {
         LoggerConfiguration configuration = new();
         configuration.WriteTo.Sink(sink);

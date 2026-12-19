@@ -138,9 +138,13 @@ public sealed partial class MatchViewModel
     {
         return _chatClient is not null && !NeedsReconnect && !MatchUnavailable && !_isLeavingMatch
             && !IsExitConfirmationOpen && !_isSendingChat && _draftValidation.IsValid
-            && _session?.Generation is { } session
-            && _turn is { EndReason: MatchEndReason.None, DeadlineUtc: not null }
-            && _voting.Players.Exists(player => player.PlayerId == (_session?.GetPlayerId(session) ?? Guid.Empty));
+            && _turn is { EndReason: MatchEndReason.None, DeadlineUtc: not null } && HasChatMembership();
+    }
+
+    private bool HasChatMembership()
+    {
+        Guid playerId = _session?.Generation is long session ? _session.GetPlayerId(session) : Guid.Empty;
+        return playerId != Guid.Empty && _voting.Players.Exists(player => player.PlayerId == playerId);
     }
 
     private void ClearChatError()

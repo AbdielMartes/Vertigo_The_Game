@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia.Threading;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
@@ -11,7 +12,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 {
     private readonly INavigator _navigation;
     private readonly PlayerSession _playerSession;
-    private readonly HomeViewModel _home;
+    private readonly Dictionary<NavigationPage, INavigationAware> _pages;
     private bool _disposed;
     private NavigationPage _previousPage;
 
@@ -33,18 +34,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     public object? TemplatedContent => IsAccessPage ? null : CurrentViewModel;
 
 
-    public object CurrentViewModel => CurrentPage switch
-    {
-        NavigationPage.Home => Home,
-        NavigationPage.Play => Play,
-        NavigationPage.Lobby => Lobby,
-        NavigationPage.Match => Match,
-        NavigationPage.Social => Social,
-        NavigationPage.Settings => Settings,
-        NavigationPage.Profile => Profile,
-        NavigationPage.Ranking => Ranking,
-        _ => Access
-    };
+    public object CurrentViewModel => GetPage(CurrentPage) ?? Access;
 
     public MainViewModel(INavigator navigation, AccessViewModel access, MainContext context)
     {
@@ -59,7 +49,12 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         Settings = context.Settings;
         Profile = context.Profile;
         Ranking = context.Screens.Ranking;
-        _home = context.Home;
+        _pages = new()
+        {
+            [NavigationPage.Access] = Access, [NavigationPage.Home] = Home, [NavigationPage.Play] = Play,
+            [NavigationPage.Lobby] = Lobby, [NavigationPage.Match] = Match, [NavigationPage.Social] = Social,
+            [NavigationPage.Settings] = Settings, [NavigationPage.Profile] = Profile, [NavigationPage.Ranking] = Ranking
+        };
         _previousPage = _navigation.CurrentPage;
         _navigation.PageChanged += HandleNavigatorPageChanged;
         if (_playerSession.IsAuthenticated)
@@ -127,18 +122,6 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
 
     private INavigationAware? GetPage(NavigationPage page)
     {
-        return page switch
-        {
-            NavigationPage.Access => Access,
-            NavigationPage.Home => Home,
-            NavigationPage.Play => Play,
-            NavigationPage.Lobby => Lobby,
-            NavigationPage.Match => Match,
-            NavigationPage.Social => Social,
-            NavigationPage.Settings => Settings,
-            NavigationPage.Profile => Profile,
-            NavigationPage.Ranking => Ranking,
-            _ => null
-        };
+        return _pages.GetValueOrDefault(page);
     }
 }

@@ -13,9 +13,9 @@ public partial class AccessView : UserControl
     private const double IllustrationBreakpoint = 800;
     private const double IllustrationColumnWeight = 1.15;
     private const double ContentColumnSpacing = 24;
-    private const double SettingsChromeHeight = 155;
+    private const double SettingsChromeHeight = 180;
     private const double SettingsMinimumHeight = 128;
-    private const double SettingsMaximumHeight = 432;
+    private const double SettingsMaximumHeight = 440;
     private AccessViewModel? _access;
     private bool _isAttached;
 
@@ -44,7 +44,7 @@ public partial class AccessView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _isAttached = false;
-        _access?.Connection.DiscardEdits();
+        _access?.Settings?.SavePendingAudio();
         ObserveAccess(null);
         btnConnectionSettings.Flyout?.Hide();
         ResetPasswordVisibility();
@@ -56,14 +56,12 @@ public partial class AccessView : UserControl
         if (_access is not null)
         {
             _access.PropertyChanged -= HandleAccessPropertyChanged;
-            _access.Connection.ConnectionSaved -= HandleConnectionConnectionSaved;
         }
 
         _access = access;
         if (_access is not null)
         {
             _access.PropertyChanged += HandleAccessPropertyChanged;
-            _access.Connection.ConnectionSaved += HandleConnectionConnectionSaved;
         }
     }
 
@@ -108,31 +106,14 @@ public partial class AccessView : UserControl
         }
     }
 
-    private void HandleConfigureConnectionClick(object? sender, RoutedEventArgs eventArgs)
-    {
-        btnConnectionSettings.Flyout?.ShowAt(btnConnectionSettings);
-    }
-
     private void HandleSettingsOpened(object? sender, EventArgs eventArgs)
     {
-        Control initial = _access?.Connection.HostExternallyManaged == true ? rdoSettingsLanguage : txtConnectionHost;
-        Dispatcher.UIThread.Post(() => initial.Focus());
+        Dispatcher.UIThread.Post(() => rdoSettingsLanguage.Focus());
     }
 
     private void HandleSettingsClosed(object? sender, EventArgs eventArgs)
     {
-        _access?.Connection.DiscardEdits();
-    }
-
-    private void HandleCancelSettingsClick(object? sender, RoutedEventArgs eventArgs)
-    {
-        btnConnectionSettings.Flyout?.Hide();
-    }
-
-    private void HandleConnectionConnectionSaved(object? sender, EventArgs eventArgs)
-    {
-        btnConnectionSettings.Flyout?.Hide();
-        Dispatcher.UIThread.Post(FocusUsername);
+        _access?.Settings?.SavePendingAudio();
     }
 
     private void HandleExitClick(object? sender, RoutedEventArgs eventArgs)
@@ -151,7 +132,7 @@ public partial class AccessView : UserControl
             ? new GridLength(IllustrationColumnWeight, GridUnitType.Star)
             : new GridLength(0);
         gridAccessContent.ColumnSpacing = showIllustration ? ContentColumnSpacing : 0;
-        scrollConnectionSettings.MaxHeight = Math.Clamp(eventArgs.NewSize.Height - SettingsChromeHeight,
+        scrollAccessSettings.MaxHeight = Math.Clamp(eventArgs.NewSize.Height - SettingsChromeHeight,
             SettingsMinimumHeight, SettingsMaximumHeight);
     }
 }

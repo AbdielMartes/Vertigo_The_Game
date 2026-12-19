@@ -42,10 +42,10 @@ public sealed class SessionGuard : ISessionGuard
 
     public void Invalidate(long? generation = null, string? messageKey = null)
     {
-        using IDisposable? retirement = _session.TryBeginRetirement(generation);
+        using IDisposable? retirement = _session.TryBeginRetirement(generation, out bool wasGuest);
         if (retirement is not null)
         {
-            _invalidationMessage = messageKey;
+            _invalidationMessage = messageKey ?? (wasGuest && generation.HasValue ? "Access.GuestSessionEnded" : null);
             try
             {
                 _transport.DisconnectAll();

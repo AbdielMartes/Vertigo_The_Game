@@ -13,7 +13,7 @@ public sealed class EmailVerificationConcurrencyTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
 
     [SqlServerFact]
-    public async Task Verify_ConcurrentCorrectChecks_HasOneOutcomes()
+    public async Task Verify_ConcurrentCorrectCodes_ConsumesChallengeExactlyOnce()
     {
         using VerificationTestFixture fixture = new();
         EmailVerificationIntent intent = Start();
@@ -24,22 +24,8 @@ public sealed class EmailVerificationConcurrencyTests
             () => fixture.Open().Verify(id, intent, code).Outcome,
             () => fixture.Open().Verify(id, intent, code).Outcome);
 
-        Assert.Single(outcomes, outcome => outcome == EmailVerificationOutcome.Verified);
-    }
-
-    [SqlServerFact]
-    public async Task Verify_ConcurrentCorrectChecks_HasOneOutcomesOutcomes()
-    {
-        using VerificationTestFixture fixture = new();
-        EmailVerificationIntent intent = Start();
-        Guid id = SentId(fixture.Open().Request(intent, Source));
-        string code = fixture.LastCode();
-
-        EmailVerificationOutcome[] outcomes = await RunTogether(
-            () => fixture.Open().Verify(id, intent, code).Outcome,
-            () => fixture.Open().Verify(id, intent, code).Outcome);
-
-        Assert.Single(outcomes, outcome => outcome == EmailVerificationOutcome.Consumed);
+        EmailVerificationOutcome[] expected = [EmailVerificationOutcome.Verified, EmailVerificationOutcome.Consumed];
+        Assert.Equal(expected.Order(), outcomes.Order());
     }
 
     [SqlServerFact]
@@ -92,6 +78,41 @@ public sealed class EmailVerificationConcurrencyTests
             _ => null
         };
         Assert.Equal(expectedResend, outcomes[0]);
+    }
+
+    [SqlServerFact]
+    public async Task Request_WhenPreviousCodeIsConsumedDuringSmtp_DoesNotActivateReplacement()
+    {
+        using VerificationTestFixture fixture = new();
+        using BlockingMail sender = new();
+        EmailVerificationIntent intent = Start();
+        Guid previousId = SentId(fixture.Open().Request(intent, Source));
+        string previousCode = fixture.LastCode();
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+
+        Task<EmailVerificationResult> delivery = Task.Run(() => fixture.Open(sender).Request(intent, Source));
+        try
+        {
+            if (!sender.Started.Wait(Deadline))
+            {
+                throw new TimeoutException("The replacement did not reach SMTP.");
+            }
+
+            if (fixture.Open().Verify(previousId, intent, previousCode).Outcome != EmailVerificationOutcome.Verified)
+            {
+                throw new InvalidOperationException("The previous code could not be consumed during delivery.");
+            }
+        }
+        finally
+        {
+            sender.Resume.Set();
+            await delivery.WaitAsync(Deadline);
+        }
+        using VertigoDatabaseContext db = new(fixture.Options);
+        Guid replacementId = db.EmailVerificationChallenges.Single(row => row.ChallengeId != previousId).ChallengeId;
+        EmailVerificationResult replacement = fixture.Open().Verify(replacementId, intent, sender.Code);
+
+        Assert.Equal(EmailVerificationOutcome.Revoked, replacement.Outcome);
     }
 
     [SqlServerFact]

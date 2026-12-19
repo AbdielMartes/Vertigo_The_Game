@@ -1027,7 +1027,7 @@ public sealed class LobbyInvitationsViewModelTests
             }
             return new LobbyAdmission { LobbyCode = code, MaxPlayers = 6, IsPublic = true };
         };
-        test.Play.LobbyCode = " abc234 ";
+        test.Play.LobbyCode = "abc234";
 
         Task pending = test.Play.JoinCodeCommand.ExecuteAsync(null);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1064,7 +1064,7 @@ public sealed class LobbyInvitationsViewModelTests
             }
             return new LobbyAdmission { LobbyCode = code, MaxPlayers = 6, IsPublic = true };
         };
-        test.Play.LobbyCode = " abc234 ";
+        test.Play.LobbyCode = "abc234";
 
         Task pending = test.Play.JoinCodeCommand.ExecuteAsync(null);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1101,7 +1101,7 @@ public sealed class LobbyInvitationsViewModelTests
             }
             return new LobbyAdmission { LobbyCode = code, MaxPlayers = 6, IsPublic = true };
         };
-        test.Play.LobbyCode = " abc234 ";
+        test.Play.LobbyCode = "abc234";
 
         Task pending = test.Play.JoinCodeCommand.ExecuteAsync(null);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1138,7 +1138,7 @@ public sealed class LobbyInvitationsViewModelTests
             }
             return new LobbyAdmission { LobbyCode = code, MaxPlayers = 6, IsPublic = true };
         };
-        test.Play.LobbyCode = " abc234 ";
+        test.Play.LobbyCode = "abc234";
 
         Task pending = test.Play.JoinCodeCommand.ExecuteAsync(null);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1159,6 +1159,7 @@ public sealed class LobbyInvitationsViewModelTests
 
     [Theory]
     [InlineData("ABC2345")]
+    [InlineData(" ABC234 ")]
     [InlineData("ABC23")]
     [InlineData("")]
     [InlineData("ABO234")]
@@ -1176,6 +1177,7 @@ public sealed class LobbyInvitationsViewModelTests
 
     [Theory]
     [InlineData("ABC2345", "Play.CodeLength")]
+    [InlineData(" ABC234 ", "Play.CodeLength")]
     [InlineData("ABC23", "Play.CodeLength")]
     [InlineData("", "Play.CodeLength")]
     [InlineData("ABO234", "Play.CodeAlphabet")]
@@ -1193,6 +1195,7 @@ public sealed class LobbyInvitationsViewModelTests
 
     [Theory]
     [InlineData("ABC2345")]
+    [InlineData(" ABC234 ")]
     [InlineData("ABC23")]
     [InlineData("")]
     [InlineData("ABO234")]
@@ -3323,24 +3326,16 @@ public sealed class LobbyInvitationsViewModelTests
         public Func<bool, int, string>? OnCreate { get; set; }
         public Exception? JoinFailure { get; set; }
         public Func<string, LobbyAdmission>? OnJoin { get; set; }
-        public event EventHandler<LobbyMember>? PlayerJoined
-        {
-            add
-            {
-            }
-            remove
-            {
-            }
-        }
-        public event EventHandler<Guid>? PlayerLeft
-        {
-            add
-            {
-            }
-            remove
-            {
-            }
-        }
+        public Func<string, LobbyAdmission>? OnRecover { get; set; }
+        public Func<string, bool>? OnLeave { get; set; }
+        public Func<MatchSyncRequest, MatchSyncUpdate>? OnReadMatch { get; set; }
+        public Func<MatchPlaceRequest, MatchActionReceipt>? OnPlaceMatchCard { get; set; }
+        public Func<MatchMasterPlanRequest, MatchActionReceipt>? OnUseMasterPlan { get; set; }
+        public Func<MatchRecycleRequest, MatchActionReceipt>? OnRecycle { get; set; }
+        public Func<MatchInversionRequest, MatchActionReceipt>? OnInversion { get; set; }
+        public Func<MatchDismantleRequest, MatchActionReceipt>? OnDismantle { get; set; }
+        public event EventHandler<LobbyMember>? PlayerJoined;
+        public event EventHandler<Guid>? PlayerLeft;
         public event EventHandler<LobbyChatMessage>? MessageReceived
         {
             add
@@ -3350,32 +3345,33 @@ public sealed class LobbyInvitationsViewModelTests
             {
             }
         }
-        public event EventHandler<LobbyPreparation>? PreparationChanged
+        public event EventHandler<LobbyPreparation>? PreparationChanged;
+        public event EventHandler<MatchBoardChanged>? MatchBoardUpdated;
+
+        internal void NotifyPlayerJoined(LobbyMember member)
         {
-            add
-            {
-            }
-            remove
-            {
-            }
+            PlayerJoined?.Invoke(this, member);
         }
-        public event EventHandler<MatchBoardChanged>? MatchBoardUpdated
+
+        internal void NotifyPlayerLeft(Guid playerId)
         {
-            add
-            {
-            }
-            remove
-            {
-            }
+            PlayerLeft?.Invoke(this, playerId);
         }
-        public event EventHandler? ConnectionLost
+
+        internal void NotifyPreparation(LobbyPreparation preparation, object? sender = null)
         {
-            add
-            {
-            }
-            remove
-            {
-            }
+            PreparationChanged?.Invoke(sender ?? this, preparation);
+        }
+
+        public void NotifyMatchBoardChanged(MatchBoardChanged change)
+        {
+            MatchBoardUpdated?.Invoke(this, change);
+        }
+        public event EventHandler? ConnectionLost;
+
+        public void NotifyConnectionLost(object? sender = null)
+        {
+            ConnectionLost?.Invoke(sender ?? this, EventArgs.Empty);
         }
 
         public event EventHandler? StateInvalidated
@@ -3422,6 +3418,11 @@ public sealed class LobbyInvitationsViewModelTests
                 HostPlayerId = Guid.NewGuid() };
         }
 
+        public LobbyAdmission RecoverLobby(string lobbyCode, string sessionToken)
+        {
+            return OnRecover?.Invoke(lobbyCode) ?? JoinLobby(lobbyCode, sessionToken);
+        }
+
         internal LobbyPreparation? CurrentRoom { get; set; }
         internal LobbyPreparation? Preparation { get; set; }
         internal int ReadyRequests { get; private set; }
@@ -3445,27 +3446,27 @@ public sealed class LobbyInvitationsViewModelTests
 
         public MatchActionReceipt RecycleMatchModule(MatchRecycleRequest request)
         {
-            throw new NotSupportedException();
+            return OnRecycle?.Invoke(request) ?? throw new NotSupportedException();
         }
 
         public MatchActionReceipt UseMatchInversion(MatchInversionRequest request)
         {
-            throw new NotSupportedException();
+            return OnInversion?.Invoke(request) ?? throw new NotSupportedException();
         }
 
         public MatchActionReceipt UseMatchMasterPlan(MatchMasterPlanRequest request)
         {
-            throw new NotSupportedException();
+            return OnUseMasterPlan?.Invoke(request) ?? throw new NotSupportedException();
         }
 
         public MatchActionReceipt DismantleMatchTower(MatchDismantleRequest request)
         {
-            throw new NotSupportedException();
+            return OnDismantle?.Invoke(request) ?? throw new NotSupportedException();
         }
 
         public MatchActionReceipt PlaceMatchCard(MatchPlaceRequest request)
         {
-            throw new NotSupportedException();
+            return OnPlaceMatchCard?.Invoke(request) ?? throw new NotSupportedException();
         }
 
         public MatchPrivateHand GetMatchPrivateHand(string lobbyCode, string sessionToken)
@@ -3475,7 +3476,7 @@ public sealed class LobbyInvitationsViewModelTests
 
         public MatchSyncUpdate GetMatchUpdate(MatchSyncRequest request)
         {
-            throw new NotSupportedException();
+            return OnReadMatch?.Invoke(request) ?? throw new NotSupportedException();
         }
 
         public LobbyPreparation GetPreparation(string lobbyCode, string sessionToken)
@@ -3497,7 +3498,7 @@ public sealed class LobbyInvitationsViewModelTests
 
         public bool LeaveLobby(string lobbyCode, string sessionToken)
         {
-            return true;
+            return OnLeave?.Invoke(lobbyCode) ?? true;
         }
 
         public List<LobbySummary> GetPublicLobbies()

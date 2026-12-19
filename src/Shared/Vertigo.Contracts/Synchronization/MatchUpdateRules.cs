@@ -83,7 +83,13 @@ public static class MatchUpdateRules
     {
         return Enum.IsDefined(turn.EndReason) && IsValidPlayerList(turn.WinnerIds)
             && (turn.RoundNumber is null or > 0)
+            && IsValidRoundCount(turn)
             && (turn.DeadlineUtc is null || turn.CurrentTurnPlayerId != Guid.Empty);
+    }
+
+    private static bool IsValidRoundCount(MatchTurn turn)
+    {
+        return turn.TotalRounds is null || turn.TotalRounds > 0 && turn.TotalRounds >= (turn.RoundNumber ?? 1);
     }
 
     private static bool IsValidPresence(MatchPresence presence)

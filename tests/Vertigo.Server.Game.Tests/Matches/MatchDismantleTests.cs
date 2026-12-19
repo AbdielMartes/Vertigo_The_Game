@@ -8,6 +8,11 @@ namespace Vertigo.Server.Game.Tests.Matches;
 public sealed class MatchDismantleTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
+    private static readonly int[] ThirteenBlockOpeningHand = [3, 5, 7, 9, 11, 13, 41, 43, 45, 47];
+    private static readonly int[] ThirteenBlockWaitingHand = [2, 4, 6, 8, 10, 12, 14, 40, 42, 81];
+    private static readonly int[] ThreeBlockOpeningHand = [31, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    private static readonly int[] ThreeBlockWaitingHand = [32, 81, 10, 11, 12, 13, 14, 15, 16, 17];
+    private static readonly int[] ThreePlayerTowerAndDeck = [80, 1, 90];
 
     [Fact]
     public void TryDismantle_PlacementOnAnotherTower_MatchesResult()
@@ -134,8 +139,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesCurrentTurnPlayerId()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -153,8 +158,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesCardCount()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -172,8 +177,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesFloorsBuilt()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -191,8 +196,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesResult()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -214,8 +219,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesRepeated()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -237,8 +242,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesRevision()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -261,8 +266,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesRoundNumber()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -285,8 +290,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesAfterCurrentTurnPlayerId()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -309,8 +314,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesTopCardNumber()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -333,8 +338,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesPilesCardCount()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -357,8 +362,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesSingleFloorsBuilt()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -381,8 +386,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesGlobalFloors()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -405,8 +410,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesMasterPlans()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -429,8 +434,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThirteenBlocks_MatchesCards()
     {
         MatchRecord match = Create(
-            new[] { 3, 5, 7, 9, 11, 13, 41, 43, 45, 47 },
-            new[] { 2, 4, 6, 8, 10, 12, 14, 40, 42, 81 },
+            ThirteenBlockOpeningHand,
+            ThirteenBlockWaitingHand,
             [1, 70, 71]);
         Guid opener = match.ToBoard().CurrentTurnPlayerId;
         for (int module = 3; module <= 14; module++)
@@ -974,8 +979,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThreeBlocksAndExhaustedDeck_MatchesPlansBeforeClosure()
     {
         MatchRecord match = Create(
-            new[] { 31, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-            new[] { 32, 81, 10, 11, 12, 13, 14, 15, 16, 17 },
+            ThreeBlockOpeningHand,
+            ThreeBlockWaitingHand,
             [30, 80]);
         Guid scorer = match.Creation.PlayerIds[0];
         Place(match, 31);
@@ -998,8 +1003,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThreeBlocksAndExhaustedDeck_MatchesResult()
     {
         MatchRecord match = Create(
-            new[] { 31, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-            new[] { 32, 81, 10, 11, 12, 13, 14, 15, 16, 17 },
+            ThreeBlockOpeningHand,
+            ThreeBlockWaitingHand,
             [30, 80]);
         Guid scorer = match.Creation.PlayerIds[0];
         Place(match, 31);
@@ -1022,8 +1027,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThreeBlocksAndExhaustedDeck_MatchesRoundNumber()
     {
         MatchRecord match = Create(
-            new[] { 31, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-            new[] { 32, 81, 10, 11, 12, 13, 14, 15, 16, 17 },
+            ThreeBlockOpeningHand,
+            ThreeBlockWaitingHand,
             [30, 80]);
         Guid scorer = match.Creation.PlayerIds[0];
         Place(match, 31);
@@ -1047,8 +1052,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThreeBlocksAndExhaustedDeck_MatchesCurrentTurnPlayerId()
     {
         MatchRecord match = Create(
-            new[] { 31, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-            new[] { 32, 81, 10, 11, 12, 13, 14, 15, 16, 17 },
+            ThreeBlockOpeningHand,
+            ThreeBlockWaitingHand,
             [30, 80]);
         Guid scorer = match.Creation.PlayerIds[0];
         Guid other = match.Creation.PlayerIds[1];
@@ -1073,8 +1078,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThreeBlocksAndExhaustedDeck_MatchesGlobalFloors()
     {
         MatchRecord match = Create(
-            new[] { 31, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-            new[] { 32, 81, 10, 11, 12, 13, 14, 15, 16, 17 },
+            ThreeBlockOpeningHand,
+            ThreeBlockWaitingHand,
             [30, 80]);
         Guid scorer = match.Creation.PlayerIds[0];
         Place(match, 31);
@@ -1098,8 +1103,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThreeBlocksAndExhaustedDeck_ExcludesPlayers()
     {
         MatchRecord match = Create(
-            new[] { 31, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-            new[] { 32, 81, 10, 11, 12, 13, 14, 15, 16, 17 },
+            ThreeBlockOpeningHand,
+            ThreeBlockWaitingHand,
             [30, 80]);
         Guid scorer = match.Creation.PlayerIds[0];
         Place(match, 31);
@@ -1123,8 +1128,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThreeBlocksAndExhaustedDeck_ExcludesHands()
     {
         MatchRecord match = Create(
-            new[] { 31, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-            new[] { 32, 81, 10, 11, 12, 13, 14, 15, 16, 17 },
+            ThreeBlockOpeningHand,
+            ThreeBlockWaitingHand,
             [30, 80]);
         Guid scorer = match.Creation.PlayerIds[0];
         Place(match, 31);
@@ -1150,8 +1155,8 @@ public sealed class MatchDismantleTests
     public void TryDismantle_ThreeBlocksAndExhaustedDeck_ExcludesHandsHands()
     {
         MatchRecord match = Create(
-            new[] { 31, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
-            new[] { 32, 81, 10, 11, 12, 13, 14, 15, 16, 17 },
+            ThreeBlockOpeningHand,
+            ThreeBlockWaitingHand,
             [30, 80]);
         Guid scorer = match.Creation.PlayerIds[0];
         Place(match, 31);
@@ -1841,7 +1846,7 @@ public sealed class MatchDismantleTests
             CreatedAtUtc = Now.UtcDateTime
         };
         int[] modules = Enumerable.Range(2, 10).Concat(Enumerable.Range(50, 10))
-            .Concat(Enumerable.Range(61, 10)).Concat(new[] { 80, 1, 90 }).ToArray();
+            .Concat(Enumerable.Range(61, 10)).Concat(ThreePlayerTowerAndDeck).ToArray();
         MatchRecord match = new(session, Now, (_ => new MatchDeck(modules), _ => 0, true));
         Dismantle(match, 1);
         Dismantle(match, 2);
@@ -1863,7 +1868,7 @@ public sealed class MatchDismantleTests
             CreatedAtUtc = Now.UtcDateTime
         };
         int[] modules = Enumerable.Range(2, 10).Concat(Enumerable.Range(50, 10))
-            .Concat(Enumerable.Range(61, 10)).Concat(new[] { 80, 1, 90 }).ToArray();
+            .Concat(Enumerable.Range(61, 10)).Concat(ThreePlayerTowerAndDeck).ToArray();
         MatchRecord match = new(session, Now, (_ => new MatchDeck(modules), _ => 0, true));
         Dismantle(match, 1);
         Dismantle(match, 2);
@@ -1885,7 +1890,7 @@ public sealed class MatchDismantleTests
             CreatedAtUtc = Now.UtcDateTime
         };
         int[] modules = Enumerable.Range(2, 10).Concat(Enumerable.Range(50, 10))
-            .Concat(Enumerable.Range(61, 10)).Concat(new[] { 80, 1, 90 }).ToArray();
+            .Concat(Enumerable.Range(61, 10)).Concat(ThreePlayerTowerAndDeck).ToArray();
         MatchRecord match = new(session, Now, (_ => new MatchDeck(modules), _ => 0, true));
         Dismantle(match, 1);
         Dismantle(match, 2);
@@ -1913,7 +1918,7 @@ public sealed class MatchDismantleTests
             CreatedAtUtc = Now.UtcDateTime
         };
         int[] modules = Enumerable.Range(2, 10).Concat(Enumerable.Range(50, 10))
-            .Concat(Enumerable.Range(61, 10)).Concat(new[] { 80, 1, 90 }).ToArray();
+            .Concat(Enumerable.Range(61, 10)).Concat(ThreePlayerTowerAndDeck).ToArray();
         MatchRecord match = new(session, Now, (_ => new MatchDeck(modules), _ => 0, true));
         Dismantle(match, 1);
         Dismantle(match, 2);

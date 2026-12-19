@@ -30,7 +30,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
     private int _scopeIndex;
     private RankingScope _displayedScope;
     private long? _displayedSession;
-    private RankingRow? _selectedRow;
     private IReadOnlyList<RankingRow> _rows = Array.Empty<RankingRow>();
     private string _status = string.Empty;
     private bool _canRetry;
@@ -39,7 +38,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
 
     public IRelayCommand BackCommand { get; }
     public IAsyncRelayCommand RefreshCommand { get; }
-    public IRelayCommand ViewProfileCommand { get; }
     public IRelayCommand<Guid?> OpenProfileCommand { get; }
 
     public string LoadMoreText => _ui.Services.Text.Get("Directory.LoadMore");
@@ -58,7 +56,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
             SetProperty(ref _canRetry, value);
         }
     }
-    public string ViewProfileText => _ui.Services.Text.Get("Profile.View");
     public string ScopeText => _ui.Services.Text.Get("Ranking.Scope");
     public bool HasScopes => _session.RegisteredGeneration is not null;
     public IReadOnlyList<string> ScopeLabels =>
@@ -79,23 +76,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
             }
         }
     }
-
-    public RankingRow? SelectedRow
-    {
-        get
-        {
-            return _selectedRow;
-        }
-        set
-        {
-            if (SetProperty(ref _selectedRow, value))
-            {
-                OnPropertyChanged(nameof(CanViewProfile));
-            }
-        }
-    }
-
-    public bool CanViewProfile => (SelectedRow?.PlayerId ?? Guid.Empty) != Guid.Empty;
 
     public string Title => _ui.Services.Text.Get("Home.Ranking");
     public string BackText => _ui.Services.Text.Get("Navigation.Back");
@@ -157,7 +137,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
         };
         BackCommand = new RelayCommand(() => ui.Navigation.NavigateTo(NavigationPage.Home));
         RefreshCommand = new AsyncRelayCommand(LoadAsync);
-        ViewProfileCommand = new RelayCommand(() => ui.OpenProfile(SelectedRow?.PlayerId));
         OpenProfileCommand = new RelayCommand<Guid?>(ui.OpenProfile);
     }
 
@@ -170,7 +149,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
         OnPropertyChanged(nameof(PlayerText));
         OnPropertyChanged(nameof(WinsText));
         OnPropertyChanged(nameof(FloorsText));
-        OnPropertyChanged(nameof(ViewProfileText));
         OnPropertyChanged(nameof(ScopeText));
         OnPropertyChanged(nameof(ScopeLabels));
         OnPropertyChanged(nameof(HasScopes));
@@ -183,7 +161,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
         _active = false;
         _generation++;
         FriendsPage.Reset();
-        SelectedRow = null;
         Rows = Array.Empty<RankingRow>();
         Status = string.Empty;
         CanRetry = false;
@@ -201,7 +178,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
                 _displayedScope = scope;
                 _displayedSession = session;
                 Rows = Array.Empty<RankingRow>();
-                SelectedRow = null;
             }
 
             if (scope == RankingScope.Friends)
@@ -278,7 +254,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
 
     private void RenderRows(IEnumerable<RankingEntry> entries)
     {
-        Guid? selectedId = SelectedRow?.PlayerId;
         List<RankingRow> rows = new();
         foreach (RankingEntry entry in entries)
         {
@@ -294,7 +269,6 @@ public sealed partial class RankingViewModel : ViewModelBase, INavigationAware
         }
 
         Rows = rows;
-        SelectedRow = rows.FirstOrDefault(row => row.PlayerId == selectedId);
         CanRetry = false;
         Status = rows.Count == 0 ? EmptyText() : string.Empty;
     }

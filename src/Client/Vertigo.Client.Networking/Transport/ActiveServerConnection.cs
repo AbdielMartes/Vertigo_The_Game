@@ -62,7 +62,7 @@ public sealed class ActiveServerConnection : IClientTransportSource
             }
             catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
             {
-                return false;
+                unavailable = false;
             }
         }
 

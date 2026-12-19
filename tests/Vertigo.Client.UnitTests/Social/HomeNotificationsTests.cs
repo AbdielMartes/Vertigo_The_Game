@@ -547,11 +547,21 @@ public sealed class HomeNotificationsTests
             throw new NotSupportedException();
         }
 
-        public event EventHandler<FriendshipInvitationEntry>? FriendRequestReceived { add { } remove { } }
+        public event EventHandler<FriendshipInvitationEntry>? FriendRequestReceived;
         public event EventHandler<FriendEntry>? FriendshipEstablished { add { } remove { } }
-        public event EventHandler<LobbyInvitationEntry>? LobbyInvitationReceived { add { } remove { } }
+        public event EventHandler<LobbyInvitationEntry>? LobbyInvitationReceived;
         public event EventHandler<string>? LobbyInvitationWithdrawn { add { } remove { } }
         public event EventHandler? ConnectionLost { add { } remove { } }
+
+        internal void SignalFriendRequest(object sender, FriendshipInvitationEntry request)
+        {
+            FriendRequestReceived?.Invoke(sender, request);
+        }
+
+        internal void SignalLobbyInvitation(object sender, LobbyInvitationEntry invitation)
+        {
+            LobbyInvitationReceived?.Invoke(sender, invitation);
+        }
 
         public bool Subscribe(string sessionToken)
         {

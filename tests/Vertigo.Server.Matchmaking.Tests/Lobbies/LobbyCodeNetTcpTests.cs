@@ -11,6 +11,25 @@ namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 public sealed class LobbyCodeNetTcpTests
 {
     [Theory]
+    [InlineData("ABC23")]
+    [InlineData("ABC2345")]
+    [InlineData("AB-234")]
+    [InlineData("AB 234")]
+    [InlineData("ABI234")]
+    [InlineData("ABO234")]
+    [InlineData("ＡBC234")]
+    [InlineData("ſBC234")]
+    public async Task JoinLobby_MalformedCode_ReturnsInvalidData(string code)
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        string token = server.RegisterPlayer().Token;
+
+        var fault = Record.Exception(() => server.Channel.JoinLobby(code, token)) as FaultException<ServiceFault>;
+
+        Assert.Equal(ServiceErrorCodes.InvalidData, fault?.Detail.ErrorCode);
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]

@@ -69,7 +69,7 @@ public sealed class ServerCertificateValidatorTests
         InvalidOperationException failure =
             (InvalidOperationException)(Record.Exception(transport.ValidateTrustConfiguration))!;
 
-        Assert.Contains("vertigo-ca.crt", failure.Message, StringComparison.Ordinal);
+        Assert.Equal("The server trust configuration is invalid.", failure.Message);
     }
 
     [Theory]
@@ -91,7 +91,7 @@ public sealed class ServerCertificateValidatorTests
         InvalidOperationException failure =
             (InvalidOperationException)(Record.Exception(transport.ValidateTrustConfiguration))!;
 
-        Assert.DoesNotContain(material.RootPath, failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(material.RootPath, failure.ToString(), StringComparison.Ordinal);
     }
 
     private static X509CertificateValidator CreateValidator(string rootPath)

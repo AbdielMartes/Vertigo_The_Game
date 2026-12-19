@@ -452,6 +452,25 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
+    public async Task Register_IndependentChallengesWithSameIdentity_CreatesOneAccount()
+    {
+        using Fixture fixture = new();
+        using VertigoDatabaseContext database = fixture.Open();
+        VerifiedAccessService service = fixture.Service(database);
+        AccountRegistration registration = Registration();
+        AccessConfirmation first = fixture.Proof(service.BeginRegistration(registration, Source));
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        AccessConfirmation second = fixture.Proof(service.BeginRegistration(registration, Source));
+        int next = 0;
+
+        _ = await Race(fixture, access =>
+            access.ConfirmRegistration(Interlocked.Increment(ref next) == 1 ? first : second));
+        int accounts = await database.Players.CountAsync(player => player.Username == registration.Username);
+
+        Assert.Equal(1, accounts);
+    }
+
+    [SqlServerFact]
     public async Task Register_ParallelConfirmations_HasOneOutcomes()
     {
         using Fixture fixture = new();

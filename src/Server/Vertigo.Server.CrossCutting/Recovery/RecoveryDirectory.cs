@@ -27,7 +27,7 @@ public sealed class RecoveryDirectory : IDisposable
             FileShare.None);
     }
 
-    public static void Write<T>(string path, T value)
+    public static void Write<T>(string path, T value, bool overwrite = false)
     {
         string directory = Path.GetDirectoryName(path)
             ?? throw new ArgumentException("A recovery file requires a parent directory.", nameof(path));
@@ -50,7 +50,7 @@ public sealed class RecoveryDirectory : IDisposable
             stream.Flush(flushToDisk: true);
         }
 
-        File.Move(temporaryPath, path);
+        File.Move(temporaryPath, path, overwrite);
     }
 
     public static T Read<T>(string path) where T : class

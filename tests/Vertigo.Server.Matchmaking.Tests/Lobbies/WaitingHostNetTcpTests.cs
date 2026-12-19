@@ -769,14 +769,17 @@ public sealed class WaitingHostNetTcpTests
 
     private static (Guid Match, string? Error) RecordStart(LobbyClient client, (string Code, string Token) access)
     {
+        (Guid Match, string? Error) outcome;
         try
         {
-            return (client.StartMatch(access.Code, access.Token).MatchId, null);
+            outcome = (client.StartMatch(access.Code, access.Token).MatchId, null);
         }
         catch (FaultException<ServiceFault> ex)
         {
-            return (Guid.Empty, ex.Detail.ErrorCode);
+            outcome = (Guid.Empty, ex.Detail.ErrorCode);
         }
+
+        return outcome;
     }
 
     [Fact]
@@ -965,21 +968,25 @@ public sealed class WaitingHostNetTcpTests
 
         async Task<LobbyPreparation> ReadHistoryAsync()
         {
+            LobbyPreparation history;
             if (isPermanent)
             {
                 clock.Expire();
-                return await updated.Task.WaitAsync(CallbackTimeout);
+                history = await updated.Task.WaitAsync(CallbackTimeout);
+            }
+            else
+            {
+                LobbyPreparation waiting = peer.GetPreparation(code, other.Token);
+                ILobbyService resumed = hostFactory.CreateChannel();
+                resumed.JoinLobby(code, host.Token);
+                clock.Expire();
+                history = peer.GetPreparation(code, other.Token);
+                history.ParticipantHistory = TestValue.Require(waiting.ParticipantHistory)
+                    .Concat(TestValue.Require(history.ParticipantHistory)).ToList();
+                ((IClientChannel)resumed).Close();
             }
 
-            LobbyPreparation waiting = peer.GetPreparation(code, other.Token);
-            ILobbyService resumed = hostFactory.CreateChannel();
-            resumed.JoinLobby(code, host.Token);
-            clock.Expire();
-            LobbyPreparation recovered = peer.GetPreparation(code, other.Token);
-            recovered.ParticipantHistory = TestValue.Require(waiting.ParticipantHistory)
-                .Concat(TestValue.Require(recovered.ParticipantHistory)).ToList();
-            ((IClientChannel)resumed).Close();
-            return recovered;
+            return history;
         }
     }
 

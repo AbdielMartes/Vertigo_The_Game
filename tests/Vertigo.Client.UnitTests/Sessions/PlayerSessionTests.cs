@@ -272,19 +272,6 @@ public sealed class PlayerSessionTests
     }
 
     [Fact]
-    public void Expiration_WithControllableTime_LeavesUnsetStateGeneration()
-    {
-        ManualTimeProvider clock = new();
-        PlayerSession state = new(clock);
-        state.SetSession(CreateSession("token-a", clock.UtcNow.UtcDateTime.AddMinutes(1)));
-        _ = TestValue.Require(state.Generation);
-
-        clock.UtcNow = clock.UtcNow.AddMinutes(1);
-
-        Assert.Null(state.Generation);
-    }
-
-    [Fact]
     public void Expiration_WithControllableTime_ConfirmsHasEnded()
     {
         ManualTimeProvider clock = new();

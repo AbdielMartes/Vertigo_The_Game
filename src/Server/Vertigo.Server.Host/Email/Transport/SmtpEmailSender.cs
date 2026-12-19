@@ -9,6 +9,7 @@ using Vertigo.Server.CrossCutting.Email.Exceptions;
 using Vertigo.Server.CrossCutting.Email.Interfaces;
 using Vertigo.Server.CrossCutting.Email.Models;
 using Vertigo.Server.Host.Email.Configuration;
+using Vertigo.Server.Host.Logging;
 
 namespace Vertigo.Server.Host.Email.Transport;
 
@@ -16,11 +17,11 @@ internal sealed class SmtpEmailSender : IEmailSender
 {
     private const int DeliveryFailedEventId = 2401;
     private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
-    private static readonly Action<ILogger, EmailDeliveryFailure, int?, string, Exception?> LogFailure =
-        LoggerMessage.Define<EmailDeliveryFailure, int?, string>(
+    private static readonly Action<ILogger, EmailDeliveryFailure, int?, string, string, Exception?> LogFailure =
+        LoggerMessage.Define<EmailDeliveryFailure, int?, string, string>(
             LogLevel.Warning,
             new EventId(DeliveryFailedEventId, "EmailDeliveryFailed"),
-            "SMTP operation failed with {Failure}. Status: {SmtpStatusCode}. Cause: {ExceptionType}.");
+            "SMTP operation failed with {Failure}. Status: {SmtpStatusCode}. Cause: {ExceptionType}. Stack: {Stack}");
 
     private readonly SmtpSettings _settings;
     private readonly ILogger<SmtpEmailSender> _logger;
@@ -169,7 +170,11 @@ internal sealed class SmtpEmailSender : IEmailSender
             Volatile.Write(ref _outage, new ConnectionOutage(failure, _clock.GetUtcNow() + RetryInterval));
         }
 
-        LogFailure(_logger, failure, statusCode, cause.GetType().Name, null);
+        if (_logger.IsEnabled(LogLevel.Warning))
+        {
+            string stack = SafeServerLogSink.DescribeTrace(cause);
+            LogFailure(_logger, failure, statusCode, cause.GetType().Name, stack, null);
+        }
         return new EmailDeliveryException(failure, statusCode);
     }
 

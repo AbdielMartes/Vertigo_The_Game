@@ -36,11 +36,17 @@ public sealed class EmailVerificationRepository
         return WithLock(database => Reserve(database, request, (createVerifier, prepare)));
     }
 
-    public EmailVerificationOutcome CompleteDelivery(Guid challengeId, bool delivered)
+    public EmailVerificationOutcome CompleteDelivery(Guid challengeId, bool delivered, Guid? activeChallengeId)
     {
         return WithLock(database =>
         {
             EmailVerificationChallenge? challenge = database.EmailVerificationChallenges.Find(challengeId);
+            if (activeChallengeId is Guid previous && challenge is not null)
+            {
+                return delivered
+                    ? ActivateReplacement(database, challenge, previous) : EmailVerificationOutcome.Revoked;
+            }
+
             EmailVerificationOutcome outcome = ReadOutcome(challenge);
             if (challenge?.State == EmailVerificationState.Pending)
             {
@@ -57,6 +63,36 @@ public sealed class EmailVerificationRepository
 
             return outcome;
         });
+    }
+
+    private EmailVerificationOutcome ActivateReplacement(VertigoDatabaseContext database,
+        EmailVerificationChallenge replacement, Guid previousId)
+    {
+        EmailVerificationChallenge? previous = database.EmailVerificationChallenges.Find(previousId);
+        EmailVerificationOutcome outcome;
+        if (previous?.State != EmailVerificationState.Active)
+        {
+            outcome = ReadOutcome(previous);
+        }
+        else if (_clock.GetUtcNow() >= replacement.ExpiresAtUtc)
+        {
+            outcome = EmailVerificationOutcome.Expired;
+        }
+        else if (database.EmailVerificationChallenges.Any(row => row.Purpose == replacement.Purpose
+            && row.OperationId == replacement.OperationId && row.IssuedAtUtc > replacement.IssuedAtUtc)
+            || replacement.State != EmailVerificationState.Revoked)
+        {
+            outcome = EmailVerificationOutcome.Revoked;
+        }
+        else
+        {
+            previous.State = EmailVerificationState.Revoked;
+            database.SaveChanges();
+            replacement.State = EmailVerificationState.Active;
+            outcome = EmailVerificationOutcome.Sent;
+        }
+
+        return outcome;
     }
 
     public EmailVerificationOutcome Verify(Guid challengeId, EmailVerificationScope scope,
@@ -138,10 +174,11 @@ public sealed class EmailVerificationRepository
     {
         DateTimeOffset now = _clock.GetUtcNow();
         EmailVerificationScope scope = request.Scope;
-        EmailVerificationChallenge? previous = database.EmailVerificationChallenges
+        List<EmailVerificationChallenge> history = database.EmailVerificationChallenges
             .Where(row => row.Purpose == scope.Purpose && row.OperationId == scope.OperationId)
-            .OrderByDescending(row => row.IssuedAtUtc).FirstOrDefault();
-        EmailVerificationOutcome outcome = CheckReservation(database, request, (previous, now));
+            .OrderByDescending(row => row.IssuedAtUtc).ToList();
+        EmailVerificationChallenge? previous = history.FirstOrDefault();
+        EmailVerificationOutcome outcome = CheckReservation(database, request, (history, now));
         if (outcome == EmailVerificationOutcome.Pending && delivery.Prepare is not null && !delivery.Prepare(
             new VerifiedAccessTransaction(database)))
         {
@@ -150,29 +187,48 @@ public sealed class EmailVerificationRepository
 
         if (outcome == EmailVerificationOutcome.Pending)
         {
-            Guid id = Guid.NewGuid();
-            if (previous?.State is EmailVerificationState.Active or EmailVerificationState.Pending)
-            {
-                previous.State = EmailVerificationState.Revoked;
-                database.SaveChanges();
-            }
-
-            database.EmailVerificationChallenges.Add(new EmailVerificationChallenge
-            {
-                ChallengeId = id,
-                Purpose = scope.Purpose,
-                OperationId = scope.OperationId,
-                AccountId = scope.AccountId,
-                SessionId = scope.SessionId,
-                RecipientKey = scope.RecipientKey,
-                SourceKey = request.SourceKey,
-                Verifier = delivery.CreateVerifier((id, previous, FindOtherStage(database, scope))),
-                IssuedAtUtc = now,
-                ExpiresAtUtc = now.AddMinutes(_policy.ValidityMinutes)
-            });
+            EmailVerificationChallenge? active = history.Find(row => row.State == EmailVerificationState.Active);
+            ReserveChallenge(database, request, (previous, active, now), delivery.CreateVerifier);
         }
 
         return outcome;
+    }
+
+    private void ReserveChallenge(VertigoDatabaseContext database,
+        (EmailVerificationScope Scope, string SourceKey) request,
+        (EmailVerificationChallenge? Latest, EmailVerificationChallenge? Active, DateTimeOffset Now) state,
+        Func<(Guid Id, EmailVerificationChallenge? Previous, IReadOnlyList<EmailVerificationChallenge> OtherStage),
+            byte[]> createVerifier)
+    {
+        EmailVerificationScope scope = request.Scope;
+        if (state.Latest?.State == EmailVerificationState.Pending)
+        {
+            state.Latest.State = EmailVerificationState.Revoked;
+            database.SaveChanges();
+        }
+
+        Guid id = Guid.NewGuid();
+        List<EmailVerificationChallenge> other = [.. FindOtherStage(database, scope)];
+        if (state.Active is not null && state.Latest is not null && state.Latest != state.Active)
+        {
+            other.Add(state.Latest);
+        }
+
+        database.EmailVerificationChallenges.Add(new EmailVerificationChallenge
+        {
+            ChallengeId = id,
+            Purpose = scope.Purpose,
+            OperationId = scope.OperationId,
+            AccountId = scope.AccountId,
+            SessionId = scope.SessionId,
+            RecipientKey = scope.RecipientKey,
+            SourceKey = request.SourceKey,
+            Verifier = createVerifier((id, state.Active ?? state.Latest, other)),
+            IssuedAtUtc = state.Now,
+            ExpiresAtUtc = state.Now.AddMinutes(_policy.ValidityMinutes),
+            // A replacement remains unusable until SMTP accepts it and the previous code is revoked atomically.
+            State = state.Active is null ? EmailVerificationState.Pending : EmailVerificationState.Revoked
+        });
     }
 
     private static EmailVerificationChallenge[] FindOtherStage(VertigoDatabaseContext database,
@@ -187,14 +243,14 @@ public sealed class EmailVerificationRepository
 
     private EmailVerificationOutcome CheckReservation(VertigoDatabaseContext database,
         (EmailVerificationScope Scope, string SourceKey) request,
-        (EmailVerificationChallenge? Previous, DateTimeOffset Now) state)
+        (List<EmailVerificationChallenge> History, DateTimeOffset Now) state)
     {
         EmailVerificationOutcome outcome;
-        if (state.Previous is not null && !state.Previous.IsInScope(request.Scope))
+        if (state.History.Exists(row => !row.IsInScope(request.Scope)))
         {
             outcome = EmailVerificationOutcome.NotFound;
         }
-        else if (state.Previous?.State == EmailVerificationState.Consumed)
+        else if (state.History.Exists(row => row.State == EmailVerificationState.Consumed))
         {
             outcome = EmailVerificationOutcome.Consumed;
         }

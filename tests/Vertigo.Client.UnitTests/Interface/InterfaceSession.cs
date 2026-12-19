@@ -9,6 +9,10 @@ using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.UI.Utilities.Localization.Services;
+using Vertigo.Client.UI.Utilities.Audio;
+using Vertigo.Client.UI.Utilities.Sessions.Services;
+using Vertigo.Client.UI.Utilities.Settings.Interfaces;
+using Vertigo.Client.UI.Utilities.Settings.Models;
 using Vertigo.Client.UI.ViewModels;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
@@ -30,18 +34,32 @@ internal sealed class InterfaceSession : IDisposable
     private readonly Dictionary<NavigationPage, ViewModelBase> _pages;
     private INavigationAware? _activePage;
 
-    internal InterfaceSession(string language)
+    internal InterfaceSession(string language, IUserSettingsStore? store = null)
     {
         Text = new TextLocalizer(() => CultureInfo.GetCultureInfo(language));
         ClientErrorText errors = new(Text);
-        Social.HomeNotificationsTests.Guard guard = new(_connection.Session);
+        SessionGuard guard = new(_connection.Session, Navigation, _connection.ChannelCleaner);
         UiNavigationContext ui = new(Navigation, new UiServices(errors, Text, guard));
+        Match = new MatchViewModel(new MatchBoardContext(LobbyClient, _connection.Session, ui)
+        {
+            PlaySound = PlayedSounds.Add
+        }, Chat);
+        Ranking = new RankingViewModel(Statistics, _connection.Session, ui);
+        Settings = new SettingsViewModel(Navigation, store ?? _connection.Settings, Text)
+        {
+            Connection = _connection.View, AudioChanged = AppliedAudio.Add
+        };
+        Settings.FullScreenChanged += enabled => Window.WindowState = enabled ? WindowState.FullScreen
+            : WindowState.Normal;
         SocialNavigationContext navigation = new(_connection.Session, ui);
         Access = new AccessViewModel(new AccessContext(Sessions, ui, _connection.Session),
-            new AccountStub(), _connection.View);
-        Social.HomeNotificationsTests.ServicesStub services = new();
+            new AccountStub(), _connection.View, Settings);
+        var services = SocialServices;
         SocialOperation operation = new(_connection.Session, guard, errors);
-        _subscription = new SocialNotificationSubscription(_connection.Session, services);
+        _subscription = new SocialNotificationSubscription(_connection.Session, services)
+        {
+            PlaySound = PlayedSounds.Add
+        };
         _notifications = new HomeNotificationsViewModel(_subscription,
             new PendingSocialNotifications(services, services, operation), navigation);
         Lobby = new LobbyViewModel(LobbyClient, Chat, new LobbyContext(_connection.Session, ui,
@@ -58,7 +76,12 @@ internal sealed class InterfaceSession : IDisposable
             [NavigationPage.Home] = home,
             [NavigationPage.Play] = Play,
             [NavigationPage.Lobby] = Lobby,
-            [NavigationPage.Social] = Social
+            [NavigationPage.Social] = Social,
+            [NavigationPage.Match] = Match,
+            [NavigationPage.Settings] = Settings,
+            [NavigationPage.Ranking] = Ranking,
+            [NavigationPage.Profile] =
+                new ProfileViewModel(new ProfileSession(_connection.Session, Statistics, Statistics), ui)
         };
         Navigation.PageChanged += OnPageChanged;
     }
@@ -67,8 +90,16 @@ internal sealed class InterfaceSession : IDisposable
     internal AccessStub Sessions { get; } = new();
     internal AccessViewModel Access { get; }
     internal HomeViewModel Home => (HomeViewModel)_pages[NavigationPage.Home];
+    internal SettingsViewModel Settings { get; }
+    internal List<AudioPreferences> AppliedAudio { get; } = [];
     internal PlayViewModel Play { get; }
     internal LobbyViewModel Lobby { get; }
+    internal MatchViewModel Match { get; }
+    internal RankingViewModel Ranking { get; }
+    internal List<AudioCue> PlayedSounds { get; } = [];
+    internal long? SessionGeneration => _connection.Session.Generation;
+    internal Social.HomeNotificationsTests.ServicesStub SocialServices { get; } = new();
+    internal Validation.CommunityViewModelTests.ClientStub Statistics { get; } = new();
     internal SocialViewModel Social { get; }
     internal FakeLobbyClient LobbyClient { get; } = new();
     internal FakeChatClient Chat { get; } = new();
@@ -85,6 +116,20 @@ internal sealed class InterfaceSession : IDisposable
     internal Task InitializeAccessAsync()
     {
         return _connection.View.InitializeAsync();
+    }
+
+    internal MainViewModel CreateMainViewModel()
+    {
+        Navigation.PageChanged -= OnPageChanged;
+        MainScreensContext screens = new()
+        {
+            Lobby = Lobby,
+            Profile = (ProfileViewModel)_pages[NavigationPage.Profile],
+            Ranking = Ranking,
+            Settings = Settings
+        };
+        MainSocialContext social = new(_connection.Session, Social);
+        return new MainViewModel(Navigation, Access, new MainContext(Home, social, screens));
     }
 
     internal UserSession SignIn(bool isGuest = false)

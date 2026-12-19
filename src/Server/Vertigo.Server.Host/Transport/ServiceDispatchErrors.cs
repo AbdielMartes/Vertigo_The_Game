@@ -195,8 +195,10 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
             if (CanLogRejection(ref _databaseReadinessRejectionCount))
             {
                 _logger.LogWarning(DatabaseReadinessRejectedEvent,
-                    "Operation {Operation} ({Contract}) blocked at the database readiness check. Code {ErrorCode}.",
-                    request.Operation, request.Contract, detail.ErrorCode);
+                    "Operation {Operation} ({Contract}) blocked at the database readiness check. Code {ErrorCode}. "
+                    + "Stack: {Stack}",
+                    request.Operation, request.Contract, detail.ErrorCode,
+                    SafeServerLogSink.DescribeTrace(error.GetBaseException()));
             }
             return;
         }
@@ -219,23 +221,34 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
             Exception cause = error.GetBaseException();
             EventId diagnostic = GetDiagnostic(error);
             LogLevel level = GetFailureLevel(schemaFailure, sqlCategory, diagnostic);
-            _logger.Log(level, diagnostic,
-                "Operation {Operation} ({Contract}) rejected. Cause: {ErrorType} ({HResult}). "
-                + "{FailureCategory}. {Diagnostic}",
-                request.Operation, request.Contract, cause.GetType().FullName, cause.HResult,
-                sqlCategory ?? diagnostic.Name, DescribeTechnicalCause(cause, sql, socket));
+            if (_logger.IsEnabled(level))
+            {
+                _logger.Log(level, diagnostic,
+                    "Operation {Operation} ({Contract}) rejected. Cause: {ErrorType} ({HResult}). "
+                    + "{FailureCategory}. {Diagnostic}",
+                    request.Operation, request.Contract, cause.GetType().FullName, cause.HResult,
+                    sqlCategory ?? diagnostic.Name, DescribeTechnicalCause(cause, sql, socket));
+            }
         }
     }
 
     private LogLevel GetFailureLevel(bool schemaFailure, string? sqlCategory, EventId diagnostic)
     {
+        LogLevel level;
         if (schemaFailure && Interlocked.Exchange(ref _databaseSchemaReported, 1) == 0)
         {
-            return LogLevel.Critical;
+            level = LogLevel.Critical;
+        }
+        else if (sqlCategory == "DatabaseConnectionUnavailable" || diagnostic == ServiceCommunicationFailedEvent)
+        {
+            level = LogLevel.Warning;
+        }
+        else
+        {
+            level = LogLevel.Error;
         }
 
-        return sqlCategory == "DatabaseConnectionUnavailable" || diagnostic == ServiceCommunicationFailedEvent
-            ? LogLevel.Warning : LogLevel.Error;
+        return level;
     }
 
     private static bool IsDependencyFailure(string? category)

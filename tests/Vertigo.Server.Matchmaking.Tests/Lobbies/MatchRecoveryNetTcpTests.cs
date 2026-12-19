@@ -2,6 +2,7 @@ using System.ServiceModel;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Contracts.Faults;
+using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Recovery;
@@ -238,19 +239,19 @@ public sealed class MatchRecoveryNetTcpTests
     }
 
     [Fact]
-    public async Task ReconnectMatch_AfterRestart_IdentifiesGuestsHandInFullUpdate()
+    public async Task ReconnectMatch_AfterRestart_IdentifiesSecondRegisteredHandInFullUpdate()
     {
         RestartObservation trace = await ReadRestartAsync();
 
-        Assert.Equal(trace.SavedGuestHand.PlayerId, trace.Recovered.Hand?.PlayerId);
+        Assert.Equal(trace.SavedSecondRegisteredHand.PlayerId, trace.Recovered.Hand?.PlayerId);
     }
 
     [Fact]
-    public async Task ReconnectMatch_AfterRestart_RestoresGuestsCardsInFullUpdate()
+    public async Task ReconnectMatch_AfterRestart_RestoresSecondRegisteredCardsInFullUpdate()
     {
         RestartObservation trace = await ReadRestartAsync();
 
-        Assert.Equal(trace.SavedGuestHand.Cards, TestValue.Require(trace.Recovered.Hand).Cards);
+        Assert.Equal(trace.SavedSecondRegisteredHand.Cards, TestValue.Require(trace.Recovered.Hand).Cards);
     }
 
     [Fact]
@@ -285,7 +286,7 @@ public sealed class MatchRecoveryNetTcpTests
         TimeSpan remaining = TestValue.Require(trace.Recovered.Board.TurnDeadlineUtc)
             - TestValue.Require(trace.Recovered.Board.ServerTimeUtc);
 
-        Assert.InRange(remaining, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
+        Assert.InRange(remaining, TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(45));
     }
 
     [Fact]
@@ -297,19 +298,19 @@ public sealed class MatchRecoveryNetTcpTests
     }
 
     [Fact]
-    public async Task ReconnectMatch_AfterRestart_IdentifiesGuestsHand()
+    public async Task ReconnectMatch_AfterRestart_IdentifiesSecondRegisteredHand()
     {
         RestartObservation trace = await ReadRestartAsync();
 
-        Assert.Equal(trace.SavedGuestHand.PlayerId, trace.GuestHand.PlayerId);
+        Assert.Equal(trace.SavedSecondRegisteredHand.PlayerId, trace.SecondRegisteredHand.PlayerId);
     }
 
     [Fact]
-    public async Task ReconnectMatch_AfterRestart_RestoresGuestsCards()
+    public async Task ReconnectMatch_AfterRestart_RestoresSecondRegisteredCards()
     {
         RestartObservation trace = await ReadRestartAsync();
 
-        Assert.Equal(trace.SavedGuestHand.Cards, trace.GuestHand.Cards);
+        Assert.Equal(trace.SavedSecondRegisteredHand.Cards, trace.SecondRegisteredHand.Cards);
     }
 
     [Fact]
@@ -444,16 +445,121 @@ public sealed class MatchRecoveryNetTcpTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReconnectMatch_AfterGuestInvalidationWithOneRegisteredPlayer_RejectsRecovery(bool closeRound)
+    {
+        GuestRestartObservation trace = await ReadGuestRestartAsync(1, closeRound);
+
+        Assert.Equal(ServiceErrorCodes.LobbyNotFound, ErrorCode(trace.HostFault));
+    }
+
+    [Fact]
+    public async Task RecoverMatch_AfterGuestInvalidationFollowingClosedRound_LeavesNoStatisticsPending()
+    {
+        GuestRestartObservation trace = await ReadGuestRestartAsync(1, closeRound: true);
+
+        Assert.Empty(trace.PendingResults);
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_AfterRestartWithLegacyCredential_RejectsOriginalGuest()
+    {
+        GuestRestartObservation trace = await ReadGuestRestartAsync(2);
+
+        Assert.Equal(ServiceErrorCodes.Unauthorized, ErrorCode(trace.GuestFault));
+    }
+
+    [Fact]
+    public async Task ReconnectMatch_AfterGuestInvalidationWithTwoRegisteredPlayers_ContinuesWithRegisteredPlayers()
+    {
+        GuestRestartObservation trace = await ReadGuestRestartAsync(2);
+
+        Assert.Equal(2, trace.Board?.Players.Count);
+    }
+
+    private static async Task<GuestRestartObservation> ReadGuestRestartAsync(int registeredCount,
+        bool closeRound = false)
+    {
+        DirectoryInfo storage = Directory.CreateTempSubdirectory();
+        await using SqliteConnection database = new("Data Source=:memory:");
+        await database.OpenAsync();
+        try
+        {
+            GuestRestartRoom room = await WriteGuestRestartRoomAsync(storage.FullName, database,
+                registeredCount, closeRound);
+            using RecoveryDirectory journal = new(storage.FullName);
+            await using LobbyHarness after = await LobbyHarness.StartAsync(database, journal);
+            ILobbyService lobby = after.Channel;
+
+            Exception? guestFault = Record.Exception(() => lobby.ReconnectMatch(
+                Access(room.Code, room.MatchId, room.GuestToken)));
+            Exception? hostFault = Record.Exception(() => lobby.ReconnectMatch(
+                Access(room.Code, room.MatchId, room.HostToken)));
+            MatchObservation? board = null;
+            if (room.SecondToken is { } secondToken)
+            {
+                lobby.ReconnectMatch(Access(room.Code, room.MatchId, secondToken));
+                board = lobby.ReadBoard(room.Code, room.HostToken);
+            }
+
+            return new GuestRestartObservation(hostFault, guestFault, board,
+                after.Services.GetRequiredService<ICompletedMatchSource>().GetPendingResults(16));
+        }
+        finally
+        {
+            storage.Delete(recursive: true);
+        }
+    }
+
+    private static async Task<GuestRestartRoom> WriteGuestRestartRoomAsync(string directory,
+        SqliteConnection database, int registeredCount, bool closeRound)
+    {
+        using RecoveryDirectory journal = new(directory);
+        await using LobbyHarness before = await LobbyHarness.StartAsync(database, journal);
+        string host = before.RegisterPlayer().Token;
+        AuthenticatedSession guest = before.Guests.Create();
+        ITokenGenerator tokens = before.Services.GetRequiredService<ITokenGenerator>();
+        string legacyFile = Path.Combine(directory, "guests-v1", tokens.HashSessionToken(guest.Token) + ".json");
+        RecoveryDirectory.Write(legacyFile, new { guest.PlayerId, guest.Username, guest.ExpiresAt });
+        string? second = registeredCount == 2 ? before.RegisterPlayer().Token : null;
+        ILobbyService lobby = before.Channel;
+        string code = lobby.CreateLobby(true, registeredCount + 1, host);
+        lobby.JoinLobby(code, guest.Token);
+        if (second is not null)
+        {
+            lobby.JoinLobby(code, second);
+            lobby.SetReady(code, true, second);
+        }
+
+        lobby.SetReady(code, true, guest.Token);
+        lobby.SetReady(code, true, host);
+        Guid matchId = lobby.StartMatch(code, host).MatchId;
+        if (closeRound)
+        {
+            CloseFirstRound(lobby, (code, guest.Token, host), lobby.ReadBoard(code, host));
+        }
+
+        return new GuestRestartRoom(code, matchId, host, guest.Token, second);
+    }
+
+    private sealed record GuestRestartRoom(string Code, Guid MatchId, string HostToken, string GuestToken,
+        string? SecondToken);
+
+    private sealed record GuestRestartObservation(Exception? HostFault, Exception? GuestFault,
+        MatchObservation? Board, IReadOnlyList<CompletedMatch> PendingResults);
+
     private static async Task<RestartObservation> ReadRestartAsync(string directory, bool closeRound)
     {
         await using SqliteConnection database = new("Data Source=:memory:");
         await database.OpenAsync();
-        string guestToken;
-        string revokedGuestToken;
+        string secondToken;
+        string revokedSecondToken;
         string registeredToken;
         string code;
         MatchObservation saved;
-        MatchPrivateHand guestHand;
+        MatchPrivateHand secondHand;
         MatchPrivateHand registeredHand;
         MatchRead baseline;
         bool wasRevoked;
@@ -464,53 +570,53 @@ public sealed class MatchRecoveryNetTcpTests
         using (RecoveryDirectory journal = new(directory))
         await using (LobbyHarness before = await LobbyHarness.StartAsync(database, journal))
         {
-            AuthenticatedSession guest = before.Guests.Create();
-            guestToken = guest.Token;
-            revokedGuestToken = before.Guests.Create().Token;
+            AuthenticatedSession second = before.RegisterPlayer();
+            secondToken = second.Token;
+            revokedSecondToken = before.Guests.Create().Token;
             ITokenGenerator tokens = before.Services.GetRequiredService<ITokenGenerator>();
-            wasRevoked = before.Guests.Revoke(tokens.HashSessionToken(revokedGuestToken));
+            wasRevoked = before.Guests.Revoke(tokens.HashSessionToken(revokedSecondToken));
             registeredToken = before.SeedRegisteredSession(DateTime.UtcNow.AddMinutes(5), false);
             ILobbyService lobby = before.Channel;
             code = lobby.CreateLobby(true, 2, registeredToken);
-            lobby.JoinLobby(code, guestToken);
-            lobby.SetReady(code, true, guestToken);
+            lobby.JoinLobby(code, secondToken);
+            lobby.SetReady(code, true, secondToken);
             lobby.SetReady(code, true, registeredToken);
             lobby.StartMatch(code, registeredToken);
 
-            MatchObservation first = lobby.ReadBoard(code, guestToken);
-            string openingToken = first.CurrentTurnPlayerId == guest.PlayerId ? guestToken : registeredToken;
+            MatchObservation first = lobby.ReadBoard(code, secondToken);
+            string openingToken = first.CurrentTurnPlayerId == second.PlayerId ? secondToken : registeredToken;
             MatchRead initial = lobby.ReadMatch(code, openingToken);
             (saved, receipt) = AdvanceTurn(lobby, (first, code), openingToken);
             originalRevision = first.Revision;
             change = ReadChangedBoard(lobby, (code, openingToken), initial);
             if (closeRound)
             {
-                saved = CloseFirstRound(lobby, (code, guestToken, registeredToken), saved);
+                saved = CloseFirstRound(lobby, (code, secondToken, registeredToken), saved);
             }
-            baseline = lobby.ReadMatch(code, guestToken);
-            guestHand = lobby.GetMatchPrivateHand(code, guestToken);
+            baseline = lobby.ReadMatch(code, secondToken);
+            secondHand = lobby.GetMatchPrivateHand(code, secondToken);
             registeredHand = lobby.GetMatchPrivateHand(code, registeredToken);
         }
 
         using RecoveryDirectory retained = new(directory);
         await using LobbyHarness after = await LobbyHarness.StartAsync(database, retained);
         ILobbyService restored = after.Channel;
-        Exception? revoked = Record.Exception(() => restored.GetCurrentLobby(revokedGuestToken));
+        Exception? revoked = Record.Exception(() => restored.GetCurrentLobby(revokedSecondToken));
         bool suspended = restored.GetPreparation(code, registeredToken).IsSuspended;
         DateTimeOffset? suspendedTurn = restored.ReadBoard(code, registeredToken).TurnDeadlineUtc;
         string newGuest = after.Guests.Create().Token;
         Exception? denied = Record.Exception(() => restored.ReconnectMatch(Access(code, saved.MatchId, newGuest)));
-        restored.ReconnectMatch(Access(code, saved.MatchId, guestToken));
+        restored.ReconnectMatch(Access(code, saved.MatchId, secondToken));
         restored.ReconnectMatch(Access(code, saved.MatchId, registeredToken));
 
         MatchSyncUpdate delta = restored.GetMatchUpdate(new MatchSyncRequest
         {
             MatchId = saved.MatchId,
             LobbyCode = code,
-            SessionToken = guestToken,
+            SessionToken = secondToken,
             Known = MatchReads.Describe(baseline)
         });
-        MatchRead received = MatchReads.Apply(delta, baseline, guestHand.PlayerId);
+        MatchRead received = MatchReads.Apply(delta, baseline, secondHand.PlayerId);
         return new RestartObservation
         {
             WasGuestRevoked = wasRevoked,
@@ -525,22 +631,22 @@ public sealed class MatchRecoveryNetTcpTests
             Baseline = baseline,
             Delta = delta,
             Recovered = received,
-            SavedGuestHand = guestHand,
+            SavedSecondRegisteredHand = secondHand,
             SavedRegisteredHand = registeredHand,
-            GuestHand = restored.GetMatchPrivateHand(code, guestToken),
+            SecondRegisteredHand = restored.GetMatchPrivateHand(code, secondToken),
             RegisteredHand = restored.GetMatchPrivateHand(code, registeredToken),
             DisconnectedPlayers = restored.GetPreparation(code, registeredToken).DisconnectedPlayerIds.ToArray()
         };
     }
 
     private static MatchObservation CloseFirstRound(ILobbyService lobby,
-        (string Code, string GuestToken, string RegisteredToken) room, MatchObservation board)
+        (string Code, string SecondToken, string RegisteredToken) room, MatchObservation board)
     {
         const int TurnLimit = 300;
-        Guid guest = lobby.GetMatchPrivateHand(room.Code, room.GuestToken).PlayerId;
+        Guid second = lobby.GetMatchPrivateHand(room.Code, room.SecondToken).PlayerId;
         for (int turn = 0; turn < TurnLimit && board.RoundSummaries.Count == 0; turn++)
         {
-            string token = board.CurrentTurnPlayerId == guest ? room.GuestToken : room.RegisteredToken;
+            string token = board.CurrentTurnPlayerId == second ? room.SecondToken : room.RegisteredToken;
             board = AdvanceTurn(lobby, (board, room.Code), token).Board;
         }
 
@@ -647,9 +753,9 @@ public sealed class MatchRecoveryNetTcpTests
         public required MatchRead Baseline { get; init; }
         public required MatchSyncUpdate Delta { get; init; }
         public required MatchRead Recovered { get; init; }
-        public required MatchPrivateHand SavedGuestHand { get; init; }
+        public required MatchPrivateHand SavedSecondRegisteredHand { get; init; }
         public required MatchPrivateHand SavedRegisteredHand { get; init; }
-        public required MatchPrivateHand GuestHand { get; init; }
+        public required MatchPrivateHand SecondRegisteredHand { get; init; }
         public required MatchPrivateHand RegisteredHand { get; init; }
         public required Guid[] DisconnectedPlayers { get; init; }
     }

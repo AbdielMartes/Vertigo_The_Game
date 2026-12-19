@@ -16,4 +16,7 @@ public sealed class MatchPresence
 
     [DataMember]
     public Dictionary<Guid,DateTimeOffset> DeadlinesUtc { get; set; } = new();
+
+    [DataMember(EmitDefaultValue = false)]
+    public bool CanConfirmDuringTurn { get; set; }
 }

@@ -10,8 +10,23 @@ namespace Vertigo.Client.UnitTests.Errors;
 public sealed class ClientErrorTextTests
 {
     [Theory]
-    [InlineData("es", "No se pudo enviar el correo. Inténtalo de nuevo más tarde.")]
-    [InlineData("en", "The email could not be sent. Try again later.")]
+    [InlineData("Access.Verification.DeliveryFailed",
+        "We could not confirm the delivery. Request another code when available.")]
+    [InlineData("Access.Verification.RegistrationConfirmation",
+        "We could not confirm registration. Try signing in before registering again.")]
+    public void FromResult_VerificationReplyTimesOut_ReportsUnconfirmedOutcome(string operation, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo("en")));
+        ClientResult<bool> failure = ClientResult<bool>.TechnicalFailure(FailureKind.Timeout);
+
+        string message = errors.FromResult(failure, operation);
+
+        Assert.Equal(expected, message);
+    }
+
+    [Theory]
+    [InlineData("es", "No pudimos enviar el código de verificación. Intenta más tarde.")]
+    [InlineData("en", "We could not send the verification code. Try again later.")]
     public void FromResult_MailDeliveryFailed_ShowsLocalizedRetryMessage(string language, string expected)
     {
         ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));

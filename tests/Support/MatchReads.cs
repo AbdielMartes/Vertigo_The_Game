@@ -19,23 +19,39 @@ public static class MatchReads
             MatchId = update.MatchId,
             Revision = update.Revision,
             ServerTimeUtc = update.ServerTimeUtc,
-            RoundNumber = update.Turn is null ? old.RoundNumber : update.Turn.RoundNumber,
-            CurrentTurnPlayerId = update.Turn?.CurrentTurnPlayerId ?? old.CurrentTurnPlayerId,
-            TurnDeadlineUtc = update.Turn is null ? old.TurnDeadlineUtc : update.Turn.DeadlineUtc,
-            EndReason = update.Turn?.EndReason ?? old.EndReason,
-            WinnerIds = update.Turn?.WinnerIds ?? old.WinnerIds,
             Piles = update.Piles ?? old.Piles,
             Players = update.Players ?? old.Players,
             RecentMoves = update.RecentMoves ?? old.RecentMoves,
-            RoundSummaries = update.Rounds ?? old.RoundSummaries,
-            ExpelledPlayerIds = update.Presence?.Expelled ?? old.ExpelledPlayerIds,
-            InactivePlayerIds = update.Presence?.Inactive ?? old.InactivePlayerIds,
-            ExpelledByVotePlayerIds = update.Presence?.ExpelledByVote ?? old.ExpelledByVotePlayerIds,
-            PresenceDeadlinesUtc = update.Presence?.DeadlinesUtc ?? old.PresenceDeadlinesUtc,
-            VotingRevision = update.Voting?.Revision ?? old.VotingRevision,
-            ExpulsionVotesRequired = update.Voting?.RequiredVotes ?? old.ExpulsionVotesRequired,
-            ExpulsionVotes = update.Voting?.Ballots ?? old.ExpulsionVotes
+            RoundSummaries = update.Rounds ?? old.RoundSummaries
         };
+        MergeTurn(board, old, update.Turn);
+        MergePresenceAndVoting(board, old, update);
+        MatchPrivateHand? hand = ReadPrivateHand(update, previous);
+        return new MatchRead(board, hand) { Cursor = update.Cursor };
+    }
+
+    private static void MergeTurn(MatchObservation board, MatchObservation old, MatchTurn? turn)
+    {
+        board.RoundNumber = turn is null ? old.RoundNumber : turn.RoundNumber;
+        board.CurrentTurnPlayerId = turn?.CurrentTurnPlayerId ?? old.CurrentTurnPlayerId;
+        board.TurnDeadlineUtc = turn is null ? old.TurnDeadlineUtc : turn.DeadlineUtc;
+        board.EndReason = turn?.EndReason ?? old.EndReason;
+        board.WinnerIds = turn?.WinnerIds ?? old.WinnerIds;
+    }
+
+    private static void MergePresenceAndVoting(MatchObservation board, MatchObservation old, MatchSyncUpdate update)
+    {
+        board.ExpelledPlayerIds = update.Presence?.Expelled ?? old.ExpelledPlayerIds;
+        board.InactivePlayerIds = update.Presence?.Inactive ?? old.InactivePlayerIds;
+        board.ExpelledByVotePlayerIds = update.Presence?.ExpelledByVote ?? old.ExpelledByVotePlayerIds;
+        board.PresenceDeadlinesUtc = update.Presence?.DeadlinesUtc ?? old.PresenceDeadlinesUtc;
+        board.VotingRevision = update.Voting?.Revision ?? old.VotingRevision;
+        board.ExpulsionVotesRequired = update.Voting?.RequiredVotes ?? old.ExpulsionVotesRequired;
+        board.ExpulsionVotes = update.Voting?.Ballots ?? old.ExpulsionVotes;
+    }
+
+    private static MatchPrivateHand? ReadPrivateHand(MatchSyncUpdate update, MatchRead? previous)
+    {
         MatchPrivateHand? hand = update.Hand;
         if (update.BaseRevision.HasValue && update.Cursor?.Hand == previous?.Cursor?.Hand
             && previous?.Hand is { } prior)
@@ -54,7 +70,7 @@ public static class MatchReads
             };
         }
 
-        return new MatchRead(board, hand) { Cursor = update.Cursor };
+        return hand;
     }
 
     public static MatchSyncCursor Describe(MatchRead read)

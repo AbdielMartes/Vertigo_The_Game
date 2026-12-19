@@ -216,6 +216,12 @@ public sealed class PlayerSession
 
     public IDisposable? TryBeginRetirement(long? generation)
     {
+        return TryBeginRetirement(generation, out _);
+    }
+
+    public IDisposable? TryBeginRetirement(long? generation, out bool wasGuest)
+    {
+        wasGuest = false;
         IDisposable? retirement = null;
         lock (_gate)
         {
@@ -224,6 +230,7 @@ public sealed class PlayerSession
             {
                 if (_token is not null)
                 {
+                    wasGuest = _isGuest;
                     ClearState();
                 }
 

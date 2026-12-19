@@ -108,6 +108,11 @@ internal sealed class LobbyHarness : IAsyncDisposable
         return StartAsync((retained, recovery), (clock, null, TestCertificates.Valid, null));
     }
 
+    internal static Task<LobbyHarness> StartWithIndependentConnectionsAsync(TimeProvider clock)
+    {
+        return StartAsync((null, null), (clock, null, TestCertificates.Valid, null), hasIndependentConnections: true);
+    }
+
     public static Task<LobbyHarness> StartWithTechnicalLogAsync(Serilog.ILogger logger)
     {
         return StartAsync((null, null), (null, logger, TestCertificates.Valid, null));
@@ -144,15 +149,12 @@ internal sealed class LobbyHarness : IAsyncDisposable
     private static async Task<LobbyHarness> StartAsync((SqliteConnection? Retained, RecoveryDirectory? Recovery) store,
         (TimeProvider? Clock, Serilog.ILogger? TechnicalLog, string CertificateCase,
             Action<CoreWCF.NetTcpBinding>? ConfigureBinding) options,
-        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory = null)
+        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory = null,
+        bool hasIndependentConnections = false)
     {
         (SqliteConnection? retained, RecoveryDirectory? recovery) = store;
         int port = FindAvailablePort();
-        SqliteConnection connection = retained ?? new("Data Source=:memory:");
-        if (retained is null)
-        {
-            connection.Open();
-        }
+        SqliteConnection connection = retained ?? OpenSqliteConnection(hasIndependentConnections);
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<RecordingLogger>();
@@ -171,7 +173,7 @@ internal sealed class LobbyHarness : IAsyncDisposable
         });
         ServerNetworkSettings network = ServerNetworkSettings.Read(builder.Configuration);
         ServerNetTcpTransport.ConfigureListener(builder.WebHost, network);
-        RegisterServices(builder.Services, connection, directory);
+        RegisterServices(builder.Services, connection, directory, hasIndependentConnections);
         directory?.Configure?.Invoke(builder.Services);
         builder.Services.AddSingleton<TimeProvider>(options.Clock ?? TimeProvider.System);
         if (recovery is not null)
@@ -221,8 +223,18 @@ internal sealed class LobbyHarness : IAsyncDisposable
         }
     }
 
+    private static SqliteConnection OpenSqliteConnection(bool hasIndependentConnections)
+    {
+        string connectionString = hasIndependentConnections
+            ? $"Data Source=lobby-{Guid.NewGuid():N};Mode=Memory;Cache=Shared;Pooling=False" : "Data Source=:memory:";
+        SqliteConnection connection = new(connectionString);
+        connection.Open();
+        return connection;
+    }
+
     private static void RegisterServices(IServiceCollection services, SqliteConnection connection,
-        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory)
+        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory,
+        bool hasIndependentConnections)
     {
         services.AddServiceModelServices();
         services.AddDbContext<VertigoDatabaseContext>(ConfigureDatabase);
@@ -232,6 +244,10 @@ internal sealed class LobbyHarness : IAsyncDisposable
             if (directory?.Sql is { } sql)
             {
                 options.UseSqlServer(sql);
+            }
+            else if (hasIndependentConnections)
+            {
+                options.UseSqlite(connection.ConnectionString);
             }
             else
             {

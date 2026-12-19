@@ -494,7 +494,7 @@ public sealed class ChatNetTcpTests
         try
         {
             ChatRoom room = StartChatRoom(players, inMatch);
-            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
+            OpenChatChannels(players);
             TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<bool[]>[] senders = players.Select((player, index) =>
                 SendBatchAsync((player, index), room, start.Task)).ToArray();
@@ -554,7 +554,7 @@ public sealed class ChatNetTcpTests
         try
         {
             ChatRoom room = StartChatRoom(players, inMatch);
-            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
+            OpenChatChannels(players);
             TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<bool[]>[] senders = players.Select((player, index) =>
                 SendBatchAsync((player, index), room, start.Task)).ToArray();
@@ -613,7 +613,7 @@ public sealed class ChatNetTcpTests
         try
         {
             ChatRoom room = StartChatRoom(players, inMatch);
-            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
+            OpenChatChannels(players);
             TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<bool[]>[] senders = players.Select((player, index) =>
                 SendBatchAsync((player, index), room, start.Task)).ToArray();
@@ -672,7 +672,7 @@ public sealed class ChatNetTcpTests
         try
         {
             ChatRoom room = StartChatRoom(players, inMatch);
-            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
+            OpenChatChannels(players);
             TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<bool[]>[] senders = players.Select((player, index) =>
                 SendBatchAsync((player, index), room, start.Task)).ToArray();
@@ -732,7 +732,7 @@ public sealed class ChatNetTcpTests
         try
         {
             ChatRoom room = StartChatRoom(players, inMatch);
-            _ = ReadRejections(players[0].Chat, room, players[0].Session.Token);
+            OpenChatChannels(players);
             TaskCompletionSource start = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<bool[]>[] senders = players.Select((player, index) =>
                 SendBatchAsync((player, index), room, start.Task)).ToArray();
@@ -1377,7 +1377,7 @@ public sealed class ChatNetTcpTests
     }
 
     [Fact]
-    public async Task SendMatchChat_AfterHostRestart_DeliversOriginalMessageToGuest()
+    public async Task SendMatchChat_AfterHostRestart_DeliversOriginalMessageToSecondRegisteredPlayer()
     {
         ChatRestartObservation chat = await ReadChatAfterHostRestartAsync();
 
@@ -1385,11 +1385,11 @@ public sealed class ChatNetTcpTests
     }
 
     [Fact]
-    public async Task SendMatchChat_AfterHostRestart_AcceptsMessageFromReconnectedGuest()
+    public async Task SendMatchChat_AfterHostRestart_AcceptsMessageFromSecondRegisteredPlayer()
     {
         ChatRestartObservation chat = await ReadChatAfterHostRestartAsync();
 
-        Assert.True(chat.WasGuestMessageAccepted);
+        Assert.True(chat.WasSecondMessageAccepted);
     }
 
     [Fact]
@@ -1409,11 +1409,11 @@ public sealed class ChatNetTcpTests
     }
 
     [Fact]
-    public async Task SendMatchChat_AfterHostRestart_DeliversOrderedHistoryToReconnectedGuest()
+    public async Task SendMatchChat_AfterHostRestart_DeliversOrderedHistoryToSecondRegisteredPlayer()
     {
         ChatRestartObservation chat = await ReadChatAfterHostRestartAsync();
 
-        Assert.Equal(chat.Expected, chat.GuestHistory);
+        Assert.Equal(chat.Expected, chat.SecondHistory);
     }
 
     private static async Task<ChatRestartObservation> ReadChatAfterHostRestartAsync()
@@ -1443,23 +1443,23 @@ public sealed class ChatNetTcpTests
         {
             using ChannelFactory<IChatService> chatFactory = CreateChatFactory(before);
             using ChatPlayer host = new(before, chatFactory, before.RegisterPlayer());
-            using ChatPlayer guest = new(before, chatFactory);
-            room = StartChatRoom([host, guest], inMatch: true);
+            using ChatPlayer other = new(before, chatFactory, before.RegisterPlayer());
+            room = StartChatRoom([host, other], inMatch: true);
             first = host.Session;
-            second = guest.Session;
+            second = other.Session;
             beforeAccepted = Send(host.Chat, room, (first.Token, "Antes del reinicio"));
-            beforeText = (await guest.Callbacks.ReadAsync()).Text;
+            beforeText = (await other.Callbacks.ReadAsync()).Text;
         }
 
         using RecoveryDirectory retained = new(directory);
         await using LobbyHarness after = await LobbyHarness.StartAsync(database, retained);
         using ChannelFactory<IChatService> restoredChatFactory = CreateChatFactory(after);
         using ChatPlayer restoredHost = new(after, restoredChatFactory, first);
-        using ChatPlayer restoredGuest = new(after, restoredChatFactory, second);
+        using ChatPlayer restoredSecond = new(after, restoredChatFactory, second);
         Reconnect(restoredHost, room);
-        Reconnect(restoredGuest, room);
+        Reconnect(restoredSecond, room);
 
-        bool guestAccepted = Send(restoredGuest.Chat, room, (second.Token, "Ya volví"));
+        bool secondAccepted = Send(restoredSecond.Chat, room, (second.Token, "Ya volví"));
         bool hostAccepted = Send(restoredHost.Chat, room, (first.Token, "Bienvenido"));
 
         (long Sequence, Guid Sender, string Text)[] expected =
@@ -1471,11 +1471,11 @@ public sealed class ChatNetTcpTests
         {
             WasAcceptedBeforeRestart = beforeAccepted,
             TextBeforeRestart = beforeText,
-            WasGuestMessageAccepted = guestAccepted,
+            WasSecondMessageAccepted = secondAccepted,
             WasHostMessageAccepted = hostAccepted,
             Expected = expected,
             HostHistory = await ReadHistoryAsync(restoredHost.Callbacks, expected.Length),
-            GuestHistory = await ReadHistoryAsync(restoredGuest.Callbacks, expected.Length)
+            SecondHistory = await ReadHistoryAsync(restoredSecond.Callbacks, expected.Length)
         };
     }
 
@@ -1483,11 +1483,11 @@ public sealed class ChatNetTcpTests
     {
         public required bool WasAcceptedBeforeRestart { get; init; }
         public required string TextBeforeRestart { get; init; }
-        public required bool WasGuestMessageAccepted { get; init; }
+        public required bool WasSecondMessageAccepted { get; init; }
         public required bool WasHostMessageAccepted { get; init; }
         public required (long Sequence, Guid Sender, string Text)[] Expected { get; init; }
         public required (long Sequence, Guid Sender, string Text)[] HostHistory { get; init; }
-        public required (long Sequence, Guid Sender, string Text)[] GuestHistory { get; init; }
+        public required (long Sequence, Guid Sender, string Text)[] SecondHistory { get; init; }
     }
 
     private static void Reconnect(ChatPlayer player, ChatRoom room)
@@ -1516,6 +1516,14 @@ public sealed class ChatNetTcpTests
         }
 
         return accepted;
+    }
+
+    private static void OpenChatChannels(IEnumerable<ChatPlayer> players)
+    {
+        foreach (ChatPlayer player in players)
+        {
+            ((IClientChannel)player.Chat).Open();
+        }
     }
 
     private static async Task<(long Sequence, Guid Sender, string Text)[]> ReadHistoryAsync(

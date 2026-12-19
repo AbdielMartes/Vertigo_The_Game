@@ -245,7 +245,7 @@ public sealed class LobbyMatchActivationTests
 
         public int CallCount { get; private set; }
         public int CreatedCount => _registered.Count;
-        public Guid CreatedMatchId => Assert.Single(_registered.Values).MatchId;
+        public Guid CreatedMatchId => _registered.Values.Single().MatchId;
 
         public MatchCreation Start(MatchStartRequest request)
         {

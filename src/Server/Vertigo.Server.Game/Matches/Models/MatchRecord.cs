@@ -9,16 +9,19 @@ internal sealed partial class MatchRecord
 {
     private const int FirstRoundNumber = 1;
     private const int FinalRoundNumber = 3;
+    private const int MinimumPlayerCount = 2;
+    private const int MaximumPlayerCount = 6;
     private const int MaximumFloorsPerDismantle = 10;
     private const int MinimumBlocksForMasterPlan = 3;
     private const int MaximumRecentMoves = 4;
     private const long InitialBoardRevision = 1;
 
-    private static readonly TimeSpan TurnDuration = TimeSpan.FromSeconds(30);
-
-    private static readonly TimeSpan PresenceGraceDuration = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan LegacyClockDuration = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan TurnDuration = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan PresenceGraceDuration = TimeSpan.FromSeconds(60);
 
     private readonly Dictionary<Guid, DateTimeOffset> _presenceDeadlinesUtc = new();
+    private readonly HashSet<Guid> _presenceRetryPlayerIds = new();
     private readonly List<Guid> _inactivePlayerIds = new();
     private readonly List<Guid> _expelledByVotePlayerIds = new();
     private readonly HashSet<Guid> _disconnectedPlayerIds = new();
@@ -31,6 +34,7 @@ internal sealed partial class MatchRecord
     private readonly Func<bool, MatchDeck> _createDeck;
     private readonly List<MatchBoardPile> _piles = new();
     private readonly Queue<MatchBoardMove> _recentMoves = new();
+    private readonly bool _hasIndependentTurnClock;
     private readonly Guid _readInstance = Guid.NewGuid();
     private readonly Dictionary<Guid, long> _handRevisions = new();
     private bool _legacyRound;
@@ -77,6 +81,12 @@ internal sealed partial class MatchRecord
 
     public bool IsTerminal => LifecycleStatus is MatchLifecycleStatus.Finished or MatchLifecycleStatus.Cancelled;
 
+    internal static bool HasValidPlayers(IReadOnlyList<Guid>? players, Guid host)
+    {
+        return players is { Count: >= MinimumPlayerCount and <= MaximumPlayerCount }
+            && players.Contains(host) && !players.Contains(Guid.Empty) && players.Distinct().Count() == players.Count;
+    }
+
     public MatchRecord(MatchCreation creation, DateTimeOffset createdAtUtc)
         : this(
             creation,
@@ -93,13 +103,15 @@ internal sealed partial class MatchRecord
     }
 
     internal MatchRecord(MatchCreation creation, DateTimeOffset createdAtUtc,
-        (Func<bool, MatchDeck> CreateDeck, Func<int, int> PickOpeningPlayer, MatchRules Rules) setup)
+        (Func<bool, MatchDeck> CreateDeck, Func<int, int> PickOpeningPlayer, MatchRules Rules) setup,
+        bool hasIndependentTurnClock = true)
     {
         Creation = creation;
         _activePlayerIds = new HashSet<Guid>(creation.PlayerIds);
         _createDeck = setup.CreateDeck;
         _legacyRound = setup.Rules == MatchRules.Legacy;
         _specialActions = setup.Rules == MatchRules.SpecialActions;
+        _hasIndependentTurnClock = hasIndependentTurnClock;
         _deck = _createDeck(_legacyRound);
         Guid opener = creation.PlayerIds[setup.PickOpeningPlayer(creation.PlayerIds.Count)];
         DealRound(opener, createdAtUtc);
@@ -290,23 +302,35 @@ internal sealed partial class MatchRecord
                 .FirstOrDefault();
             if (expiredPlayerId != Guid.Empty)
             {
-                _inactivePlayerIds.Add(expiredPlayerId);
-                RemoveActivePlayer(expiredPlayerId, MatchBoardActionKind.TurnExpired, now);
+                ExpelForInactivity(expiredPlayerId, now);
                 affectedPlayerId = expiredPlayerId;
             }
-            else if (_turnDeadlineUtc is DateTimeOffset deadline && cutoff >= deadline)
+            else if (_turnDeadlineUtc is DateTimeOffset deadline && cutoff >= deadline
+                && !HasUnconfirmedPresenceExpiry(cutoff, now))
             {
-                Guid skippedPlayerId = _currentTurnPlayerId;
-                _presenceDeadlinesUtc.Add(skippedPlayerId, deadline + PresenceGraceDuration);
-                _presenceRevision++;
-                RecordMove(skippedPlayerId, (MatchBoardActionKind.TurnSkipped, 0, null), Array.Empty<int>());
-                AdvanceGameplayRevision();
-                AdvanceAfterSkippedTurn(skippedPlayerId, now);
-                affectedPlayerId = skippedPlayerId;
+                affectedPlayerId = SkipExpiredTurn(deadline, now);
             }
         }
 
         return affectedPlayerId;
+    }
+
+    private bool HasUnconfirmedPresenceExpiry(DateTimeOffset cutoff, DateTimeOffset now)
+    {
+        return _hasIndependentTurnClock && cutoff < now
+            && _presenceDeadlinesUtc.Values.Any(deadline => deadline <= now && deadline > cutoff);
+    }
+
+    private Guid SkipExpiredTurn(DateTimeOffset deadline, DateTimeOffset now)
+    {
+        Guid skippedPlayerId = _currentTurnPlayerId;
+        TimeSpan grace = _hasIndependentTurnClock ? PresenceGraceDuration : LegacyClockDuration;
+        _presenceDeadlinesUtc.Add(skippedPlayerId, deadline + grace);
+        _presenceRevision++;
+        RecordMove(skippedPlayerId, (MatchBoardActionKind.TurnSkipped, 0, null), Array.Empty<int>());
+        AdvanceGameplayRevision();
+        AdvanceAfterSkippedTurn(skippedPlayerId, now);
+        return skippedPlayerId;
     }
 
     private void AdvanceAfterSkippedTurn(Guid skippedPlayerId, DateTimeOffset now)
@@ -323,13 +347,13 @@ internal sealed partial class MatchRecord
 
     public bool TryConfirmPresence(Guid playerId, DateTimeOffset now)
     {
-        bool confirmed = !IsTerminal && !_infrastructurePausedAt.HasValue && playerId != _currentTurnPlayerId
+        bool confirmed = !IsTerminal && !_infrastructurePausedAt.HasValue
+            && (_hasIndependentTurnClock || playerId != _currentTurnPlayerId)
             && !_disconnectedPlayerIds.Contains(playerId)
             && _presenceDeadlinesUtc.TryGetValue(playerId, out DateTimeOffset deadline) && now < deadline;
         if (confirmed)
         {
-            _presenceDeadlinesUtc.Remove(playerId);
-            _presenceRevision++;
+            ClearPresenceDeadline(playerId);
             RecordMove(playerId, (MatchBoardActionKind.PresenceConfirmed, 0, null), Array.Empty<int>());
             _boardRevision++;
         }
@@ -476,6 +500,50 @@ internal sealed partial class MatchRecord
         }
 
         return paused;
+    }
+
+    public bool TryInvalidateGuestsForRestart(DateTimeOffset now)
+    {
+        Guid[] guests = Lobby?.Members
+            .Where(member => member.IsGuest && !_departedPlayerIds.Contains(member.PlayerId))
+            .Select(member => member.PlayerId).ToArray() ?? [];
+        if (guests.Length == 0)
+        {
+            return false;
+        }
+
+        _departedPlayerIds.UnionWith(guests);
+        if (!IsTerminal)
+        {
+            RemoveGuestsForRestart(guests, now);
+        }
+
+        LifecycleRevision++;
+        return true;
+    }
+
+    private void RemoveGuestsForRestart(Guid[] guests, DateTimeOffset now)
+    {
+        Guid[] activeGuests = guests.Where(_activePlayerIds.Contains).ToArray();
+        if (activeGuests.Length == 0)
+        {
+            return;
+        }
+
+        foreach (Guid guest in activeGuests)
+        {
+            DeactivatePlayer(guest);
+        }
+
+        if (_activePlayerIds.Count < 2)
+        {
+            _currentTurnPlayerId = Guid.Empty;
+            TryTransition(MatchLifecycleStatus.Cancelled, now);
+        }
+        else if (!_activePlayerIds.Contains(_currentTurnPlayerId))
+        {
+            BeginEligibleTurn(GetActivePlayersAfter(_currentTurnPlayerId).First(), now);
+        }
     }
 
     public bool SetInfrastructureAvailability(bool available, DateTimeOffset observedAt, DateTimeOffset now)
@@ -632,6 +700,7 @@ internal sealed partial class MatchRecord
         return new MatchTurn
         {
             RoundNumber = _roundNumber,
+            TotalRounds = FinalRoundNumber,
             CurrentTurnPlayerId = _currentTurnPlayerId,
             DeadlineUtc = _infrastructurePausedAt.HasValue || _recoveryPausedAt.HasValue ? null : _turnDeadlineUtc,
             IsInfrastructureSuspended = _infrastructurePausedAt.HasValue,
@@ -647,7 +716,8 @@ internal sealed partial class MatchRecord
             Expelled = Creation.PlayerIds.Where(id => !_activePlayerIds.Contains(id)).ToList(),
             Inactive = new(_inactivePlayerIds),
             ExpelledByVote = new(_expelledByVotePlayerIds),
-            DeadlinesUtc = new(_presenceDeadlinesUtc)
+            DeadlinesUtc = new(_presenceDeadlinesUtc),
+            CanConfirmDuringTurn = _hasIndependentTurnClock
         };
     }
 
@@ -958,6 +1028,12 @@ internal sealed partial class MatchRecord
         return !IsTerminal && _turnDeadlineUtc is DateTimeOffset deadline && now >= deadline;
     }
 
+    private void ExpelForInactivity(Guid playerId, DateTimeOffset now)
+    {
+        _inactivePlayerIds.Add(playerId);
+        RemoveActivePlayer(playerId, MatchBoardActionKind.TurnExpired, now);
+    }
+
     private void RemoveActivePlayer(Guid playerId, MatchBoardActionKind kind, DateTimeOffset now)
     {
         bool wasCurrentPlayer = _currentTurnPlayerId == playerId;
@@ -967,6 +1043,12 @@ internal sealed partial class MatchRecord
             _expelledByVotePlayerIds.Add(playerId);
         }
 
+        DeactivatePlayer(playerId);
+        ResolveDeparture(playerId, now, wasCurrentPlayer);
+    }
+
+    private void DeactivatePlayer(Guid playerId)
+    {
         _deck.ReturnToBottom(_hands[playerId]);
         _pileRevision++;
         _hands.Remove(playerId);
@@ -974,6 +1056,7 @@ internal sealed partial class MatchRecord
         _inversions.Remove(playerId);
         _activePlayerIds.Remove(playerId);
         _presenceDeadlinesUtc.Remove(playerId);
+        _presenceRetryPlayerIds.Remove(playerId);
         _disconnectedPlayerIds.Remove(playerId);
         _expulsionVotes.Clear();
         _votingRevision++;
@@ -983,8 +1066,6 @@ internal sealed partial class MatchRecord
         _handRevisions[playerId]++;
         AdvanceActiveHands();
         AdvanceGameplayRevision();
-
-        ResolveDeparture(playerId, now, wasCurrentPlayer);
     }
 
     private void ResolveDeparture(Guid playerId, DateTimeOffset now, bool wasCurrentPlayer)
@@ -1034,6 +1115,7 @@ internal sealed partial class MatchRecord
 
     private void ClearPresenceDeadline(Guid playerId)
     {
+        _presenceRetryPlayerIds.Remove(playerId);
         if (_presenceDeadlinesUtc.Remove(playerId))
         {
             _presenceRevision++;
@@ -1086,8 +1168,36 @@ internal sealed partial class MatchRecord
     {
         _turnRevision++;
         _currentTurnPlayerId = playerId;
-        _turnDeadlineUtc = _presenceDeadlinesUtc.TryGetValue(playerId, out DateTimeOffset deadline)
-            ? deadline : now + TurnDuration;
+        bool awaitingPresence = _presenceDeadlinesUtc.TryGetValue(playerId, out DateTimeOffset deadline);
+        if (!_hasIndependentTurnClock)
+        {
+            _turnDeadlineUtc = awaitingPresence ? deadline : now + LegacyClockDuration;
+        }
+        else if (awaitingPresence && deadline <= now)
+        {
+            ExpelForInactivity(playerId, now);
+        }
+        else
+        {
+            _turnDeadlineUtc = now + TurnDuration;
+            if (awaitingPresence)
+            {
+                UseRetryDeadline(playerId, deadline);
+            }
+        }
+    }
+
+    private void UseRetryDeadline(Guid playerId, DateTimeOffset previousDeadline)
+    {
+        if (_presenceRetryPlayerIds.Add(playerId) && _turnDeadlineUtc is DateTimeOffset retryDeadline)
+        {
+            _presenceDeadlinesUtc[playerId] = retryDeadline;
+            _presenceRevision++;
+        }
+        else
+        {
+            _turnDeadlineUtc = previousDeadline;
+        }
     }
 
     private void CloseRound(Guid? closedBy, DateTimeOffset now)
@@ -1228,14 +1338,26 @@ internal sealed partial class MatchRecord
     {
         if (_turnDeadlineUtc is DateTimeOffset deadline)
         {
-            _turnDeadlineUtc = now + Remaining(deadline, pausedAt, TurnDuration);
+            TimeSpan duration = _hasIndependentTurnClock ? TurnDuration : LegacyClockDuration;
+            _turnDeadlineUtc = now + Remaining(deadline, pausedAt, duration);
         }
 
         foreach (Guid playerId in _presenceDeadlinesUtc.Keys.ToArray())
         {
-            _presenceDeadlinesUtc[playerId] =
-                now + Remaining(_presenceDeadlinesUtc[playerId], pausedAt, PresenceGraceDuration);
+            TimeSpan maximum = GetPresenceDuration(playerId);
+            _presenceDeadlinesUtc[playerId] = now + Remaining(_presenceDeadlinesUtc[playerId], pausedAt, maximum);
         }
+    }
+
+    private TimeSpan GetPresenceDuration(Guid playerId)
+    {
+        TimeSpan duration = LegacyClockDuration;
+        if (_hasIndependentTurnClock)
+        {
+            duration = _presenceRetryPlayerIds.Contains(playerId) ? TurnDuration : PresenceGraceDuration;
+        }
+
+        return duration;
     }
 
     private static TimeSpan Remaining(DateTimeOffset deadline, DateTimeOffset pausedAt, TimeSpan maximum)
@@ -1248,6 +1370,7 @@ internal sealed partial class MatchRecord
         if (_presenceDeadlinesUtc.Count > 0)
         {
             _presenceDeadlinesUtc.Clear();
+            _presenceRetryPlayerIds.Clear();
             _presenceRevision++;
         }
 

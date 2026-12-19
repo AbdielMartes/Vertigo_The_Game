@@ -542,119 +542,39 @@ public sealed class NetTcpIntegrationTests
     }
 
     [Fact]
-    public async Task Connect_WithAlternatePort_LeavesEmptyItems()
+    public async Task GetInvitableFriendsPage_OfflineFriend_ReturnsAnEmptyPage()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        _ = server.ListeningAddresses.First();
-        using ServiceProvider owner = CreateClient(server.Transport);
-        using ServiceProvider invitee = CreateClient(server.Transport);
-        UserSession ownerSession = ResumeSession(server, owner);
-        UserSession inviteeSession = ResumeSession(server, invitee);
-        server.SeedFriendship(ownerSession.PlayerId, inviteeSession.PlayerId);
-        IFriendshipClient ownerFriends = owner.GetRequiredService<IFriendshipClient>();
-        _ = ownerFriends.GetFriends(ownerSession.Token);
+        var result = await WithOfflineFriendAsync((client, code, token, _) =>
+            client.GetInvitableFriendsPage(new() { Size = 10 }, code, token));
 
-        ILobbyClient ownerLobby = owner.GetRequiredService<ILobbyClient>();
-        ILobbyClient inviteeLobby = invitee.GetRequiredService<ILobbyClient>();
-        IFriendshipNotificationClient notifications = invitee.GetRequiredService<IFriendshipNotificationClient>();
-        TaskCompletionSource<LobbyInvitationEntry> invitation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<LobbyChatMessage> chat = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        notifications.LobbyInvitationReceived += (_, value) => invitation.TrySetResult(value);
-        inviteeLobby.MessageReceived += (_, value) => chat.TrySetResult(value);
-
-        string lobbyCode = ownerLobby.CreateLobby(false, 2, ownerSession.Token);
-        ILobbyInvitationClient invitations = owner.GetRequiredService<ILobbyInvitationClient>();
-
-        Assert.Empty(TestValue.Require(invitations.GetInvitableFriendsPage(new() { Size = 10 }, lobbyCode,
-            ownerSession.Token).Value).Items);
-        _ = TestValue.Require(invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId],
-            ownerSession.Token).Value);
-        _ = notifications.Subscribe(inviteeSession.Token);
-        _ = invitations.SendLobbyInvitations(
-            lobbyCode, [inviteeSession.PlayerId, Guid.Empty], ownerSession.Token);
-        List<Guid> tooManyTargets = [inviteeSession.PlayerId, .. Enumerable.Range(0, 5).Select(_ => Guid.NewGuid())];
-        _ = invitations.SendLobbyInvitations(
-            lobbyCode,
-            tooManyTargets,
-            ownerSession.Token);
-        ILobbyInvitationClient inviteeInvitations = invitee.GetRequiredService<ILobbyInvitationClient>();
-
-        _ = inviteeLobby.GetPublicLobbies();
-
-        _ = invitations.SendLobbyInvitations(
-            lobbyCode, [inviteeSession.PlayerId], ownerSession.Token);
-        LobbyInvitationEntry received = await invitation.Task.WaitAsync(CallbackTimeout);
-        List<LobbyInvitationEntry> pending =
-            ((List<LobbyInvitationEntry>)inviteeInvitations.GetPendingLobbyInvitations(inviteeSession.Token).Value!);
-
-        _ = TestValue.Require(invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId],
-            ownerSession.Token).Value);
-
-        _ = inviteeLobby.JoinLobby(lobbyCode, inviteeSession.Token);
-        _ = invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId], ownerSession.Token).ErrorCode;
-        IChatClient chatClient = owner.GetRequiredService<IChatClient>();
-        _ = chatClient.SendMessage(lobbyCode, ChatText, ownerSession.Token).Value;
-        LobbyChatMessage receivedChat = await chat.Task.WaitAsync(CallbackTimeout);
-
-        _ = inviteeLobby.GetCurrentLobby(inviteeSession.Token);
+        Assert.Equal((true, 0, FailureKind.None, string.Empty),
+            (result.IsSuccess, result.Value?.Items.Count ?? -1, result.Failure, result.ErrorCode));
     }
 
     [Fact]
-    public async Task Connect_WithAlternatePort_LeavesEmptyRequire()
+    public async Task SendLobbyInvitations_OfflineFriend_ReturnsNoRecipients()
+    {
+        ClientResult<List<Guid>> result = await WithOfflineFriendAsync((client, code, token, invitee) =>
+            client.SendLobbyInvitations(code, [invitee], token));
+
+        Assert.Equal((true, 0, FailureKind.None, string.Empty),
+            (result.IsSuccess, result.Value?.Count ?? -1, result.Failure, result.ErrorCode));
+    }
+
+    private static async Task<T> WithOfflineFriendAsync<T>(
+        Func<ILobbyInvitationClient, string, string, Guid, T> action)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
-        _ = server.ListeningAddresses.First();
         using ServiceProvider owner = CreateClient(server.Transport);
         using ServiceProvider invitee = CreateClient(server.Transport);
         UserSession ownerSession = ResumeSession(server, owner);
         UserSession inviteeSession = ResumeSession(server, invitee);
         server.SeedFriendship(ownerSession.PlayerId, inviteeSession.PlayerId);
-        IFriendshipClient ownerFriends = owner.GetRequiredService<IFriendshipClient>();
-        _ = ownerFriends.GetFriends(ownerSession.Token);
-
-        ILobbyClient ownerLobby = owner.GetRequiredService<ILobbyClient>();
-        ILobbyClient inviteeLobby = invitee.GetRequiredService<ILobbyClient>();
-        IFriendshipNotificationClient notifications = invitee.GetRequiredService<IFriendshipNotificationClient>();
-        TaskCompletionSource<LobbyInvitationEntry> invitation = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<LobbyChatMessage> chat = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        notifications.LobbyInvitationReceived += (_, value) => invitation.TrySetResult(value);
-        inviteeLobby.MessageReceived += (_, value) => chat.TrySetResult(value);
-
-        string lobbyCode = ownerLobby.CreateLobby(false, 2, ownerSession.Token);
+        ILobbyClient lobby = owner.GetRequiredService<ILobbyClient>();
+        string code = lobby.CreateLobby(false, 2, ownerSession.Token);
         ILobbyInvitationClient invitations = owner.GetRequiredService<ILobbyInvitationClient>();
-        _ = TestValue.Require(invitations.GetInvitableFriendsPage(new() { Size = 10 }, lobbyCode,
-            ownerSession.Token).Value).Items;
 
-        Assert.Empty(TestValue.Require(invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId],
-            ownerSession.Token).Value));
-        _ = notifications.Subscribe(inviteeSession.Token);
-        _ = invitations.SendLobbyInvitations(
-            lobbyCode, [inviteeSession.PlayerId, Guid.Empty], ownerSession.Token);
-        List<Guid> tooManyTargets = [inviteeSession.PlayerId, .. Enumerable.Range(0, 5).Select(_ => Guid.NewGuid())];
-        _ = invitations.SendLobbyInvitations(
-            lobbyCode,
-            tooManyTargets,
-            ownerSession.Token);
-        ILobbyInvitationClient inviteeInvitations = invitee.GetRequiredService<ILobbyInvitationClient>();
-
-        _ = inviteeLobby.GetPublicLobbies();
-
-        _ = invitations.SendLobbyInvitations(
-            lobbyCode, [inviteeSession.PlayerId], ownerSession.Token);
-        LobbyInvitationEntry received = await invitation.Task.WaitAsync(CallbackTimeout);
-        List<LobbyInvitationEntry> pending =
-            ((List<LobbyInvitationEntry>)inviteeInvitations.GetPendingLobbyInvitations(inviteeSession.Token).Value!);
-
-        _ = TestValue.Require(invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId],
-            ownerSession.Token).Value);
-
-        _ = inviteeLobby.JoinLobby(lobbyCode, inviteeSession.Token);
-        _ = invitations.SendLobbyInvitations(lobbyCode, [inviteeSession.PlayerId], ownerSession.Token).ErrorCode;
-        IChatClient chatClient = owner.GetRequiredService<IChatClient>();
-        _ = chatClient.SendMessage(lobbyCode, ChatText, ownerSession.Token).Value;
-        LobbyChatMessage receivedChat = await chat.Task.WaitAsync(CallbackTimeout);
-
-        _ = inviteeLobby.GetCurrentLobby(inviteeSession.Token);
+        return action(invitations, code, ownerSession.Token, inviteeSession.PlayerId);
     }
 
     [Fact]

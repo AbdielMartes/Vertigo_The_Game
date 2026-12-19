@@ -80,22 +80,20 @@ public sealed record ServerDestination
 
     private static string? NormalizeDns(string text)
     {
-        string? host = null;
+        string? host;
         try
         {
             string ascii = new IdnMapping { UseStd3AsciiRules = true }.GetAscii(text);
             string name = ascii.EndsWith('.') ? ascii[..^1] : ascii;
             string[] labels = name.Split('.');
-            if (ascii.Length <= MaximumHostLength && labels.All(IsDnsLabel)
+            bool isValid = ascii.Length <= MaximumHostLength && labels.All(IsDnsLabel)
                 && !ascii.All(character => char.IsAsciiDigit(character) || character == '.')
-                && Uri.CheckHostName(ascii) == UriHostNameType.Dns)
-            {
-                host = ascii.ToLowerInvariant();
-            }
+                && Uri.CheckHostName(ascii) == UriHostNameType.Dns;
+            host = isValid ? ascii.ToLowerInvariant() : null;
         }
         catch (ArgumentException)
         {
-            return null;
+            host = null;
         }
 
         return host;

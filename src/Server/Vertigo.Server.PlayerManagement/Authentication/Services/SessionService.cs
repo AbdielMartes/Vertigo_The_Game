@@ -34,22 +34,7 @@ public class SessionService
         if (SessionTokenRules.HasValidFormat(sessionToken))
         {
             string tokenHash = _registeredSessions.HashToken(sessionToken);
-            session = _guests.GetSession(tokenHash);
-            if (session is null)
-            {
-                session = _registeredSessions.Resume(sessionToken, tokenHash);
-            }
-            else if (session.Token.Length == 0)
-            {
-                session = new AuthenticatedSession
-                {
-                    PlayerId = session.PlayerId,
-                    Username = session.Username,
-                    Token = sessionToken,
-                    ExpiresAt = session.ExpiresAt,
-                    IsGuest = true
-                };
-            }
+            session = _guests.GetSession(tokenHash) ?? _registeredSessions.Resume(sessionToken, tokenHash);
         }
 
         return session;

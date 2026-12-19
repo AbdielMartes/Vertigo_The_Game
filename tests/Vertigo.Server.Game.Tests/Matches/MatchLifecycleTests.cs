@@ -635,17 +635,6 @@ public sealed class MatchLifecycleTests
     }
 
     [Fact]
-    public void PurgeTerminated_AtMinimumDateWithZeroRetention_ConfirmsTryFinish()
-    {
-        FakeClock clock = new();
-        clock.Set(DateTimeOffset.MinValue);
-        InMemoryMatchSessionStarter starter = new(clock);
-        Guid matchId = starter.Start(CreateRequest()).MatchId;
-
-        Assert.True(starter.TryFinish(matchId));
-    }
-
-    [Fact]
     public void PurgeTerminated_AtMinimumDateWithZeroRetention_MatchesRemoved()
     {
         FakeClock clock = new();

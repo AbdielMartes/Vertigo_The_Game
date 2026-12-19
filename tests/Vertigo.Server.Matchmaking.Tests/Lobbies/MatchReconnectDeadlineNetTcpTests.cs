@@ -52,12 +52,77 @@ public sealed class MatchReconnectDeadlineNetTcpTests
     [InlineData(-1L, true)]
     [InlineData(0L, false)]
     [InlineData(1L, false)]
-    public async Task ReconnectMatch_DisconnectedDuringTurn_ReservesThirtySecondGracePeriod(
+    public async Task ReconnectMatch_DisconnectedDuringTurn_ReservesSixtySecondGracePeriod(
         long offset, bool canReconnect)
     {
         DeadlineObservation trace = await ReadGraceDeadlineAsync(offset, canReconnect);
 
-        Assert.Equal(TestValue.Require(trace.Started.TurnDeadlineUtc).AddSeconds(30), trace.GraceDeadline);
+        Assert.Equal(TestValue.Require(trace.Started.TurnDeadlineUtc).AddSeconds(60), trace.GraceDeadline);
+    }
+
+    [Fact]
+    public async Task ConfirmMatchPresence_DuringRetryTurn_ReportsConfirmationInTheDelta()
+    {
+        MatchSyncUpdate update = await ReadRetryConfirmationAsync();
+
+        Assert.Equal(MatchBoardActionKind.PresenceConfirmed, update.RecentMoves?.Last().ActionKind);
+    }
+
+    [Fact]
+    public async Task ConfirmMatchPresence_DuringRetryTurn_DoesNotReplaceTheTurnGroup()
+    {
+        MatchSyncUpdate update = await ReadRetryConfirmationAsync();
+
+        Assert.Null(update.Turn);
+    }
+
+    private static async Task<MatchSyncUpdate> ReadRetryConfirmationAsync()
+    {
+        MatchClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
+        using DuplexChannelFactory<ILobbyService> channels =
+            server.CreateDuplexFactory<ILobbyService>(new LobbyCallback());
+        Player[] players =
+        [
+            new(server.RegisterPlayer(), channels.CreateChannel()),
+            new(server.Guests.Create(), channels.CreateChannel())
+        ];
+        try
+        {
+            return ConfirmDuringRetryTurn(server, players, clock);
+        }
+        finally
+        {
+            foreach (Player player in players)
+            {
+                ((IClientChannel)player.Channel).Abort();
+            }
+
+            channels.Abort();
+        }
+    }
+
+    private static MatchSyncUpdate ConfirmDuringRetryTurn(LobbyHarness server, Player[] players, MatchClock clock)
+    {
+        string code = StartMatch(players);
+        Player host = players[0];
+        MatchObservation started = host.Channel.ReadBoard(code, host.Session.Token);
+        Player opener = players.Single(player => player.Session.PlayerId == started.CurrentTurnPlayerId);
+        LobbyService lobbies = server.Services.GetRequiredService<LobbyService>();
+        clock.Set(TestValue.Require(started.TurnDeadlineUtc));
+        lobbies.ProcessExpiredMatchTurns();
+        clock.Set(clock.GetUtcNow().AddSeconds(45));
+        lobbies.ProcessExpiredMatchTurns();
+        MatchRead retry = opener.Channel.ReadMatch(code, opener.Session.Token);
+        opener.Channel.ConfirmMatchPresence(new MatchPresenceRequest
+        {
+            LobbyCode = code, MatchId = started.MatchId, SessionToken = opener.Session.Token
+        });
+
+        return opener.Channel.GetMatchUpdate(new MatchSyncRequest
+        {
+            LobbyCode = code, MatchId = started.MatchId, SessionToken = opener.Session.Token, Known = retry.Cursor
+        });
     }
 
     [Theory]

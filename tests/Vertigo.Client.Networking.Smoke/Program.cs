@@ -113,6 +113,7 @@ static int RunSession(ServiceProvider services, ClientResult<UserSession>? login
 
 static int CheckGuestCannotHost(ServiceProvider services, string token)
 {
+    int exitCode = 1;
     try
     {
         services.GetRequiredService<ILobbyClient>().CreateLobby(true, 2, token);
@@ -121,10 +122,10 @@ static int CheckGuestCannotHost(ServiceProvider services, string token)
         when (ex.Detail.ErrorCode == Vertigo.Contracts.Faults.ServiceErrorCodes.LobbyRegisteredHostRequired)
     {
         Console.WriteLine("Guest hosting correctly rejected.");
-        return 0;
+        exitCode = 0;
     }
 
-    return 1;
+    return exitCode;
 }
 
 static int ExerciseLobby(ServiceProvider services, string token)

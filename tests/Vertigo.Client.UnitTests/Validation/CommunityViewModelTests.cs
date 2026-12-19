@@ -736,7 +736,7 @@ public sealed class CommunityViewModelTests
         }
     }
 
-    private sealed class ClientStub : IStatisticsClient, IAccountClient
+    internal sealed class ClientStub : IStatisticsClient, IAccountClient
     {
         private readonly PlayerMatchRecord _record = new() { CountryCode = "JP", AvatarId = 2 };
 

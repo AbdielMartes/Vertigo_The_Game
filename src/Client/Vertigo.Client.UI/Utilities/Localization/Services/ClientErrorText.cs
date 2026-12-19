@@ -27,22 +27,46 @@ public sealed class ClientErrorText : IClientErrorText
 
     private static string GetResultMessageKey<T>(ClientResult<T> result, string fallbackKey)
     {
-        return fallbackKey == ProfileSaveFailed
-            ? GetProfileSaveMessageKey(result)
-            : GetTechnicalMessageKey(result.Failure, fallbackKey);
+        return fallbackKey switch
+        {
+            ProfileSaveFailed => GetProfileSaveMessageKey(result),
+            "Access.Verification.RegistrationConfirmation" => IsReplyUnknown(result)
+                ? "Access.Verification.RegistrationUnconfirmed"
+                : GetTechnicalMessageKey(result.Failure, "Access.RegistrationFailed"),
+            "Access.Verification.RetryPreviousCode" => IsReplyUnknown(result)
+                ? "Access.Verification.RetryPreviousCode"
+                : GetTechnicalMessageKey(result.Failure, "Access.Verification.DeliveryFailed"),
+            "Access.Verification.DeliveryFailed" when IsReplyUnknown(result)
+                => "Access.Verification.DeliveryUnconfirmed",
+            _ => GetTechnicalMessageKey(result.Failure, fallbackKey)
+        };
+    }
+
+    private static bool IsReplyUnknown<T>(ClientResult<T> result)
+    {
+        return result.HasUnconfirmedOutcome && result.Failure is (FailureKind.Timeout or FailureKind.TransportFailure
+            or FailureKind.ChannelClosed or FailureKind.ChannelFaulted);
     }
 
     private static string GetProfileSaveMessageKey<T>(ClientResult<T> result)
     {
+        string key;
         if (result.WasRequestSuppressed)
         {
-            return "Profile.SaveNotSent";
+            key = "Profile.SaveNotSent";
+        }
+        else if (result.HasUnconfirmedOutcome && result.Failure is (FailureKind.DependencyUnavailable
+            or FailureKind.Timeout or FailureKind.TransportFailure or FailureKind.ChannelClosed
+            or FailureKind.ChannelFaulted or FailureKind.Unexpected))
+        {
+            key = "Profile.SaveUnconfirmed";
+        }
+        else
+        {
+            key = GetTechnicalMessageKey(result.Failure, ProfileSaveFailed);
         }
 
-        return result.HasUnconfirmedOutcome && result.Failure is (FailureKind.DependencyUnavailable
-            or FailureKind.Timeout or FailureKind.TransportFailure or FailureKind.ChannelClosed
-            or FailureKind.ChannelFaulted or FailureKind.Unexpected)
-            ? "Profile.SaveUnconfirmed" : GetTechnicalMessageKey(result.Failure, ProfileSaveFailed);
+        return key;
     }
 
     public string FromException(Exception exception, string fallbackKey)

@@ -76,24 +76,24 @@ public sealed class ProfileSession
     private ClientResult<ProfileUpdate> ResolveWrite(Guid playerId, string token,
         (bool IsRename, ProfileUpdate Update) request, ClientResult<bool> result)
     {
+        ProfileUpdate? confirmed = null;
         if (result.IsSuccess && result.Value)
         {
-            return ClientResult<ProfileUpdate>.Success(request.Update);
+            confirmed = request.Update;
         }
-
-        if (result.HasUnconfirmedOutcome)
+        else if (result.HasUnconfirmedOutcome)
         {
             ClientResult<PublicPlayerProfile> read = _statistics.GetPlayerProfile(playerId, token);
             if (read.IsSuccess && read.Value is { Record: { } record } current && MatchesChange(current, request))
             {
-                return ClientResult<ProfileUpdate>.Success(new ProfileUpdate
+                confirmed = new ProfileUpdate
                 {
                     Username = current.Username, AvatarId = record.AvatarId, CountryCode = record.CountryCode
-                });
+                };
             }
         }
 
-        return CopyFailure(result);
+        return confirmed is null ? CopyFailure(result) : ClientResult<ProfileUpdate>.Success(confirmed);
     }
 
     private static bool MatchesChange(PublicPlayerProfile current, (bool IsRename, ProfileUpdate Update) request)

@@ -15,6 +15,57 @@ namespace Vertigo.Server.Matchmaking.Tests.Persistence;
 public sealed class DatabaseHotSwapTests
 {
     [SqlServerFact]
+    public async Task BeginSignIn_WrongRuntimePassword_ReturnsDependencyUnavailable()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        SqlConnectionStringBuilder connection = new(lab.RuntimeConnection) { Password = Guid.NewGuid().ToString("N") };
+
+        string outcome = await SignInWithConnectionAsync(connection.ConnectionString);
+
+        Assert.Equal(nameof(FailureKind.DependencyUnavailable), outcome);
+    }
+
+    [SqlServerFact]
+    public async Task BeginSignIn_MissingDatabase_ReturnsDependencyUnavailable()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        SqlConnectionStringBuilder connection = new(lab.RuntimeConnection)
+        {
+            InitialCatalog = $"MissingDb{Guid.NewGuid():N}"
+        };
+
+        string outcome = await SignInWithConnectionAsync(connection.ConnectionString);
+
+        Assert.Equal(nameof(FailureKind.DependencyUnavailable), outcome);
+    }
+
+    [SqlServerFact]
+    public async Task BeginSignIn_DeniedReadPermission_ReturnsDependencyUnavailable()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        lab.Execute("DENY SELECT ON dbo.Players TO [public];");
+
+        string outcome = await SignInWithConnectionAsync(lab.RuntimeConnection);
+
+        Assert.Equal(nameof(FailureKind.DependencyUnavailable), outcome);
+    }
+
+    [SqlServerFact]
+    public async Task BeginSignIn_MissingColumn_ReturnsDependencyUnavailable()
+    {
+        using MigrationDatabase lab = new();
+        lab.Prepare();
+        lab.Execute("ALTER TABLE dbo.Players DROP COLUMN CountryCode;");
+
+        string outcome = await SignInWithConnectionAsync(lab.RuntimeConnection);
+
+        Assert.Equal(nameof(FailureKind.DependencyUnavailable), outcome);
+    }
+
+    [SqlServerFact]
     public async Task BeginRegistration_EmptyReplacementDatabase_ReturnsDependencyUnavailable()
     {
         string outcome = await ExerciseHotSwapAsync((true, false));
@@ -122,6 +173,16 @@ public sealed class DatabaseHotSwapTests
         int current = ReadDatabaseId(connection);
 
         Assert.NotEqual(original, current);
+    }
+
+    private static async Task<string> SignInWithConnectionAsync(string connection)
+    {
+        FakeEmailSender mail = new();
+        await using LobbyHarness endpoint = await LobbyHarness.StartVerifiedAccessAsync(connection,
+            (TimeProvider.System, null, null), mail);
+        AuthClient auth = new(new ServiceCaller(endpoint.Transport));
+        LoginCredentials login = new() { Username = "SchoolPlayer", Password = "Example9!" };
+        return auth.BeginSignIn(login).Failure.ToString();
     }
 
     private static int ReadDatabaseId(SqlConnection connection)

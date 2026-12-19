@@ -56,7 +56,7 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
         }
         catch (SecurityTokenValidationException ex)
         {
-            throw new ClientTransportConfigurationException(ex.Message, ex);
+            throw new ClientTransportConfigurationException("The server trust configuration is invalid.", ex);
         }
     }
 
@@ -118,7 +118,7 @@ public sealed class ClientNetTcpTransport : IClientNetTcpTransport
         return binding;
     }
 
-    private static ClientNetTcpTransport Read(IConfiguration configuration)
+    private static ClientNetTcpTransport Read(ConfigurationManager configuration)
     {
         string host = configuration[HostKey] ?? IPAddress.Loopback.ToString();
         string? configuredPort = configuration[PortKey];

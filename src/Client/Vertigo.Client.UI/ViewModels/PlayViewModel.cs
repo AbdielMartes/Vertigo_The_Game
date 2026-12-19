@@ -115,6 +115,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
             if (SetProperty(ref _lobbyCode, value ?? string.Empty))
             {
                 CodeError = string.Empty;
+                JoinCodeCommand.NotifyCanExecuteChanged();
             }
         }
     }
@@ -156,7 +157,10 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
         }
         private set
         {
-            SetProperty(ref _isBusy, value);
+            if (SetProperty(ref _isBusy, value))
+            {
+                JoinCodeCommand.NotifyCanExecuteChanged();
+            }
         }
     }
 
@@ -202,7 +206,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
         PublicRoomCommand = new RelayCommand(() => IsPublic = true);
         PrivateRoomCommand = new RelayCommand(() => IsPublic = false);
         CreateCommand = new AsyncRelayCommand(CreateAsync, () => CanCreateLobby);
-        JoinCodeCommand = new AsyncRelayCommand(JoinCodeAsync);
+        JoinCodeCommand = new AsyncRelayCommand(JoinCodeAsync, CanJoinCode);
         RefreshPublicCommand = new AsyncRelayCommand(RefreshPublicAsync);
         JoinPublicCommand = new AsyncRelayCommand<LobbySummary>(JoinPublicAsync);
         ResumeLobbyCommand = new AsyncRelayCommand(ResumeLobbyAsync);
@@ -310,7 +314,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
     {
         long? session = _session.Generation;
         int generation = _generation;
-        if ((_isCheckingMembership && !replacePending) || !_guard.HasActiveSession() || session is null)
+        if (!CanCheckMembership(replacePending) || session is null)
         {
             return;
         }
@@ -340,6 +344,11 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
                 _isCheckingMembership = false;
             }
         }
+    }
+
+    private bool CanCheckMembership(bool replacePending)
+    {
+        return (!_isCheckingMembership || replacePending) && _guard.HasActiveSession();
     }
 
     private bool IsCurrentMembership((long Session, int Generation, long Revision) request)
@@ -383,15 +392,20 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
         }
     }
 
+    private bool CanJoinCode()
+    {
+        return !IsBusy && LobbyCode.Length == LobbyCodeRules.Length && LobbyCodeRules.AreCharactersValid(LobbyCode);
+    }
+
     private async Task JoinCodeAsync()
     {
-        if (LobbyCodeRules.TryNormalize(LobbyCode, out string normalized))
+        if (LobbyCode.Length == LobbyCodeRules.Length && LobbyCodeRules.TryNormalize(LobbyCode, out string normalized))
         {
             await JoinAsync(normalized);
         }
         else
         {
-            int length = LobbyCode.Trim().Length;
+            int length = LobbyCode.Length;
             CodeError = _text.Get(length == LobbyCodeRules.Length ? "Play.CodeAlphabet" : "Play.CodeLength");
         }
     }

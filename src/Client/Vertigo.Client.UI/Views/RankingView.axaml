@@ -41,15 +41,22 @@
             </Button>
         </DataTemplate>
         <DataTemplate x:Key="RankingEntryRow" x:DataType="rows:RankingRow">
-            <Grid ColumnDefinitions="34,32,*,68,68" ColumnSpacing="{DynamicResource Space8}"
-                  Margin="{DynamicResource PaddingStatus}">
-                <TextBlock Classes="vertigo-table-number" Text="{Binding Position}"/>
-                <Image Grid.Column="1" Width="30" Height="30" Source="{Binding Avatar}"/>
-                <TextBlock Grid.Column="2" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" Text="{Binding Username}"/>
-                <TextBlock Grid.Column="3" Classes="vertigo-table-number" Text="{Binding MatchesWon}"/>
-                <TextBlock Grid.Column="4" Classes="vertigo-table-number" Text="{Binding FloorsBuilt}"/>
-            </Grid>
+            <Button AutomationProperties.Name="{Binding Username}"
+                    Classes="vertigo-button neutral"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    Padding="0"
+                    Command="{Binding $parent[ItemsControl].((vm:RankingViewModel)DataContext).OpenProfileCommand}"
+                    CommandParameter="{Binding PlayerId}">
+                <Grid ColumnDefinitions="34,32,*,82,108" ColumnSpacing="{DynamicResource Space8}"
+                      Margin="{DynamicResource PaddingStatus}">
+                    <TextBlock Classes="vertigo-table-number" Text="{Binding Position}"/>
+                    <Image Grid.Column="1" Width="30" Height="30" Source="{Binding Avatar}"/>
+                    <TextBlock Grid.Column="2" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" Text="{Binding Username}"/>
+                    <TextBlock Grid.Column="3" Classes="vertigo-table-number" Text="{Binding MatchesWon}"/>
+                    <TextBlock Grid.Column="4" Classes="vertigo-table-number" Text="{Binding FloorsBuilt}"/>
+                </Grid>
+            </Button>
         </DataTemplate>
     </UserControl.Resources>
     <Border Classes="home-screen">
@@ -103,21 +110,16 @@
                     </ItemsControl>
                     <Border Classes="vertigo-card" IsVisible="{Binding HasRemainingRows}">
                         <StackPanel Spacing="{DynamicResource Space8}">
-                            <Grid ColumnDefinitions="34,32,*,68,68"
+                            <Grid ColumnDefinitions="34,32,*,82,108"
                                   ColumnSpacing="{DynamicResource Space8}" Margin="{DynamicResource PaddingStatus}">
                                 <TextBlock Grid.Column="2" Classes="vertigo-label" Text="{Binding PlayerText}"/>
-                                <TextBlock Grid.Column="3" Classes="vertigo-label" Text="{Binding WinsText}"/>
-                                <TextBlock Grid.Column="4" Classes="vertigo-label" Text="{Binding FloorsText}"/>
+                                <TextBlock Grid.Column="3" Classes="vertigo-label" TextAlignment="Center"
+                                           TextWrapping="Wrap" Text="{Binding WinsText}"/>
+                                <TextBlock Grid.Column="4" Classes="vertigo-label" TextAlignment="Center"
+                                           TextWrapping="Wrap" Text="{Binding FloorsText}"/>
                             </Grid>
-                            <ListBox ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     Classes="vertigo-list"
-                                     ItemsSource="{Binding RemainingRows}"
-                                     SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
-                                     ItemTemplate="{StaticResource RankingEntryRow}"/>
-                            <Button Classes="vertigo-button neutral"
-                                    IsVisible="{Binding CanViewProfile}"
-                                    Command="{Binding ViewProfileCommand}"
-                                    Content="{Binding ViewProfileText}"/>
+                            <ItemsControl ItemsSource="{Binding RemainingRows}"
+                                          ItemTemplate="{StaticResource RankingEntryRow}"/>
                         </StackPanel>
                     </Border>
                     <Button Classes="vertigo-button neutral"

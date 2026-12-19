@@ -6,6 +6,7 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Core.Sessions;
+using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Sessions.Interfaces;
 using Vertigo.Client.UI.Resources;
@@ -235,8 +236,9 @@ public sealed partial class HomeViewModel : ViewModelBase, INavigationAware
                 ClientResult<bool> result = await Task.Run(() => _sessions.Logout(session));
                 ApplyLogoutResult(result, session);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                ClientDiagnostics.Log.RecordUnexpectedFailure(nameof(LogoutAsync), ex);
                 if (_playerSession.IsCurrent(session) || _playerSession.HasEnded(session))
                 {
                     _coordinator.Invalidate(session, "Access.RemoteLogoutUnconfirmed");

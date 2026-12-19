@@ -75,18 +75,21 @@ public sealed class EmailVerificationService
     {
         Guid id = Guid.Empty;
         string code = string.Empty;
+        Guid? activeChallengeId = null;
         EmailVerificationOutcome reservation = _repository.ReserveForDelivery((context.Scope, _codes.SourceKey(
             context.Source)),
             attempt =>
             {
                 id = attempt.Id;
+                activeChallengeId = attempt.Previous?.State == EmailVerificationState.Active
+                    ? attempt.Previous.ChallengeId : null;
                 code = GenerateNewCode(context.Scope, (attempt.Previous, attempt.OtherStage));
                 return _codes.CreateVerifier(id, context.Scope, code);
             }, context.Prepare);
         EmailVerificationResult result = new(reservation);
         if (reservation == EmailVerificationOutcome.Pending)
         {
-            result = Dispatch(intent, (id, code), cancellationToken);
+            result = Dispatch(intent, (id, code, activeChallengeId), cancellationToken);
         }
 
         return result;
@@ -106,12 +109,13 @@ public sealed class EmailVerificationService
         return code;
     }
 
-    private EmailVerificationResult Dispatch(EmailVerificationIntent intent, (Guid Id, string Code) message,
+    private EmailVerificationResult Dispatch(EmailVerificationIntent intent,
+        (Guid Id, string Code, Guid? ActiveChallengeId) message,
         CancellationToken cancellationToken)
     {
         EmailVerificationOutcome deliveryOutcome = SendMail(intent, message.Code, cancellationToken);
         EmailVerificationOutcome stored = _repository.CompleteDelivery(message.Id,
-            delivered: deliveryOutcome == EmailVerificationOutcome.Sent);
+            deliveryOutcome == EmailVerificationOutcome.Sent, message.ActiveChallengeId);
         EmailVerificationOutcome outcome = deliveryOutcome == EmailVerificationOutcome.Sent ? stored : deliveryOutcome;
         return new EmailVerificationResult(outcome, outcome == EmailVerificationOutcome.Sent ? message.Id : null);
     }

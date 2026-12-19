@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
@@ -47,6 +48,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
     private FieldValidationError _confirmPasswordError;
 
     public AccessConnectionViewModel Connection { get; }
+    public SettingsViewModel? Settings { get; }
 
     public IAsyncRelayCommand LoginCommand { get; }
     public IAsyncRelayCommand GuestCommand { get; }
@@ -245,12 +247,18 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
     public string ConfirmPasswordLabel => _text.Get("Access.ConfirmPassword");
     public string BackText => _text.Get("Access.Back");
 
-    public AccessViewModel(AccessContext context, IAccountClient accounts, AccessConnectionViewModel connection)
+    public AccessViewModel(AccessContext context, IAccountClient accounts, AccessConnectionViewModel connection,
+        SettingsViewModel? settings = null)
     {
         _sessions = context.Sessions;
         _playerSession = context.PlayerSession;
         _accounts = accounts;
         Connection = connection;
+        Settings = settings;
+        if (settings is not null)
+        {
+            settings.LanguageChanged += RefreshAccessLanguage;
+        }
         _deviceTrust = context.DeviceTrust;
         Connection.LanguageChanged += (_, _) => NotifyLocalizationChanged();
         Connection.DestinationChanged += (_, _) =>
@@ -300,15 +308,13 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
         _sessions.InvalidatePendingAccess();
         ClearVerification();
         Connection.Dispose();
-        await Task.WhenAll(_connectionInitialization,
-            Connection.ConnectCommand.ExecutionTask ?? Task.CompletedTask,
-            Connection.SaveCommand.ExecutionTask ?? Task.CompletedTask,
-            LoginCommand.ExecutionTask ?? Task.CompletedTask,
-            GuestCommand.ExecutionTask ?? Task.CompletedTask,
-            RegisterCommand.ExecutionTask ?? Task.CompletedTask,
-            VerifyCodeCommand.ExecutionTask ?? Task.CompletedTask,
-            ResendCodeCommand.ExecutionTask ?? Task.CompletedTask,
-            CancelVerificationCommand.ExecutionTask ?? Task.CompletedTask);
+        Task?[] pending =
+        [
+            _connectionInitialization, Connection.ConnectCommand.ExecutionTask, Connection.SaveCommand.ExecutionTask,
+            LoginCommand.ExecutionTask, GuestCommand.ExecutionTask, RegisterCommand.ExecutionTask,
+            VerifyCodeCommand.ExecutionTask, ResendCodeCommand.ExecutionTask, CancelVerificationCommand.ExecutionTask
+        ];
+        await Task.WhenAll(pending.OfType<Task>());
         if (_playerSession.Generation is long generation && generation > sessionVersion)
         {
             await Task.Run(() => _sessions.Logout(generation));
@@ -317,12 +323,19 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
 
     public void OnNavigatedFrom()
     {
+        Settings?.SavePendingAudio();
         _accessRevision++;
         _sessions.InvalidatePendingAccess();
         ClearVerification();
         IsBusy = false;
         Password = string.Empty;
         ClearRegistrationSecrets();
+    }
+
+    private void RefreshAccessLanguage()
+    {
+        NotifyLocalizationChanged();
+        Connection.RefreshLocalization();
     }
 
     private void NotifyLocalizationChanged()
@@ -416,7 +429,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
         }
         else
         {
-            ErrorMessage = _errors.FromResult(result, "Access.RegistrationFailed");
+            ErrorMessage = _errors.FromResult(result, "Access.Verification.RegistrationConfirmation");
         }
     }
 
@@ -561,9 +574,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
         {
             if (CommunicationFailureClassifier.Classify(ex) == FailureKind.Unexpected)
             {
-                Exception cause = ex.GetBaseException();
-                ClientDiagnostics.Log.UnexpectedFailure(nameof(ApplyAccessOperationAsync),
-                    cause.GetType().Name, cause.HResult);
+                ClientDiagnostics.Log.RecordUnexpectedFailure(nameof(ApplyAccessOperationAsync), ex);
             }
 
             if (revision == _accessRevision && version == _playerSession.Version)

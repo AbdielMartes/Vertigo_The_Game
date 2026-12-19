@@ -469,6 +469,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
     {
         string code = LobbyCode;
         long generation = _lobbyGeneration;
+        bool isApplied = false;
         try
         {
             LobbyPreparation preparation = await Task.Run(() => _playerSession.RunWithToken(session,
@@ -476,7 +477,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             if (CanApplyReadPreparation(preparation, (session, generation, code)))
             {
                 ApplyPreparation(preparation);
-                return true;
+                isApplied = true;
             }
         }
         catch (Exception ex)
@@ -494,7 +495,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
                 }
             }
         }
-        return false;
+        return isApplied;
     }
 
     private bool CanApplyReadPreparation(LobbyPreparation reply, (long Session, long Generation, string Code) read)

@@ -17,7 +17,7 @@ public sealed class FakeEmailSenderTests
 
         sender.Send(message);
 
-        Assert.Same(message, fake.Messages.First());
+        Assert.Same(message, fake.Messages[0]);
     }
 
     [Fact]

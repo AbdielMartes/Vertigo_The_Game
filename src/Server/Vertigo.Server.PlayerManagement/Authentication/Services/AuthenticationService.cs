@@ -132,6 +132,11 @@ public class AuthenticationService : IAuthService
 
     private void LogAuthenticationResult(bool isSucceeded, Guid? playerId)
     {
+        if (!_logger.IsEnabled(LogLevel.Information))
+        {
+            return;
+        }
+
         EventId eventId = isSucceeded ? AuthenticationSucceededEvent : AuthenticationFailedEvent;
         string result = isSucceeded ? AuthenticationSucceededResult : AuthenticationFailedResult;
         Dictionary<string, object> properties = new()

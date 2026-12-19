@@ -127,15 +127,19 @@ public sealed class LobbyInvitePicker : SocialViewModelBase
 
     private Task ToggleAsync()
     {
+        Task refresh = Task.CompletedTask;
         if (IsOpen || !CanInvite)
         {
             Close();
-            return Task.CompletedTask;
+        }
+        else
+        {
+            IsOpen = true;
+            _cooldownTimer.Start();
+            refresh = RefreshIfOpenAsync();
         }
 
-        IsOpen = true;
-        _cooldownTimer.Start();
-        return RefreshIfOpenAsync();
+        return refresh;
     }
 
     private void Close()

@@ -76,15 +76,13 @@
                                 <TextBlock Classes="vertigo-section" Text="{Binding JoinTitleText}"/>
                                 <StackPanel Grid.Row="1" Spacing="4">
                                     <TextBlock Classes="vertigo-label" TextWrapping="Wrap" Text="{Binding CodeText}"/>
-                                    <controls:LimitedTextBox AutomationProperties.Name="{Binding CodeText}"
-                                                             Classes="vertigo-input lobby-code"
-                                                             MaxLength="{x:Static models:LobbyCodeRules.Length}"
-                                                             IsOversizedPasteRejected="True"
-                                                             Text="{Binding LobbyCode, Mode=TwoWay}">
+                                    <controls:LobbyCodeTextBox AutomationProperties.Name="{Binding CodeText}"
+                                                                Classes="vertigo-input lobby-code"
+                                                                Text="{Binding LobbyCode, Mode=TwoWay}">
                                         <TextBox.KeyBindings>
                                             <KeyBinding Gesture="Enter" Command="{Binding JoinCodeCommand}"/>
                                         </TextBox.KeyBindings>
-                                    </controls:LimitedTextBox>
+                                    </controls:LobbyCodeTextBox>
                                 </StackPanel>
                                 <TextBlock Grid.Row="2" Foreground="{DynamicResource ColorError}"
                                            TextWrapping="Wrap" Text="{Binding CodeError}"/>

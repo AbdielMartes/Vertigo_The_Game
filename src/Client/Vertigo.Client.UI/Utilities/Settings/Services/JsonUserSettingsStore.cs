@@ -56,6 +56,30 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
         }
     }
 
+    public bool TrySaveGeneral(string language, bool fullScreen)
+    {
+        lock (_sync)
+        {
+            return Write(Read() with { Language = language, IsFullScreen = fullScreen });
+        }
+    }
+
+    public bool TrySaveAudio(AudioPreferences audio)
+    {
+        lock (_sync)
+        {
+            return Write(Read() with { Audio = audio });
+        }
+    }
+
+    public bool TrySaveFullScreen(bool fullScreen)
+    {
+        lock (_sync)
+        {
+            return Write(Read() with { IsFullScreen = fullScreen });
+        }
+    }
+
     public bool TrySavePreferences(string language, string? host, int? port)
     {
         lock (_sync)
@@ -95,11 +119,8 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
         {
             if (_path is not null && File.Exists(_path))
             {
-                UserSettings? stored = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(_path));
-                if (stored is not null)
-                {
-                    result = IsSupportedLanguage(stored.Language) ? stored : stored with { Language = "es" };
-                }
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(_path));
+                result = ReadSettings(document.RootElement);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -107,6 +128,64 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
             ClientDiagnostics.Log.SettingsStorageFailed(nameof(Load), ex.GetType().Name);
         }
         return result;
+    }
+
+    private static UserSettings ReadSettings(JsonElement root)
+    {
+        string? language = ReadString(root, nameof(UserSettings.Language));
+        return new UserSettings
+        {
+            Language = language is "en" ? "en" : "es",
+            ServerHost = ReadString(root, nameof(UserSettings.ServerHost)),
+            ServerPort = ReadInt(root, nameof(UserSettings.ServerPort)),
+            IsFullScreen = ReadBool(root, nameof(UserSettings.IsFullScreen)) ?? false,
+            Audio = ReadAudio(ReadProperty(root, nameof(UserSettings.Audio)))
+        };
+    }
+
+    private static AudioPreferences ReadAudio(JsonElement audio)
+    {
+        return new AudioPreferences
+        {
+            MusicVolume = AudioPreferences.ReadVolume(ReadInt(audio, nameof(AudioPreferences.MusicVolume)),
+                AudioPreferences.DefaultMusicVolume),
+            EffectsVolume = AudioPreferences.ReadVolume(ReadInt(audio, nameof(AudioPreferences.EffectsVolume)),
+                AudioPreferences.DefaultEffectsVolume),
+            NotificationVolume = AudioPreferences.ReadVolume(
+                ReadInt(audio, nameof(AudioPreferences.NotificationVolume)),
+                AudioPreferences.DefaultNotificationVolume),
+            OwnTurnSound = ReadBool(audio, nameof(AudioPreferences.OwnTurnSound)) ?? true,
+            FriendRequestSound = ReadBool(audio, nameof(AudioPreferences.FriendRequestSound)) ?? true,
+            LobbyInvitationSound = ReadBool(audio, nameof(AudioPreferences.LobbyInvitationSound)) ?? true
+        };
+    }
+
+    private static JsonElement ReadProperty(JsonElement root, string name)
+    {
+        return root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out JsonElement property)
+            ? property : default;
+    }
+
+    private static string? ReadString(JsonElement root, string name)
+    {
+        JsonElement property = ReadProperty(root, name);
+        return property.ValueKind == JsonValueKind.String ? property.GetString() : null;
+    }
+
+    private static int? ReadInt(JsonElement root, string name)
+    {
+        JsonElement property = ReadProperty(root, name);
+        return property.ValueKind == JsonValueKind.Number && property.TryGetInt32(out int value) ? value : null;
+    }
+
+    private static bool? ReadBool(JsonElement root, string name)
+    {
+        return ReadProperty(root, name).ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => null
+        };
     }
 
     private bool Write(UserSettings settings)
