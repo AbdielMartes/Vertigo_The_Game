@@ -21,14 +21,21 @@ if ($Runtime.StartsWith('win-')) {
     $executable += '.exe'
 }
 
-$parent = Join-Path $root "publish/$Application"
-$destination = Join-Path $parent $Runtime
-$lockPath = Join-Path $root "publish/.lock"
-[void][IO.Directory]::CreateDirectory($parent)
-# Serialize restores and builds across both scripts and all runtimes.
-New-Item -ItemType Directory -Path $lockPath | Out-Null
+$lockPath = $null
 $staging = $null
+Push-Location -LiteralPath $root
 try {
+    $sdk = & dotnet --version
+    if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^11\.0\.1[0-9]{2}$' -or $sdk -eq '11.0.100') {
+        throw 'Install .NET SDK 11.0.101 or a later patch in the 11.0.1xx band.'
+    }
+    Write-Host "Publishing with .NET SDK $sdk"
+    $parent = Join-Path $root "publish/$Application"
+    $destination = Join-Path $parent $Runtime
+    [void][IO.Directory]::CreateDirectory($parent)
+    # Serialize restores and builds across both scripts and all runtimes.
+    $lock = New-Item -ItemType Directory -Path (Join-Path $root 'publish/.lock')
+    $lockPath = $lock.FullName
     if (Test-Path -LiteralPath $destination) {
         throw 'Destination already exists; move it before publishing.'
     }
@@ -38,16 +45,12 @@ try {
     $publishArguments = @(
         'publish', (Join-Path $root $project), '-c', 'Release', '-r', $Runtime,
         '--self-contained', 'true', '-p:PublishTrimmed=false', '-p:PublishSingleFile=false',
-        '-p:PublishAot=false', '-p:DebugType=None', '-p:DebugSymbols=false', '-o', $staging
+        '-p:PublishAot=false', '-p:TargetLatestRuntimePatch=true',
+        '-p:DebugType=None', '-p:DebugSymbols=false', '-o', $staging
     )
-    Push-Location -LiteralPath $root
-    try {
-        & dotnet @publishArguments
-        if ($LASTEXITCODE -ne 0) {
-            throw "dotnet publish failed with exit code $LASTEXITCODE."
-        }
-    } finally {
-        Pop-Location
+    & dotnet @publishArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet publish failed with exit code $LASTEXITCODE."
     }
     if (-not (Test-Path -LiteralPath (Join-Path $staging $executable) -PathType Leaf)) {
         throw 'Published executable is missing.'
@@ -55,13 +58,10 @@ try {
 
     Get-ChildItem -LiteralPath $staging -Recurse -File -Filter '*.pdb' |
         Remove-Item
-    Copy-Item -LiteralPath (Join-Path $root "docs/deployment/$Application.md") (Join-Path $staging 'README.md')
-    if ($Application -eq 'server') {
-        $certificates = Join-Path $root 'src/Server/Vertigo.Server.Host/Transport/Certificates'
-        Copy-Item -LiteralPath (Join-Path $root 'docs/deployment/transfer.md') (Join-Path $staging 'TRANSFER.md')
-        Copy-Item -LiteralPath (Join-Path $root 'docs/deployment/appsettings.example.json') $staging
-        Copy-Item -LiteralPath (Join-Path $certificates 'README.md') (Join-Path $staging 'CERTIFICATES.md')
-        Copy-Item -LiteralPath (Join-Path $certificates 'openssl.cnf') $staging
+    $assets = Join-Path (Split-Path -Parent (Join-Path $root $project)) 'obj/project.assets.json'
+    & dotnet run --file (Join-Path $root 'scripts/prepare-package.cs') -- $Application $Runtime $staging $assets
+    if ($LASTEXITCODE -ne 0) {
+        throw "Package verification failed with exit code $LASTEXITCODE."
     }
 
     [IO.Directory]::Move($staging, $destination)
@@ -76,6 +76,9 @@ try {
             Remove-Item -LiteralPath $staging -Recurse -Force
         }
     } finally {
-        [IO.Directory]::Delete($lockPath)
+        if ($null -ne $lockPath) {
+            [IO.Directory]::Delete($lockPath)
+        }
+        Pop-Location
     }
 }

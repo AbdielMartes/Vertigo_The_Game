@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="222" viewBox="0 0 960 222" role="img"
+     aria-labelledby="title">
+  <title id="title">Plano de Vértigo The Game</title>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0H0V24" fill="none" stroke="#345678" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="222" rx="16" fill="#102743"/>
+  <rect x="14" y="14" width="932" height="194" rx="10" fill="url(#grid)" stroke="#345678"/>
+  <g fill="#17395C" stroke="#97BEDA" stroke-width="2">
+    <path d="M622 180V120h48v60m8 0V94h53v86m8 0V64h52v116m8 0v-44h38v44m8 0V108h36v72"/>
+    <path d="M739 84h52m-52 19h52m-52 19h52m-52 19h52m-52 19h52M765 64v116"/>
+    <path d="M678 114h53m-53 19h53m-53 19h53M622 140h48m-48 20h48m175-32h36m-36 20h36"/>
+    <path d="M599 180h304" fill="none"/>
+  </g>
+  <path d="M748 54h34m-17 0V32m-6 6h12" fill="none" stroke="#79D5AF" stroke-width="2"/>
+  <text x="62" y="115" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="64" font-weight="700">VÉRTIGO</text>
+  <text x="66" y="153" fill="#97BEDA" font-family="system-ui, sans-serif" font-size="20"
+        letter-spacing="5">THE GAME</text>
+</svg>

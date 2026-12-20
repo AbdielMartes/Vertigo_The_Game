@@ -6,9 +6,6 @@
 # dotenv files
 .env
 
-# Repomix output
-repomix-output.*
-
 # SonarQube scanner output
 .sonarqube/
 .scannerwork/
@@ -494,7 +491,10 @@ $RECYCLE.BIN/
 
 # Private configuration and cryptographic material
 .[Ee][Nn][Vv].*
+*.env
+*.env.save
 !.env*.example
+!*.env.example
 appsettings.Local.json
 appsettings.*.local.json
 appsettings.Private.json
@@ -502,20 +502,27 @@ appsettings.*.private.json
 *.secrets.json
 *.[Pp][Ff][Xx]
 *.[Pp]12
+*.[Pp][Vv][Kk]
 *.[Kk][Ee][Yy]
 *.private.pem
+sonar*.token
 /certificates-private/
 /certificates-generated/
+/.run/*.local.run.xml
+/Recovery/
+/recovery-local/
 
 # Local distribution artifacts and SQL backups
 /output/
 /backups/
 *.sql.bak
+VertigoDb*.bak
 *.trn
 
 # Local verification and generated reports
 /docs/deployment/verification-*.md
 /docs/deployment/verification-*.tsv
+/docs/deployment/verification-*.json
 /docs/deployment/verification-assets/
 /verification-local/
 *.coverage

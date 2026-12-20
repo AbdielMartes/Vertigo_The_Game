@@ -20,6 +20,11 @@ esac
 
 root="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$root"
+if ! sdk="$(dotnet --version)" || [[ ! "$sdk" =~ ^11\.0\.1[0-9]{2}$ || "$sdk" == 11.0.100 ]]; then
+    echo "Install .NET SDK 11.0.101 or a later patch in the 11.0.1xx band." >&2
+    exit 1
+fi
+printf 'Publishing with .NET SDK %s\n' "$sdk"
 parent="$root/publish/$1"
 destination="$parent/$2"
 lock="$root/publish/.lock"
@@ -47,7 +52,7 @@ fi
 staging="$(mktemp -d "$parent/.$2.XXXXXXXX")"
 if ! dotnet publish "$root/$project" -c Release -r "$2" --self-contained true \
     -p:PublishTrimmed=false -p:PublishSingleFile=false -p:PublishAot=false \
-    -p:DebugType=None -p:DebugSymbols=false -o "$staging"; then
+    -p:TargetLatestRuntimePatch=true -p:DebugType=None -p:DebugSymbols=false -o "$staging"; then
     echo "dotnet publish failed." >&2
     exit 1
 fi
@@ -58,13 +63,8 @@ fi
 
 # Some native packages copy symbols independently of the project build settings.
 find "$staging" -type f -iname '*.pdb' -delete
-install -m 644 "$root/docs/deployment/$1.md" "$staging/README.md"
-if [[ "$1" == server ]]; then
-    install -m 644 "$root/docs/deployment/transfer.md" "$staging/TRANSFER.md"
-    install -m 644 "$root/docs/deployment/appsettings.example.json" "$staging/appsettings.example.json"
-    install -m 644 "$root/src/Server/Vertigo.Server.Host/Transport/Certificates/README.md" "$staging/CERTIFICATES.md"
-    install -m 644 "$root/src/Server/Vertigo.Server.Host/Transport/Certificates/openssl.cnf" "$staging/openssl.cnf"
-fi
+dotnet run --file "$root/scripts/prepare-package.cs" -- "$1" "$2" "$staging" \
+    "$root/${project%/*}/obj/project.assets.json"
 
 if [[ -e "$destination" || -L "$destination" ]]; then
     echo "Destination already exists; move it before publishing." >&2
