@@ -37,10 +37,6 @@ public class AccountService : IAccountService
         return RequireAccess().ConfirmRegistration(confirmation);
     }
 
-    public bool RevokeDeviceTrust(string sessionToken)
-    {
-        return RequireSecurity().RevokeTrust(_profiles.RequireIdentity(sessionToken));
-    }
 
     public bool ChangePassword(PasswordChange change, string sessionToken)
     {

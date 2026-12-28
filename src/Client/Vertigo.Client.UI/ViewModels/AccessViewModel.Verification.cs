@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Networking.Results;
-using Vertigo.Client.Networking.Sessions.Trust;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.ViewModels.Verification;
 using Vertigo.Contracts.Models;
@@ -12,12 +11,10 @@ namespace Vertigo.Client.UI.ViewModels;
 
 public sealed partial class AccessViewModel
 {
-    private readonly DeviceTrustStore? _deviceTrust;
     private readonly VerificationCountdown _verification;
     private string _verificationUsername = string.Empty;
     private string _verificationCode = string.Empty;
     private bool _registrationVerification;
-    private bool _hasDeviceTrustConsent;
 
     public IAsyncRelayCommand VerifyCodeCommand { get; }
     public IAsyncRelayCommand ResendCodeCommand { get; }
@@ -27,7 +24,6 @@ public sealed partial class AccessViewModel
     private static string Language => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
 
     public bool IsVerificationOpen => Challenge is not null;
-    public bool CanOfferTrust => IsVerificationOpen && !_registrationVerification && _deviceTrust?.IsAvailable == true;
     public bool CanVerifyCode => IsVerificationOpen && CanRunAccess && _verification.CanVerify(VerificationCode);
     public bool CanResendCode => CanRunAccess && _verification.CanResend;
 
@@ -46,18 +42,6 @@ public sealed partial class AccessViewModel
         }
     }
 
-    public bool HasDeviceTrustConsent
-    {
-        get
-        {
-            return _hasDeviceTrustConsent;
-        }
-        set
-        {
-            SetProperty(ref _hasDeviceTrustConsent, value);
-        }
-    }
-
     public string VerificationTitle => _text.Get(_registrationVerification
         ? "Access.Verification.RegisterTitle" : "Access.Verification.SignInTitle");
     public string VerificationAddress => _verification.Address;
@@ -65,7 +49,6 @@ public sealed partial class AccessViewModel
     public string VerifyCodeText => _text.Get("Access.Verification.Verify");
     public string ResendCodeText => _text.Get("Access.Verification.Resend");
     public string CancelVerificationText => _text.Get("Access.Verification.Cancel");
-    public string TrustDeviceText => _text.Get("Access.Verification.Trust");
     public string ExpiryText => _verification.ExpiryText;
     public string ResendStatusText => _verification.ResendText;
 
@@ -112,26 +95,17 @@ public sealed partial class AccessViewModel
         NotifyVerificationLocalization();
     }
 
-    private void CompleteSignIn(ClientResult<SignInStep> result, string username, ServerDestination? destination)
+    private void CompleteSignIn(ClientResult<SignInStep> result, string username)
     {
         if (result.IsSuccess && result.Value is SignInStep step)
         {
-            if (step.Session is UserSession session)
+            if (step.Session is not null)
             {
                 ClearVerification();
-                if (step.DeviceCredential is { } credential && destination == Connection.VerifiedDestination
-                    && destination is not null)
-                {
-                    _deviceTrust?.Save(destination, session.Username, credential);
-                }
                 _navigation.NavigateTo(NavigationPage.Home);
             }
             else if (step.Challenge is AccessChallenge challenge)
             {
-                if (destination is not null)
-                {
-                    _deviceTrust?.Forget(destination);
-                }
                 SetChallenge(challenge, username, registration: false);
             }
         }
@@ -152,8 +126,7 @@ public sealed partial class AccessViewModel
         {
             OperationId = challenge.OperationId,
             ChallengeId = challenge.ChallengeId,
-            Code = VerificationCode,
-            HasDeviceTrustConsent = CanOfferTrust && HasDeviceTrustConsent
+            Code = VerificationCode
         };
         VerificationCode = string.Empty;
         string username = _verificationUsername;
@@ -170,9 +143,8 @@ public sealed partial class AccessViewModel
         }
         else
         {
-            ServerDestination? destination = Connection.VerifiedDestination;
             await RunAccessAsync(() => _sessions.ConfirmSignIn(input),
-                result => CompleteSignIn(result, username, destination), "Access.LoginFailed");
+                result => CompleteSignIn(result, username), "Access.LoginFailed");
         }
     }
 
@@ -222,7 +194,6 @@ public sealed partial class AccessViewModel
         _verification.Stop();
         _verificationUsername = string.Empty;
         VerificationCode = string.Empty;
-        HasDeviceTrustConsent = false;
         NotifyVerificationVisibility();
     }
 
@@ -230,9 +201,8 @@ public sealed partial class AccessViewModel
     {
         OnPropertyChanged(nameof(IsVerificationOpen));
         OnPropertyChanged(nameof(CanAuthenticate));
-        OnPropertyChanged(nameof(ShowSignIn));
-        OnPropertyChanged(nameof(ShowRegistrationForm));
-        OnPropertyChanged(nameof(CanOfferTrust));
+        OnPropertyChanged(nameof(IsSignInVisible));
+        OnPropertyChanged(nameof(IsRegistrationFormVisible));
         NotifyVerificationState();
     }
 
@@ -252,7 +222,6 @@ public sealed partial class AccessViewModel
         OnPropertyChanged(nameof(VerifyCodeText));
         OnPropertyChanged(nameof(ResendCodeText));
         OnPropertyChanged(nameof(CancelVerificationText));
-        OnPropertyChanged(nameof(TrustDeviceText));
         NotifyVerificationState();
     }
 }

@@ -25,18 +25,15 @@ internal sealed class SmtpEmailSender : IEmailSender
 
     private readonly SmtpSettings _settings;
     private readonly ILogger<SmtpEmailSender> _logger;
-    private readonly TimeProvider _clock;
     private ConnectionOutage? _outage;
 
-    public SmtpEmailSender(SmtpSettings settings, bool isDevelopment, ILogger<SmtpEmailSender> logger,
-        TimeProvider? clock = null)
+    public SmtpEmailSender(SmtpSettings settings, bool isDevelopment, ILogger<SmtpEmailSender> logger)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(logger);
         settings.Validate(isDevelopment);
         _settings = settings;
         _logger = logger;
-        _clock = clock ?? TimeProvider.System;
     }
 
     public void Send(EmailMessage message, CancellationToken cancellationToken = default)
@@ -51,7 +48,7 @@ internal sealed class SmtpEmailSender : IEmailSender
         cancellationToken.ThrowIfCancellationRequested();
 
         ConnectionOutage? outage = Volatile.Read(ref _outage);
-        if (outage is not null && _clock.GetUtcNow() < outage.RetryAt)
+        if (outage is not null && TimeProvider.System.GetUtcNow() < outage.RetryAt)
         {
             throw new EmailDeliveryException(outage.Failure);
         }
@@ -167,7 +164,7 @@ internal sealed class SmtpEmailSender : IEmailSender
 
         if (phase == EmailDeliveryFailure.Connection)
         {
-            Volatile.Write(ref _outage, new ConnectionOutage(failure, _clock.GetUtcNow() + RetryInterval));
+            Volatile.Write(ref _outage, new ConnectionOutage(failure, TimeProvider.System.GetUtcNow() + RetryInterval));
         }
 
         if (_logger.IsEnabled(LogLevel.Warning))

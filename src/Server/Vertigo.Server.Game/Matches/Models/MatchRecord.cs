@@ -19,6 +19,7 @@ internal sealed partial class MatchRecord
     private static readonly TimeSpan LegacyClockDuration = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan TurnDuration = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan PresenceGraceDuration = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ExpulsionVoteWait = TimeSpan.FromSeconds(60);
 
     private readonly Dictionary<Guid, DateTimeOffset> _presenceDeadlinesUtc = new();
     private readonly HashSet<Guid> _presenceRetryPlayerIds = new();
@@ -49,6 +50,7 @@ internal sealed partial class MatchRecord
     private long _boardRevision = InitialBoardRevision;
     private long _latestGameplayRevision = InitialBoardRevision;
     private long _votingRevision;
+    private DateTimeOffset _nextExpulsionVoteAt;
     private DateTimeOffset? _recoveryPausedAt;
     private bool _preserveTurnAfterRestart;
     private bool _hasEarlyResultRules;
@@ -91,27 +93,33 @@ internal sealed partial class MatchRecord
         : this(
             creation,
             createdAtUtc,
-            (_ => new MatchDeck(), RandomNumberGenerator.GetInt32, MatchRules.SpecialActions))
+            (_ => new MatchDeck(), RandomNumberGenerator.GetInt32, MatchRules.SpecialActions, true))
     {
     }
 
     internal MatchRecord(MatchCreation creation, DateTimeOffset createdAtUtc,
         (Func<bool, MatchDeck> CreateDeck, Func<int, int> PickOpeningPlayer, bool LegacyRound) setup)
         : this(creation, createdAtUtc, (setup.CreateDeck, setup.PickOpeningPlayer,
-            setup.LegacyRound ? MatchRules.Legacy : MatchRules.ExpandedBoard))
+            setup.LegacyRound ? MatchRules.Legacy : MatchRules.ExpandedBoard, true))
     {
     }
 
     internal MatchRecord(MatchCreation creation, DateTimeOffset createdAtUtc,
-        (Func<bool, MatchDeck> CreateDeck, Func<int, int> PickOpeningPlayer, MatchRules Rules) setup,
-        bool hasIndependentTurnClock = true)
+        (Func<bool, MatchDeck> CreateDeck, Func<int, int> PickOpeningPlayer, MatchRules Rules) setup)
+        : this(creation, createdAtUtc, (setup.CreateDeck, setup.PickOpeningPlayer, setup.Rules, true))
+    {
+    }
+
+    internal MatchRecord(MatchCreation creation, DateTimeOffset createdAtUtc,
+        (Func<bool, MatchDeck> CreateDeck, Func<int, int> PickOpeningPlayer, MatchRules Rules,
+            bool HasIndependentTurnClock) setup)
     {
         Creation = creation;
         _activePlayerIds = new HashSet<Guid>(creation.PlayerIds);
         _createDeck = setup.CreateDeck;
         _legacyRound = setup.Rules == MatchRules.Legacy;
         _specialActions = setup.Rules == MatchRules.SpecialActions;
-        _hasIndependentTurnClock = hasIndependentTurnClock;
+        _hasIndependentTurnClock = setup.HasIndependentTurnClock;
         _deck = _createDeck(_legacyRound);
         Guid opener = creation.PlayerIds[setup.PickOpeningPlayer(creation.PlayerIds.Count)];
         DealRound(opener, createdAtUtc);
@@ -363,6 +371,18 @@ internal sealed partial class MatchRecord
 
     public MatchExpulsionVoteResult TryVoteToExpel(Guid voterId, MatchExpulsionVote vote, DateTimeOffset now)
     {
+        return TryVoteToExpel(voterId, vote, (now, IsReplay: false));
+    }
+
+    internal MatchExpulsionVoteResult ReplayExpulsionVote(Guid voterId, MatchExpulsionVote vote, DateTimeOffset now)
+    {
+        return TryVoteToExpel(voterId, vote, (now, IsReplay: true));
+    }
+
+    private MatchExpulsionVoteResult TryVoteToExpel(Guid voterId, MatchExpulsionVote vote,
+        (DateTimeOffset Utc, bool IsReplay) occurrence)
+    {
+        DateTimeOffset now = occurrence.Utc;
         MatchExpulsionVoteResult result;
         if (LifecycleStatus != MatchLifecycleStatus.Running)
         {
@@ -390,7 +410,7 @@ internal sealed partial class MatchRecord
         }
         else
         {
-            result = RecordExpulsionVote(voterId, vote, now);
+            result = RecordExpulsionVote(voterId, vote, occurrence);
         }
 
         return result;
@@ -532,7 +552,7 @@ internal sealed partial class MatchRecord
 
         foreach (Guid guest in activeGuests)
         {
-            DeactivatePlayer(guest);
+            DeactivatePlayer(guest, now);
         }
 
         if (_activePlayerIds.Count < 2)
@@ -966,8 +986,10 @@ internal sealed partial class MatchRecord
         pile.CardCount = pile.TopCardNumber.HasValue ? 1 : 0;
     }
 
-    private MatchExpulsionVoteResult RecordExpulsionVote(Guid voterId, MatchExpulsionVote vote, DateTimeOffset now)
+    private MatchExpulsionVoteResult RecordExpulsionVote(Guid voterId, MatchExpulsionVote vote,
+        (DateTimeOffset Utc, bool IsReplay) occurrence)
     {
+        DateTimeOffset now = occurrence.Utc;
         Guid targetId = vote.TargetPlayerId;
         _expulsionVotes.TryGetValue(targetId, out MatchExpulsionBallot? ballot);
         if (!CanRecordVote(vote, ballot))
@@ -977,6 +999,11 @@ internal sealed partial class MatchRecord
 
         if (ballot is null or { IsRejected: true })
         {
+            if (!occurrence.IsReplay && now < _nextExpulsionVoteAt)
+            {
+                return MatchExpulsionVoteResult.Cooldown;
+            }
+
             ballot = new MatchExpulsionBallot(_boardRevision + 1, allowsLegacySupport: ballot is null);
             _expulsionVotes[targetId] = ballot;
         }
@@ -990,6 +1017,7 @@ internal sealed partial class MatchRecord
         MatchExpulsionVoteResult result;
         if (ballot.AcceptedCount >= ExpulsionVotesRequired)
         {
+            _nextExpulsionVoteAt = now + ExpulsionVoteWait;
             RemoveActivePlayer(targetId, MatchBoardActionKind.ExpelledByVote, now);
             result = MatchExpulsionVoteResult.Expelled;
         }
@@ -998,6 +1026,11 @@ internal sealed partial class MatchRecord
             _boardRevision++;
             _ballotRevision++;
             _handRevisions[voterId]++;
+            if (ballot.IsRejected)
+            {
+                _nextExpulsionVoteAt = now + ExpulsionVoteWait;
+            }
+
             result = MatchExpulsionVoteResult.Recorded;
         }
 
@@ -1043,11 +1076,11 @@ internal sealed partial class MatchRecord
             _expelledByVotePlayerIds.Add(playerId);
         }
 
-        DeactivatePlayer(playerId);
+        DeactivatePlayer(playerId, now);
         ResolveDeparture(playerId, now, wasCurrentPlayer);
     }
 
-    private void DeactivatePlayer(Guid playerId)
+    private void DeactivatePlayer(Guid playerId, DateTimeOffset now)
     {
         _deck.ReturnToBottom(_hands[playerId]);
         _pileRevision++;
@@ -1058,6 +1091,11 @@ internal sealed partial class MatchRecord
         _presenceDeadlinesUtc.Remove(playerId);
         _presenceRetryPlayerIds.Remove(playerId);
         _disconnectedPlayerIds.Remove(playerId);
+        if (_expulsionVotes.Values.Any(ballot => !ballot.IsRejected))
+        {
+            _nextExpulsionVoteAt = now + ExpulsionVoteWait;
+        }
+
         _expulsionVotes.Clear();
         _votingRevision++;
         _ballotRevision++;

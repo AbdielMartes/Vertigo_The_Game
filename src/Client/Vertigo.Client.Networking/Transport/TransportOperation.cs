@@ -7,6 +7,7 @@ public sealed class TransportOperation : IDisposable
     internal ActiveServerConnection? Owner { get; init; }
 
     internal long? SessionGeneration { get; }
+    internal long TransportRevision { get; init; }
 
     public IClientNetTcpTransport Transport { get; }
 

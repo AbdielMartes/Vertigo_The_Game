@@ -26,7 +26,7 @@ public sealed partial class MatchViewModel
     public bool IsInverting => _specialAction == SpecialAction.Inversion;
     public bool IsPreparingMasterPlan => _isPreparingMasterPlan;
     public bool IsSpecialActionSelected => _specialAction != SpecialAction.None;
-    public bool ShowSpecialResources => RecyclesRemaining.HasValue;
+    public bool AreSpecialResourcesVisible => RecyclesRemaining.HasValue;
     public string RecycleText => _text.Get("Match.Action.Recycle");
     public string InversionText => _text.Get("Match.Action.Inversion");
     public string ClearSelectionText => _text.Get("Match.Action.Clear");
@@ -48,7 +48,7 @@ public sealed partial class MatchViewModel
             {
                 key = "Match.Action.InversionReady";
             }
-            else if (Results.LocalInversionAwarded)
+            else if (Results.HasLocalInversionAward)
             {
                 key = "Match.Action.InversionSpent";
             }
@@ -62,7 +62,7 @@ public sealed partial class MatchViewModel
         int count => string.Format(_text.Get("Match.Action.DeckCount"), count),
         _ => string.Empty
     };
-    public bool ShowDeckResource => _remainingDeckModules.HasValue;
+    public bool IsDeckResourceVisible => _remainingDeckModules.HasValue;
     public string ActionStatusText => ReadActionStatusKey() is { Length: > 0 } key ? _text.Get(key) : string.Empty;
 
     private bool CanDismantlePile => !IsSpecialActionSelected && !IsPreparingMasterPlan && !_hasLegalPlacement;
@@ -79,7 +79,7 @@ public sealed partial class MatchViewModel
 
     private bool CanInspectSpecialAction()
     {
-        return ShowSpecialResources && CanSubmitTurn() && !IsPreparingMasterPlan && !HasMasterPlanDraft
+        return AreSpecialResourcesVisible && CanSubmitTurn() && !IsPreparingMasterPlan && !HasMasterPlanDraft
             && SelectedCard is { CardNumber: not null } card && Hand.Contains(card);
     }
 
@@ -198,11 +198,11 @@ public sealed partial class MatchViewModel
         OnPropertyChanged(nameof(IsInverting));
         OnPropertyChanged(nameof(IsSpecialActionSelected));
         OnPropertyChanged(nameof(ConfirmSpecialActionText));
-        OnPropertyChanged(nameof(ShowSpecialResources));
+        OnPropertyChanged(nameof(AreSpecialResourcesVisible));
         OnPropertyChanged(nameof(RecycleResourceText));
         OnPropertyChanged(nameof(InversionResourceText));
         OnPropertyChanged(nameof(DeckResourceText));
-        OnPropertyChanged(nameof(ShowDeckResource));
+        OnPropertyChanged(nameof(IsDeckResourceVisible));
         OnPropertyChanged(nameof(BoardHintText));
         OnPropertyChanged(nameof(ActionStatusText));
         RefreshPileCompatibility();
@@ -275,7 +275,7 @@ public sealed partial class MatchViewModel
         {
             key = "Match.Action.Pending";
         }
-        else if (!NeedsReconnect && !_isInfrastructureSuspended && !MatchUnavailable && !Results.HasFinalResult)
+        else if (!IsReconnectRequired && !_isInfrastructureSuspended && !IsMatchUnavailable && !Results.HasFinalResult)
         {
             if (IsLastLocalMoveBlocked())
             {
@@ -313,7 +313,7 @@ public sealed partial class MatchViewModel
         {
             key = "Match.Action.NoMoves";
         }
-        else if (ShowModulePlacementHint)
+        else if (IsModulePlacementHintVisible)
         {
             key = ReadBlockedModuleHint();
         }
@@ -344,7 +344,7 @@ public sealed partial class MatchViewModel
         {
             key = "Match.Error.RecycleLimitReached";
         }
-        else if (!ShowModulePlacementHint)
+        else if (!IsModulePlacementHintVisible)
         {
             key = "Match.Error.RecycleModuleNotBlocked";
         }

@@ -481,10 +481,10 @@ static void VerifyRejectedVotes(
 {
     Guid matchId = request.MatchId;
     request.MatchId = Guid.NewGuid();
-    VerifyRejectedVote(voter.Lobby, request, "MATCH_UNAVAILABLE");
+    VerifyRejectedOperation(() => voter.Lobby.VoteToExpelMatchPlayer(request), "MATCH_UNAVAILABLE");
     request.MatchId = matchId;
     request.SessionToken = outsider.Token;
-    VerifyRejectedVote(outsider.Lobby, request, ServiceErrorCodes.LobbyNotMember);
+    VerifyRejectedOperation(() => outsider.Lobby.VoteToExpelMatchPlayer(request), ServiceErrorCodes.LobbyNotMember);
     request.SessionToken = voter.Session.Token;
 }
 
@@ -498,7 +498,7 @@ static MatchObservation RecordFirstVote(
         "The voting receipt did not identify the resulting board.");
     Require(recorded.ExpulsionVotesRequired == 2 && recorded.ExpulsionVotes.Single().VoteCount == 1,
         "The first vote did not produce a pending tally.");
-    VerifyRejectedVote(voters[0].Lobby, request, "MATCH_ALREADY_VOTED");
+    VerifyRejectedOperation(() => voters[0].Lobby.VoteToExpelMatchPlayer(request), "MATCH_ALREADY_VOTED");
     voters[0].Lobby.Disconnect();
     voters[0].Lobby.JoinLobby(lobbyCode, voters[0].Session.Token);
     MatchPrivateHand resumedVote = voters[0].Lobby.GetMatchPrivateHand(lobbyCode, voters[0].Session.Token);
@@ -547,19 +547,19 @@ static void VerifyExpelledPlayerExit(
     Console.WriteLine("PASS: EXPELLED PLAYER CAN LEAVE WITHOUT CHANGING THE ONGOING MATCH");
 }
 
-static void VerifyRejectedVote(ILobbyClient client, MatchExpulsionVoteRequest request, string expectedError)
+static void VerifyRejectedOperation(Action operation, string expectedError)
 {
     bool rejected = false;
     try
     {
-        client.VoteToExpelMatchPlayer(request);
+        operation();
     }
     catch (FaultException<ServiceFault> ex)
     {
         rejected = ex.Detail.ErrorCode == expectedError;
     }
 
-    Require(rejected, $"The server did not reject the vote with {expectedError}.");
+    Require(rejected, $"The server did not reject the operation with {expectedError}.");
 }
 
 static async Task RunMatchExitAsync()
@@ -584,7 +584,7 @@ static async Task RunMatchExitAsync()
         try
         {
             request.MatchId = Guid.NewGuid();
-            Require(!leaving.LeaveMatch(request), "An exit request was accepted for the wrong match.");
+            VerifyRejectedOperation(() => leaving.LeaveMatch(request), ServiceErrorCodes.LobbyNotMember);
             request.MatchId = matchId;
             Require(leaving.LeaveMatch(request), "The active player could not leave.");
             MatchBoardChanged notice = await leftNotice.Task.WaitAsync(TimeSpan.FromSeconds(15));

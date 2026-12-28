@@ -297,7 +297,7 @@ public sealed class LobbyNetTcpTests
         FaultException<ServiceFault> fault = (FaultException<ServiceFault>)(Record.Exception(() =>
             server.Channel.CreateLobby(true, invalid, token)))!;
 
-        Assert.Equal(ServiceErrorCodes.InvalidLobbyCapacity, fault.Detail.ErrorCode);
+        Assert.Equal("INVALID_LOBBY_CAPACITY", fault.Detail.ErrorCode);
     }
 
     [Theory]
@@ -444,7 +444,6 @@ public sealed class LobbyNetTcpTests
 
         _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.CreateLobby(true, capacity, token)))!;
         string entry = server.Log.Messages(2101).First();
-        _ = nameof(ILobbyService.CreateLobby);
 
         Assert.DoesNotContain(capacity, entry, StringComparison.Ordinal);
     }
@@ -463,7 +462,6 @@ public sealed class LobbyNetTcpTests
 
         _ = (FaultException<ServiceFault>)(Record.Exception(() => channel.CreateLobby(true, capacity, token)))!;
         string entry = server.Log.Messages(2101).First();
-        _ = nameof(ILobbyService.CreateLobby);
 
         Assert.DoesNotContain(token, entry, StringComparison.Ordinal);
     }
@@ -804,7 +802,7 @@ public sealed class LobbyNetTcpTests
         FaultException<ServiceFault> fault = (FaultException<ServiceFault>)(Record.Exception(() =>
             server.Channel.CreateLobby(true, 2, token)))!;
 
-        Assert.Equal(ServiceErrorCodes.Unexpected, fault.Detail.ErrorCode);
+        Assert.Equal(ServiceErrorCodes.UnexpectedError, fault.Detail.ErrorCode);
     }
 
     [Fact]
@@ -861,7 +859,6 @@ public sealed class LobbyNetTcpTests
 
         _ = (FaultException<ServiceFault>)(Record.Exception(() => server.Channel.CreateLobby(true, 2, token)))!;
         string entry = server.Log.Messages(2107).First();
-        _ = nameof(ILobbyService.CreateLobby);
 
         Assert.Contains(nameof(SqliteException), entry, StringComparison.Ordinal);
     }
@@ -878,8 +875,6 @@ public sealed class LobbyNetTcpTests
         FaultException<ServiceFault> fault = (FaultException<ServiceFault>)(Record.Exception(() =>
             server.Channel.CreateLobby(true, 2, token)))!;
         _ = server.Log.Messages(2107).First();
-        _ = nameof(ILobbyService.CreateLobby);
-        _ = nameof(SqliteException);
 
         Assert.DoesNotContain("UnavailableSessions", fault.Message, StringComparison.Ordinal);
     }
@@ -895,8 +890,6 @@ public sealed class LobbyNetTcpTests
 
         _ = (FaultException<ServiceFault>)(Record.Exception(() => server.Channel.CreateLobby(true, 2, token)))!;
         string entry = server.Log.Messages(2107).First();
-        _ = nameof(ILobbyService.CreateLobby);
-        _ = nameof(SqliteException);
 
         Assert.DoesNotContain(token, entry, StringComparison.Ordinal);
     }
@@ -998,7 +991,7 @@ public sealed class LobbyNetTcpTests
         FaultException<ServiceFault> fault = (FaultException<ServiceFault>)(Record.Exception(() =>
             lobby.GetMatchUpdate(read)))!;
 
-        Assert.Equal(ServiceErrorCodes.Unexpected, fault.Detail.ErrorCode);
+        Assert.Equal(ServiceErrorCodes.UnexpectedError, fault.Detail.ErrorCode);
     }
 
     [Fact]
@@ -1100,7 +1093,6 @@ public sealed class LobbyNetTcpTests
         MatchObservation played = PlayTurn(lobby, (code, guest), before);
         _ = (FaultException<ServiceFault>)(Record.Exception(() =>
             lobby.GetMatchUpdate(read)))!;
-        _ = nameof(ILobbyService.GetMatchUpdate);
 
         database.Database.ExecuteSqlRaw("ALTER TABLE UnavailableSessions RENAME TO SessionTokens");
         MatchSyncUpdate recovered = lobby.GetMatchUpdate(read);
@@ -1138,7 +1130,6 @@ public sealed class LobbyNetTcpTests
         MatchObservation played = PlayTurn(lobby, (code, guest), before);
         _ = (FaultException<ServiceFault>)(Record.Exception(() =>
             lobby.GetMatchUpdate(read)))!;
-        _ = nameof(ILobbyService.GetMatchUpdate);
 
         database.Database.ExecuteSqlRaw("ALTER TABLE UnavailableSessions RENAME TO SessionTokens");
         MatchSyncUpdate recovered = lobby.GetMatchUpdate(read);
@@ -1177,7 +1168,6 @@ public sealed class LobbyNetTcpTests
         MatchObservation played = PlayTurn(lobby, (code, guest), before);
         _ = (FaultException<ServiceFault>)(Record.Exception(() =>
             lobby.GetMatchUpdate(read)))!;
-        _ = nameof(ILobbyService.GetMatchUpdate);
 
         database.Database.ExecuteSqlRaw("ALTER TABLE UnavailableSessions RENAME TO SessionTokens");
         _ = lobby.GetMatchUpdate(read);
@@ -1413,7 +1403,6 @@ public sealed class LobbyNetTcpTests
 
         _ = (FaultException<ServiceFault>)(Record.Exception(() => server.Channel.GetPreparation(code, outsider)))!;
         string entry = server.Log.Messages(2103).First();
-        _ = nameof(ILobbyService.GetPreparation);
 
         Assert.Contains(ServiceErrorCodes.LobbyNotMember, entry, StringComparison.Ordinal);
     }
@@ -1428,7 +1417,6 @@ public sealed class LobbyNetTcpTests
 
         _ = (FaultException<ServiceFault>)(Record.Exception(() => server.Channel.GetPreparation(code, outsider)))!;
         string entry = server.Log.Messages(2103).First();
-        _ = nameof(ILobbyService.GetPreparation);
 
         Assert.DoesNotContain(outsider, entry, StringComparison.Ordinal);
     }
@@ -1443,7 +1431,6 @@ public sealed class LobbyNetTcpTests
 
         _ = (FaultException<ServiceFault>)(Record.Exception(() => server.Channel.GetPreparation(code, outsider)))!;
         _ = server.Log.Messages(2103).First();
-        _ = nameof(ILobbyService.GetPreparation);
 
         Assert.Single(server.Channel.GetPublicLobbies());
     }
@@ -1458,7 +1445,6 @@ public sealed class LobbyNetTcpTests
 
         _ = (FaultException<ServiceFault>)(Record.Exception(() => server.Channel.GetPreparation(code, outsider)))!;
         _ = server.Log.Messages(2103).First();
-        _ = nameof(ILobbyService.GetPreparation);
         _ = server.Channel.GetPublicLobbies();
 
         Assert.Equal(code, server.Channel.GetPreparation(code, host).LobbyCode);

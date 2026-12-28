@@ -2,7 +2,7 @@ using System;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.Input;
+using Avalonia.Threading;
 using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
@@ -14,88 +14,41 @@ using Vertigo.Contracts.Endpoints;
 
 namespace Vertigo.Client.UI.ViewModels;
 
-public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposable
+public sealed class AccessConnectionViewModel : ViewModelBase, IDisposable
 {
-    private readonly IUserSettingsStore _store;
+    private const int InitialProbeIntervalSeconds = 5;
+    private const int MaximumProbeIntervalSeconds = 30;
+
     private readonly PreLoginConnection _connection;
     private readonly UiServices _ui;
-    private readonly string? _externalHost = Environment.GetEnvironmentVariable(ServerDestination.EnvironmentHost);
-    private readonly string? _externalPort = Environment.GetEnvironmentVariable(ServerDestination.EnvironmentPort);
-    private string _host;
-    private string _port;
-    private long _revision;
-    private long _verifiedRevision = -1;
-    private string _savedHost;
-    private string _savedPort;
-    private string _language;
-    private string _savedLanguage;
+    private readonly string _host;
+    private readonly string _port;
+    private readonly bool _hasConfiguredHost;
     private bool _initialCheckStarted;
     private CancellationTokenSource? _initialProbe;
-    private CancellationTokenSource? _draftProbe;
-    private bool _checkCanceled;
-    private bool _isChecking;
-    private bool _isChangingConnection;
+    private CancellationTokenSource? _supervision;
     private FailureKind _activeFailure;
+    private FailureKind _publishedAvailability;
     private string? _activeErrorKey;
-    private string? _errorKey;
-    private FailureKind _failure;
 
-    public event EventHandler? LanguageChanged;
-    public event EventHandler? DestinationChanged;
-
-    public IAsyncRelayCommand ConnectCommand { get; }
-    public IAsyncRelayCommand SaveCommand { get; }
-    public IRelayCommand CancelCheckCommand { get; }
-    public IRelayCommand UseLocalCommand { get; }
-    public IRelayCommand<string> ChooseLanguageCommand { get; }
-    private bool HasSavedHost { get; }
-
-    public string Host
-    {
-        get
-        {
-            return _host;
-        }
-        set
-        {
-            if (!HostExternallyManaged && SetProperty(ref _host, value))
-            {
-                InvalidateCandidate();
-            }
-        }
-    }
-
-    public string Port
-    {
-        get
-        {
-            return _port;
-        }
-        set
-        {
-            if (!PortExternallyManaged && SetProperty(ref _port, value))
-            {
-                InvalidateCandidate();
-            }
-        }
-    }
-
-    public bool IsChecking => _isChecking || _initialProbe is not null;
-    public bool IsConnectedStatus => !IsChecking && !_checkCanceled && IsVerified;
+    public bool IsChecking => _initialProbe is not null;
+    public bool IsConnectedStatus => !IsChecking && IsVerified && !HasAvailabilityError;
     public bool IsOfflineStatus => !IsChecking && !IsConnectedStatus;
-    public bool IsCandidateVerified => _verifiedRevision == _revision;
-    private bool DestinationEdited => Host != _savedHost || Port != _savedPort;
-    public bool IsSpanishSelected => _language == "es";
-    public bool IsEnglishSelected => _language == "en";
     internal ServerDestination? VerifiedDestination => _connection.Destination;
     public bool IsVerified => VerifiedDestination is not null;
-    public bool CanAuthenticate => IsVerified && !_isChangingConnection;
-    public bool ShowSetup => !IsVerified;
-    public bool HostExternallyManaged => _externalHost is not null;
-    public bool PortExternallyManaged => _externalPort is not null;
+    public bool CanAuthenticate => IsVerified && !HasAvailabilityError;
+    public bool IsSetupVisible => !IsVerified && (EffectiveFailure == FailureKind.None
+        || EffectiveFailure == FailureKind.ConfigurationFailure);
+    public bool HasAvailabilityError => EffectiveFailure != FailureKind.None;
+    public bool IsReconnecting => CanRetry(EffectiveFailure);
+    private FailureKind EffectiveFailure => IsVerified ? _connection.TransportFailure : _activeFailure;
+    internal TimeProvider MonitorClock { get; init; } = TimeProvider.System;
 
     public string SettingsText => _ui.Text.Get("Settings.Title");
     public string SetupText => _ui.Text.Get("Connection.Setup");
+    public string ReconnectingText => _ui.Text.Get("Connection.Reconnecting");
+    public string AvailabilityErrorText => FormatFailure(EffectiveFailure);
+    public string SetupErrorText => _activeErrorKey is { } key ? _ui.Text.Get(key) : string.Empty;
 
     internal void RefreshLocalization()
     {
@@ -110,47 +63,38 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
         get
         {
             string key = "Connection.Offline";
-            if (IsChecking)
+            if (IsReconnecting)
+            {
+                key = "Connection.Reconnecting";
+            }
+            else if (IsChecking)
             {
                 key = "Connection.Checking";
             }
-            else if (_checkCanceled)
+            else if (HasAvailabilityError || _activeErrorKey is not null)
             {
-                key = "Connection.CheckCanceled";
+                key = "Connection.Failed";
             }
             else if (IsVerified)
             {
                 key = "Connection.Connected";
-            }
-            else if (_activeFailure != FailureKind.None || _activeErrorKey is not null)
-            {
-                key = "Connection.Failed";
             }
 
             return _ui.Text.Get(key);
         }
     }
 
-    public string ErrorText => _errorKey is { } key ? _ui.Text.Get(key) : ResolveConnectionError();
-
     public AccessConnectionViewModel(IUserSettingsStore store, PreLoginConnection connection, UiServices ui)
     {
-        _store = store;
         _connection = connection;
         _ui = ui;
         UserSettings settings = store.Load();
-        _host = _externalHost ?? settings.ServerHost ?? string.Empty;
-        _port = _externalPort ?? (settings.ServerPort ?? ServiceEndpoints.TcpPort)
-            .ToString(CultureInfo.InvariantCulture);
-        HasSavedHost = settings.ServerHost is not null;
-        _savedHost = Host;
-        _savedPort = Port;
-        _language = _savedLanguage = settings.Language;
-        ConnectCommand = new AsyncRelayCommand(CheckCandidateAsync, () => !_isChecking);
-        CancelCheckCommand = new RelayCommand(CancelCheck, () => IsChecking);
-        UseLocalCommand = new RelayCommand(UseLocal, () => !HostExternallyManaged || !PortExternallyManaged);
-        SaveCommand = new AsyncRelayCommand(SaveAsync, CanSave);
-        ChooseLanguageCommand = new RelayCommand<string>(ChooseLanguage);
+        string? configuredHost = Environment.GetEnvironmentVariable(ServerDestination.EnvironmentHost)
+            ?? settings.ServerHost;
+        _hasConfiguredHost = configuredHost is not null;
+        _host = configuredHost ?? string.Empty;
+        _port = Environment.GetEnvironmentVariable(ServerDestination.EnvironmentPort)
+            ?? (settings.ServerPort ?? ServiceEndpoints.TcpPort).ToString(CultureInfo.InvariantCulture);
     }
 
     public async Task InitializeAsync()
@@ -158,7 +102,7 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
         if (!_initialCheckStarted)
         {
             _initialCheckStarted = true;
-            if (HasSavedHost || HostExternallyManaged || !ServerDestination.TryParsePort(_savedPort, out _))
+            if (_hasConfiguredHost || !ServerDestination.TryParsePort(_port, out _))
             {
                 await CheckSavedDestinationAsync();
             }
@@ -167,12 +111,14 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
 
     public void Dispose()
     {
-        _revision++;
-        CancelInitialProbe();
-        if (_draftProbe is { } pending)
+        if (_supervision is { } pendingSupervision)
         {
-            _ = pending.CancelAsync();
+            _supervision = null;
+            _connection.TransportOutageObserved -= HandleTransportOutage;
+            _ = pendingSupervision.CancelAsync();
         }
+
+        CancelInitialProbe();
     }
 
     internal TransportOperation? TryReserveAccess()
@@ -180,54 +126,115 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
         return CanAuthenticate ? _connection.TryReserveAccess() : null;
     }
 
-    internal void ObserveAccessResult<T>(ClientResult<T> result, TransportOperation reservation)
+    internal bool ShowCentralTransportStatus<T>(ClientResult<T> result)
     {
-        if (!result.IsSuccess && CanInvalidate(result.Failure))
+        bool handled = !result.IsSuccess && result.Failure == FailureKind.ServerUnreachable
+            && EffectiveFailure == result.Failure;
+        if (handled)
         {
-            _connection.InvalidateVerification(reservation);
-            _activeFailure = result.Failure;
-            _activeErrorKey = null;
-            RefreshErrors();
+            NotifyStatus();
+        }
+
+        return handled;
+    }
+
+    private void StartSupervision()
+    {
+        if (_supervision is null)
+        {
+            _connection.StartTransportSupervision();
+            CancellationTokenSource pending = new();
+            _supervision = pending;
+            _connection.TransportOutageObserved += HandleTransportOutage;
+            _ = SuperviseAsync(pending);
         }
     }
 
-    public void DiscardEdits()
+    private void HandleTransportOutage(object? sender, EventArgs args)
     {
-        InvalidateCandidate();
-        Host = _savedHost;
-        Port = _savedPort;
-        _language = _savedLanguage;
-        NotifyLanguageSelection();
-        SetError(null);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_supervision is not null)
+            {
+                PublishAvailabilityChange();
+            }
+        });
     }
 
-    private string ResolveConnectionError()
+    private async Task SuperviseAsync(CancellationTokenSource pending)
     {
-        string error = FormatFailure(_failure);
-        if (_failure == FailureKind.None)
+        using (pending)
         {
-            error = _activeErrorKey is { } key ? _ui.Text.Get(key) : FormatFailure(_activeFailure);
+            int seconds = InitialProbeIntervalSeconds;
+            try
+            {
+                while (!pending.IsCancellationRequested)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(seconds), MonitorClock, pending.Token);
+                    bool wasUnavailable = HasAvailabilityError;
+                    await CheckAvailabilityAsync(pending.Token);
+                    seconds = wasUnavailable && HasAvailabilityError
+                        ? Math.Min(seconds * 2, MaximumProbeIntervalSeconds) : InitialProbeIntervalSeconds;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (ex is not OperationCanceledException || !pending.IsCancellationRequested)
+                {
+                    ClientDiagnostics.Log.RecordUnexpectedFailure(nameof(SuperviseAsync), ex);
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(_supervision, pending))
+                {
+                    _supervision = null;
+                    _connection.TransportOutageObserved -= HandleTransportOutage;
+                }
+            }
+        }
+    }
+
+    private async Task CheckAvailabilityAsync(CancellationToken cancellation)
+    {
+        if (IsVerified && !IsChecking)
+        {
+            await _connection.CheckActiveTransportAsync(cancellation);
+        }
+        else if (IsReconnecting && !IsChecking)
+        {
+            await CheckSavedDestinationAsync();
         }
 
-        return error;
+        cancellation.ThrowIfCancellationRequested();
+        PublishAvailabilityChange();
+    }
+
+    private void PublishAvailabilityChange()
+    {
+        if (_publishedAvailability != EffectiveFailure)
+        {
+            NotifyStatus();
+        }
     }
 
     private async Task CheckSavedDestinationAsync()
     {
-        if (!ServerDestination.TryParsePort(_savedPort, out int port))
+        if (!ServerDestination.TryParsePort(_port, out int port))
         {
             _activeErrorKey = "Connection.BadPort";
         }
-        else if (!ServerDestination.TryCreate(_savedHost, port, out ServerDestination? candidate) || candidate is null)
+        else if (!ServerDestination.TryCreate(_host, port, out ServerDestination? candidate) || candidate is null)
         {
             _activeErrorKey = "Connection.BadHost";
         }
         else
         {
+            StartSupervision();
             await ActivateSavedDestinationAsync(candidate);
         }
 
-        RefreshErrors();
+        NotifyStatus();
     }
 
     private async Task ActivateSavedDestinationAsync(ServerDestination candidate)
@@ -237,11 +244,11 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
         NotifyStatus();
         try
         {
-            ConnectionAttempt attempt = await _connection.ConnectAsync(new(candidate.Host, candidate.Port),
-                (() => ReferenceEquals(_initialProbe, pending), static () => true), pending.Token);
+            FailureKind failure = await _connection.ConnectAsync(new(candidate.Host, candidate.Port),
+                () => ReferenceEquals(_initialProbe, pending), pending.Token);
             if (ReferenceEquals(_initialProbe, pending))
             {
-                _activeFailure = attempt.Failure;
+                _activeFailure = failure;
             }
         }
         catch (OperationCanceledException) when (pending.IsCancellationRequested)
@@ -260,7 +267,7 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
             if (ReferenceEquals(_initialProbe, pending))
             {
                 _initialProbe = null;
-                RefreshErrors();
+                NotifyStatus();
             }
         }
     }
@@ -274,293 +281,34 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
         }
     }
 
-    private void CancelCheck()
-    {
-        _checkCanceled = true;
-        CancelInitialProbe();
-        InvalidateCandidate();
-        SetError(null);
-    }
-
-    private void UseLocal()
-    {
-        CancelInitialProbe();
-        Host = "127.0.0.1";
-        Port = ServiceEndpoints.TcpPort.ToString(CultureInfo.InvariantCulture);
-        SetError(null);
-    }
-
     private string FormatFailure(FailureKind failure)
     {
         return failure == FailureKind.None ? string.Empty
             : _ui.Errors.FromResult(ClientResult<bool>.TechnicalFailure(failure), "Connection.Failed");
     }
 
-    private static bool CanInvalidate(FailureKind failure)
+    private static bool CanRetry(FailureKind failure)
     {
-        return failure != FailureKind.DependencyUnavailable
-            && (CommunicationFailureClassifier.CanReconnect(failure) || failure is FailureKind.CertificateFailure
-                or FailureKind.ServerIdentityFailure or FailureKind.SecurityFailure or FailureKind.ProtocolFailure
-                or FailureKind.ConfigurationFailure);
-    }
-
-    private bool CanSave()
-    {
-        return !_isChecking && (!DestinationEdited || IsCandidateVerified);
-    }
-
-    private void InvalidateCandidate()
-    {
-        _revision++;
-        _verifiedRevision = -1;
-        if (_draftProbe is { } pending)
-        {
-            _ = pending.CancelAsync();
-        }
-        OnPropertyChanged(nameof(IsCandidateVerified));
-        SaveCommand.NotifyCanExecuteChanged();
-    }
-
-    private async Task CheckCandidateAsync()
-    {
-        if (!_isChecking)
-        {
-            CancelInitialProbe();
-            _checkCanceled = false;
-            InvalidateCandidate();
-            NotifyStatus();
-            if (TryGetCandidate() is { } candidate)
-            {
-                await ProbeCandidateAsync(candidate, _revision);
-            }
-        }
-    }
-
-    private async Task ProbeCandidateAsync(ServerDestination candidate, long revision)
-    {
-        using CancellationTokenSource pending = new();
-        _draftProbe = pending;
-        SetChecking(true);
-        SetError(null);
-        try
-        {
-            ClientResult<bool> result = await _connection.CheckAsync(
-                new(candidate.Host, candidate.Port), pending.Token);
-            if (revision == _revision)
-            {
-                if (result.IsSuccess && result.Value)
-                {
-                    _verifiedRevision = revision;
-                }
-                else
-                {
-                    SetError(null, result.IsSuccess ? FailureKind.ProtocolFailure : result.Failure);
-                }
-            }
-        }
-        catch (OperationCanceledException) when (pending.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            if (revision == _revision)
-            {
-                SetError(null, DescribeFailure(ex, nameof(ProbeCandidateAsync)));
-            }
-        }
-        finally
-        {
-            _draftProbe = null;
-            SetChecking(false);
-        }
-    }
-
-    private ServerDestination? TryGetCandidate()
-    {
-        ServerDestination? candidate = null;
-        if (!ServerDestination.TryParsePort(Port, out int port))
-        {
-            SetError("Connection.BadPort");
-        }
-        else if (!ServerDestination.TryCreate(Host, port, out candidate))
-        {
-            SetError("Connection.BadHost");
-        }
-
-        return candidate;
-    }
-
-    private async Task SaveAsync()
-    {
-        if (CanSave())
-        {
-            if (DestinationEdited || (IsCandidateVerified && !IsVerified))
-            {
-                if (TryGetCandidate() is { } candidate)
-                {
-                    await SaveDestinationAsync(candidate);
-                }
-            }
-            else if (_store.TrySaveLanguage(_language))
-            {
-                _savedLanguage = _language;
-                ApplySavedLanguage();
-            }
-            else
-            {
-                SetError("Settings.SaveFailed");
-            }
-        }
-    }
-
-    private async Task SaveDestinationAsync(ServerDestination candidate)
-    {
-        CancelInitialProbe();
-        _checkCanceled = false;
-        using CancellationTokenSource pending = new();
-        _draftProbe = pending;
-        long revision = _revision;
-        ServerDestination? previous = _connection.Destination;
-        SetChangingConnection(true);
-        SetError(null);
-        try
-        {
-            ConnectionAttempt attempt = await _connection.ConnectAsync(new(candidate.Host, candidate.Port),
-                (() => revision == _revision, () => PersistDestination(candidate)), pending.Token);
-            FinishDestinationSave(attempt, previous, revision);
-        }
-        catch (OperationCanceledException) when (pending.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            if (revision == _revision)
-            {
-                SetError(null, DescribeFailure(ex, nameof(SaveDestinationAsync)));
-            }
-        }
-        finally
-        {
-            _draftProbe = null;
-            SetChangingConnection(false);
-        }
-    }
-
-    private bool PersistDestination(ServerDestination candidate)
-    {
-        bool saved = _store.TrySavePreferences(_language, HostExternallyManaged ? null : candidate.Host,
-            PortExternallyManaged ? null : candidate.Port);
-        if (saved)
-        {
-            _savedHost = Host;
-            _savedPort = Port;
-            _savedLanguage = _language;
-        }
-
-        return saved;
-    }
-
-    private void FinishDestinationSave(ConnectionAttempt attempt, ServerDestination? previous, long revision)
-    {
-        if (attempt.Outcome == ConnectionOutcome.Connected)
-        {
-            _activeFailure = FailureKind.None;
-            _activeErrorKey = null;
-            RefreshErrors();
-            if (previous != _connection.Destination)
-            {
-                DestinationChanged?.Invoke(this, EventArgs.Empty);
-            }
-
-            ApplySavedLanguage();
-        }
-        else if (revision == _revision)
-        {
-            ShowSaveFailure(attempt);
-        }
-    }
-
-    private void ShowSaveFailure(ConnectionAttempt attempt)
-    {
-        switch (attempt.Outcome)
-        {
-            case ConnectionOutcome.Busy:
-                SetError("Connection.ChangeBusy");
-                break;
-            case ConnectionOutcome.SaveFailed:
-                SetError("Settings.SaveFailed");
-                break;
-            case ConnectionOutcome.ProbeFailed:
-                InvalidateCandidate();
-                SetError(null, attempt.Failure);
-                break;
-        }
-    }
-
-    private void ApplySavedLanguage()
-    {
-        UiLanguage.Apply(_savedLanguage);
-        OnPropertyChanged(string.Empty);
-        LanguageChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void ChooseLanguage(string? language)
-    {
-        if (!_isChecking && (language is "es" or "en"))
-        {
-            _language = language;
-            NotifyLanguageSelection();
-        }
-    }
-
-    private void NotifyLanguageSelection()
-    {
-        OnPropertyChanged(nameof(IsSpanishSelected));
-        OnPropertyChanged(nameof(IsEnglishSelected));
-    }
-
-    private void SetChangingConnection(bool value)
-    {
-        _isChangingConnection = value;
-        SetChecking(value);
-    }
-
-    private void SetChecking(bool value)
-    {
-        _isChecking = value;
-        NotifyStatus();
-        ConnectCommand.NotifyCanExecuteChanged();
-        SaveCommand.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(IsCandidateVerified));
-    }
-
-    private void SetError(string? key, FailureKind failure = FailureKind.None)
-    {
-        _errorKey = key;
-        _failure = failure;
-        RefreshErrors();
-    }
-
-    private void RefreshErrors()
-    {
-        OnPropertyChanged(nameof(ErrorText));
-        NotifyStatus();
+        return failure != FailureKind.DependencyUnavailable && CommunicationFailureClassifier.CanReconnect(failure);
     }
 
     private void NotifyStatus()
     {
+        _publishedAvailability = EffectiveFailure;
         OnPropertyChanged(nameof(IsChecking));
         OnPropertyChanged(nameof(IsConnectedStatus));
         OnPropertyChanged(nameof(IsOfflineStatus));
-        CancelCheckCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsVerified));
         OnPropertyChanged(nameof(CanAuthenticate));
-        OnPropertyChanged(nameof(ShowSetup));
+        OnPropertyChanged(nameof(IsSetupVisible));
+        OnPropertyChanged(nameof(SetupErrorText));
+        OnPropertyChanged(nameof(HasAvailabilityError));
+        OnPropertyChanged(nameof(IsReconnecting));
+        OnPropertyChanged(nameof(AvailabilityErrorText));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(ActiveText));
     }
+
     private static FailureKind DescribeFailure(Exception ex, string operation)
     {
         FailureKind failure = CommunicationFailureClassifier.Classify(ex);
@@ -571,5 +319,4 @@ public sealed partial class AccessConnectionViewModel : ViewModelBase, IDisposab
 
         return failure;
     }
-
 }

@@ -482,7 +482,7 @@ public sealed class WaitingHostNetTcpTests
 
         var fault = (FaultException<ServiceFault>)(Record.Exception(() => channel.CreateLobby(isPublic, 2, guest)))!;
 
-        Assert.Equal(ServiceErrorCodes.LobbyRegisteredHostRequired, fault.Detail.ErrorCode);
+        Assert.Equal("LOBBY_REGISTERED_HOST_REQUIRED", fault.Detail.ErrorCode);
     }
 
     [Theory]

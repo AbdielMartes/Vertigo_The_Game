@@ -135,8 +135,8 @@ internal sealed class MatchJournal
             (true, false) => MatchRules.ExpandedBoard,
             _ => MatchRules.Legacy
         };
-        return new MatchRecord(header.Session, header.Session.CreatedAtUtc, (random.CreateDeck, random.Next, rules),
-            header.HasIndependentTurnClock)
+        return new MatchRecord(header.Session, header.Session.CreatedAtUtc, (random.CreateDeck, random.Next, rules,
+            header.HasIndependentTurnClock))
         {
             Lobby = header.Lobby
         };
@@ -174,7 +174,7 @@ internal sealed class MatchJournal
                 Read<MatchMasterPlan>(action),
                 now); break;
             case nameof(record.TryDismantle): record.TryDismantle(player, Read<MatchDismantle>(action), now); break;
-            case nameof(record.TryVoteToExpel): record.TryVoteToExpel(
+            case nameof(record.TryVoteToExpel): record.ReplayExpulsionVote(
                 player,
                 Read<MatchExpulsionVote>(action),
                 now); break;

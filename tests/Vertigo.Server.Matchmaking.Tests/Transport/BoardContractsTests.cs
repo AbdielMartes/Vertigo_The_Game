@@ -9,7 +9,7 @@ public sealed class BoardContractsTests
 {
     public static TheoryData<string> LegacyMembers => new()
     {
-        "TrustDevice", "Accept", "InversionAvailable", "ClosedWithoutMoves", "InfrastructureSuspended"
+        "Accept", "InversionAvailable", "ClosedWithoutMoves", "InfrastructureSuspended"
     };
 
     [Theory]
@@ -42,7 +42,6 @@ public sealed class BoardContractsTests
     {
         return member switch
         {
-            "TrustDevice" => new AccessConfirmation { HasDeviceTrustConsent = true },
             "Accept" => new FriendshipDecision { IsAccepted = true },
             "InversionAvailable" => new MatchPrivateHand { IsInversionAvailable = true },
             "ClosedWithoutMoves" => new MatchRoundSummary { IsClosedWithoutMoves = true },

@@ -1,4 +1,6 @@
+using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
+using Vertigo.Testing;
 using Vertigo.Server.Game.Matches.Models;
 
 namespace Vertigo.Server.Game.Tests.Matches;
@@ -480,4 +482,30 @@ public sealed class MatchScoringTests
 
         Assert.Single(scoring.GetWinners(new[] { first, second }));
     }
+    [Fact]
+    public void TryDismantle_ThreeBlockedRoundsAtEqualHeight_FinishesWithSharedVictory()
+    {
+        DateTimeOffset now = DateTimeOffset.UnixEpoch;
+        Guid[] players = [Guid.NewGuid(), Guid.NewGuid()];
+        MatchCreation creation = new()
+        {
+            MatchId = Guid.NewGuid(), LobbyInstanceId = Guid.NewGuid(), LobbyCode = "ABC234",
+            InitialHostPlayerId = players[0], PlayerIds = players, CreatedAtUtc = now.UtcDateTime
+        };
+        int[] hands = Enumerable.Range(70, 20).ToArray();
+        Queue<int[]> rounds = new([hands, hands, [.. hands, 25]]);
+        MatchRecord record = new(creation, now, (_ => new MatchDeck(rounds.Dequeue()), _ => 0,
+            MatchRules.SpecialActions));
+        MatchObservation board = MatchReads.Observe(TestValue.Require(record.ReadUpdate(players[0], null, now))).Board;
+
+        for (int turn = 0; turn < 4; turn++)
+        {
+            _ = record.TryDismantle(board.CurrentTurnPlayerId, new MatchDismantle(1, board.Revision), now);
+            board = MatchReads.Observe(TestValue.Require(record.ReadUpdate(players[0], null, now))).Board;
+        }
+
+        Assert.Equal((MatchEndReason.Completed, 3, string.Join(',', players.Order())),
+            (board.EndReason, board.RoundSummaries.Count, string.Join(',', board.WinnerIds.Order())));
+    }
+
 }

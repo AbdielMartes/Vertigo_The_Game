@@ -42,7 +42,8 @@ public static class AccountSecurityWrites
     {
         database.SessionTokens.Where(row => row.PlayerId == playerId && !row.IsRevoked)
             .ExecuteUpdate(setters => setters.SetProperty(row => row.IsRevoked, true));
-        database.TrustedDevices.Where(row => row.PlayerId == playerId).ExecuteDelete();
+        database.Players.Where(row => row.PlayerId == playerId)
+            .ExecuteUpdate(setters => setters.SetProperty(row => row.LastSignInVerifiedAtUtc, (DateTimeOffset?)null));
     }
 
     public static void Cancel(VertigoDatabaseContext database, PendingSecurityChange change)

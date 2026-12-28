@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.ServiceModel;
 using System.ServiceModel.Channels;
 using System.Xml;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +17,7 @@ using Vertigo.Server.Matchmaking.Tests.Lobbies;
 
 namespace Vertigo.Server.Matchmaking.Tests.Transport;
 
-public sealed class ServiceDispatchNetTcpTests
+public sealed partial class ServiceDispatchNetTcpTests
 {
     [Fact]
     public async Task Dispatch_EmptyTransportAndSoapBody_ConfirmsIsFault()
@@ -250,7 +251,7 @@ public sealed class ServiceDispatchNetTcpTests
     }
 
     [Fact]
-    public async Task Ranking_MalformedBody_HasOneMessages()
+    public async Task Ranking_MalformedBody_RejectsWithoutStoringOrLoggingBody()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         ChannelFactory<IEmptyStatistics> factory = server.CreateFactory<IEmptyStatistics>("/StatisticsService");
@@ -261,9 +262,17 @@ public sealed class ServiceDispatchNetTcpTests
                 MessageVersion.Soap12WSAddressing10, RankingAction, new MalformedRankingBody());
             using Message reply = channel.GetRanking(request);
             MessageFault fault = MessageFault.CreateFault(reply, 4096);
-            _ = fault.GetDetail<ServiceFault>().ErrorCode;
+            ServiceFault detail = fault.GetDetail<ServiceFault>();
+            using IServiceScope scope = server.Services.CreateScope();
+            var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+            string[] records = server.Log.Messages(2101).ToArray();
+            const string marker = "invalid-test-token";
 
-            Assert.Single(server.Log.Messages(2101));
+            Assert.Equal((ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData, 1, true, 0, 0),
+                (detail.ErrorCode, detail.MessageKey, records.Length,
+                    records.All(log => !log.Contains(marker, StringComparison.Ordinal))
+                        && !fault.Reason.ToString().Contains(marker, StringComparison.Ordinal),
+                    await database.MatchHistory.CountAsync(), await database.SessionTokens.CountAsync()));
         }
         finally
         {
@@ -578,6 +587,61 @@ public sealed class ServiceDispatchNetTcpTests
     }
 
     [Fact]
+    public async Task Ranking_DatabaseFailure_WritesOneTechnicalRecord()
+    {
+        var observed = await ReadDatabaseFailureLogAsync();
+
+        Assert.Single(observed.Lines);
+    }
+
+    [Fact]
+    public async Task Ranking_DatabaseFailure_CorrelatesRankingOperation()
+    {
+        var observed = await ReadDatabaseFailureLogAsync();
+
+        Assert.Contains(observed.Lines, line => line.Contains("GetRanking", StringComparison.Ordinal)
+            && CorrelationIdPattern().IsMatch(line));
+    }
+
+    [Fact]
+    public async Task Ranking_DatabaseFailure_SanitizesTechnicalRecord()
+    {
+        var observed = await ReadDatabaseFailureLogAsync();
+        string[] privateValues = [observed.Token, observed.Directory, "UnavailableStats"];
+
+        Assert.DoesNotContain(observed.Lines, line => privateValues.Any(value =>
+            line.Contains(value, StringComparison.Ordinal)));
+    }
+
+    [GeneratedRegex(@"CorrelationId[^a-f0-9]+[a-f0-9-]{36}")]
+    private static partial Regex CorrelationIdPattern();
+
+    private static async Task<(string[] Lines, string Token, string Directory)> ReadDatabaseFailureLogAsync()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            using IHost environment = new HostBuilder().Build();
+            IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { [LoggingSettings.DirectoryKey] = directory.FullName }).Build();
+            string token;
+            using (var logger = ServerLoggingConfiguration.CreateLogger(configuration, environment.Services
+                .GetRequiredService<IHostEnvironment>()))
+            {
+                (_, _, token) = await ReadDatabaseFailureAsync(logger);
+            }
+
+            string[] lines = Directory.GetFiles(Path.Combine(directory.FullName, "Technical"), "*.log")
+                .SelectMany(File.ReadLines).Where(line => line.Contains("2107", StringComparison.Ordinal)).ToArray();
+            return (lines, token, directory.FullName);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Ranking_DatabaseFailure_UsesPublicFaultType()
     {
         using var logger = new Serilog.LoggerConfiguration().CreateLogger();
@@ -594,7 +658,7 @@ public sealed class ServiceDispatchNetTcpTests
 
         var observed = await ReadDatabaseFailureAsync(logger);
 
-        Assert.Equal(ServiceErrorCodes.Unexpected,
+        Assert.Equal(ServiceErrorCodes.UnexpectedError,
             (observed.Fault as FaultException<ServiceFault>)?.Detail.ErrorCode);
     }
 

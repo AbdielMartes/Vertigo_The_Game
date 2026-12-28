@@ -30,15 +30,18 @@ public sealed partial class InterfaceJourneyTests
     private const string Password = "Fixture1!";
     private static readonly TimeSpan MatchDeadline = TimeSpan.FromSeconds(10);
 
-    [Fact]
-    public async Task MasterPlan_AddAcrossPrivateVotingUpdate_AddsModuleWithOneClick()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MasterPlan_AddAcrossIncrementalUpdate_AddsExactlyOneModule(bool presence)
     {
-        bool queued = await ReadAsync(async ui =>
+        var result = await ReadAsync(async ui =>
         {
-            MatchSyncUpdate full = await OpenPlanBoardAsync(ui);
+            MatchSyncUpdate full = await OpenPlanBoardAsync(ui, initialHand: ([15, 22], MatchAvailableActions.None));
             ui.Click(ui.Button(ui.Match.SelectMasterPlanCommand));
             ui.Match.SelectedPile = ui.Match.Piles.Single();
-            ui.Click(ReadHandModule(ui, 15));
+            AddPlanModule(ui, 15);
+            ui.Click(ReadHandModule(ui, 22));
             Button add = ui.Button(ui.Match.AddMasterPlanModuleCommand);
             add.BringIntoView();
             ui.Layout();
@@ -46,13 +49,16 @@ public sealed partial class InterfaceJourneyTests
                 ?? throw new InvalidOperationException("The add button is outside the window.");
             ui.Window.MouseDown(point, MouseButton.Left);
 
-            await PublishPrivateVoteAsync(ui, full);
+            await (presence ? PublishPlanPresenceAsync(ui, full) : PublishPrivateVoteAsync(ui, full));
+            var selection = (ui.Match.SelectedPile?.Position, ui.Match.SelectedCard?.CardNumber);
             ui.Window.MouseUp(point, MouseButton.Left);
 
-            return ui.Match.Hand.Single().IsInMasterPlan;
+            string draft = string.Join(',', ui.Match.MasterPlanSteps.Where(step => !step.IsTowerTop)
+                .Select(step => step.Number));
+            return (selection, draft);
         });
 
-        Assert.True(queued);
+        Assert.Equal((((int?)1, (int?)22), "15,22"), result);
     }
 
     private static ListBoxItem ReadHandModule(InterfaceSession ui, int number)
@@ -62,19 +68,25 @@ public sealed partial class InterfaceJourneyTests
                 && card.CardNumber == number);
     }
 
+    public static TheoryData<bool, int, int> MasterPlanWindowSizes => new()
+    {
+        { false, 1, 2 },
+        { false, 8, 6 },
+        { true, 4, 4 },
+        { true, 8, 6 }
+    };
+
     [Theory]
-    [InlineData(1280, 720, 1, 2)]
-    [InlineData(1280, 720, 8, 6)]
-    [InlineData(1024, 650, 4, 4)]
-    [InlineData(1024, 650, 8, 6)]
+    [MemberData(nameof(MasterPlanWindowSizes))]
     public async Task MasterPlan_LargeHandAndRoundNotice_KeepsAllPilesInTheBoard(
-        int width, int height, int piles, int players)
+        bool compact, int piles, int players)
     {
         int visible = await ReadAsync(async ui =>
         {
-            ui.Window.Width = width;
-            ui.Window.Height = height;
-            _ = await OpenPlanBoardAsync(ui, (piles, players), [15, 22, 30, 40, 50, 60, 70, 80, 90, 95]);
+            ui.Window.Width = compact ? 1024 : 1280;
+            ui.Window.Height = compact ? 650 : 720;
+            _ = await OpenPlanBoardAsync(ui, (piles, players),
+                ([15, 22, 30, 40, 50, 60, 70, 80, 90, 95], MatchAvailableActions.None));
             if (!ui.Control<Border>("pnlRoundStart").IsVisible)
             {
                 throw new InvalidOperationException("The round notice must be visible during the interaction.");
@@ -96,7 +108,7 @@ public sealed partial class InterfaceJourneyTests
     {
         int[] draft = await ReadAsync(async ui =>
         {
-            _ = await OpenPlanBoardAsync(ui, cards: [15, 22, 95]);
+            _ = await OpenPlanBoardAsync(ui, initialHand: ([15, 22, 95], MatchAvailableActions.None));
             PreparePlan(ui);
 
             AddPlanModule(ui, 15);
@@ -114,7 +126,7 @@ public sealed partial class InterfaceJourneyTests
     {
         int[] draft = await ReadAsync(async ui =>
         {
-            _ = await OpenPlanBoardAsync(ui, cards: [15, 22]);
+            _ = await OpenPlanBoardAsync(ui, initialHand: ([15, 22], MatchAvailableActions.None));
             PreparePlan(ui);
             ReadHandModule(ui, 15).Focus();
 
@@ -133,7 +145,7 @@ public sealed partial class InterfaceJourneyTests
     {
         int count = await ReadAsync(async ui =>
         {
-            _ = await OpenPlanBoardAsync(ui, cards: [15, 22]);
+            _ = await OpenPlanBoardAsync(ui, initialHand: ([15, 22], MatchAvailableActions.None));
             PreparePlan(ui);
             AddPlanModule(ui, 15);
             AddPlanModule(ui, 22);
@@ -151,10 +163,16 @@ public sealed partial class InterfaceJourneyTests
     {
         string[] requests = await ReadAsync(async ui =>
         {
-            MatchSyncUpdate full = await OpenPlanBoardAsync(ui, cards: [15, 22]);
+            MatchSyncUpdate full = await OpenPlanBoardAsync(ui, initialHand: ([15, 22], MatchAvailableActions.None));
             ConcurrentQueue<string> submitted = new();
             using ManualResetEventSlim release = new();
-            ui.LobbyClient.OnUseMasterPlan = request => RecordPlan(full.MatchId, request, submitted, release);
+            ui.LobbyClient.OnUseMasterPlan = request =>
+            {
+                string modules = string.Join(',', request.CardNumbers);
+                submitted.Enqueue($"{request.ExpectedRevision}/{request.PilePosition}/{modules}");
+                _ = release.Wait(MatchDeadline);
+                return new MatchActionReceipt { MatchId = full.MatchId, Revision = 2 };
+            };
             PreparePlan(ui);
             AddPlanModule(ui, 15);
             AddPlanModule(ui, 22);
@@ -173,7 +191,7 @@ public sealed partial class InterfaceJourneyTests
     {
         int[] draft = await ReadAsync(async ui =>
         {
-            _ = await OpenPlanBoardAsync(ui, cards: [15, 22]);
+            _ = await OpenPlanBoardAsync(ui, initialHand: ([15, 22], MatchAvailableActions.None));
             PreparePlan(ui);
 
             ui.Click(ReadHandModule(ui, 15));
@@ -204,14 +222,6 @@ public sealed partial class InterfaceJourneyTests
         }
     }
 
-    private static MatchActionReceipt RecordPlan(Guid matchId, MatchMasterPlanRequest request,
-        ConcurrentQueue<string> submitted, ManualResetEventSlim release)
-    {
-        submitted.Enqueue($"{request.ExpectedRevision}/{request.PilePosition}/{string.Join(',', request.CardNumbers)}");
-        _ = release.Wait(MatchDeadline);
-        return new MatchActionReceipt { MatchId = matchId, Revision = 2 };
-    }
-
     private static void PreparePlan(InterfaceSession ui)
     {
         ui.Click(ui.Button(ui.Match.SelectMasterPlanCommand));
@@ -229,18 +239,19 @@ public sealed partial class InterfaceJourneyTests
     }
 
     private static async Task<MatchSyncUpdate> OpenPlanBoardAsync(InterfaceSession ui,
-        (int Piles, int Players)? dimensions = null, int[]? cards = null, bool available = false)
+        (int Piles, int Players)? dimensions = null,
+        (int[] Cards, MatchAvailableActions Actions)? initialHand = null)
     {
         UserSession local = ui.SignIn();
         MatchSyncUpdate full = MatchBoard(Guid.NewGuid(), local.PlayerId, dimensions?.Players ?? 6);
         MatchPrivateHand hand = TestValue.Require(full.Hand);
         hand.MasterPlans = 1;
-        hand.Cards = cards?.ToList() ?? [15];
-        if (available)
+        hand.Cards = initialHand?.Cards.ToList() ?? [15];
+        if (initialHand is { Actions: not MatchAvailableActions.None } resources)
         {
             hand.RecyclesRemaining = 1;
             hand.IsInversionAvailable = true;
-            hand.AvailableActions = MatchAvailableActions.Recycle | MatchAvailableActions.Inversion;
+            hand.AvailableActions = resources.Actions;
         }
         TestValue.Require(full.Turn).TotalRounds = 3;
         TestValue.Require(full.Piles).AddRange(Enumerable.Range(2, (dimensions?.Piles ?? 1) - 1).Select(index =>
@@ -275,6 +286,25 @@ public sealed partial class InterfaceJourneyTests
         return refresh;
     }
 
+    private static Task PublishPlanPresenceAsync(InterfaceSession ui, MatchSyncUpdate full)
+    {
+        MatchSyncCursor before = TestValue.Require(full.Cursor);
+        const MatchBoardActionKind kind = MatchBoardActionKind.PresenceConfirmed;
+        ui.LobbyClient.OnReadMatch = _ => new MatchSyncUpdate
+        {
+            BaseRevision = before.Revision,
+            Cursor = MatchCursor((before.MatchId, before.PlayerId, before.Instance), 2, kind),
+            ServerTimeUtc = full.ServerTimeUtc, Presence = new MatchPresence()
+        };
+        Task read = WaitForBoardReadAsync(ui);
+        ui.LobbyClient.NotifyMatchBoardChanged(new MatchBoardChanged
+        {
+            MatchId = before.MatchId, LobbyCode = RoomCode, Revision = 2, ActionKind = kind,
+            PlayerUsername = string.Empty
+        });
+        return read;
+    }
+
     private static MatchPrivateHand CopyPrivateHandAfterVote(MatchPrivateHand hand)
     {
         return new MatchPrivateHand
@@ -300,7 +330,8 @@ public sealed partial class InterfaceJourneyTests
     private static async Task<long[]> SendTowerActionAcrossVote(InterfaceSession ui, MatchBoardActionKind action,
         int card)
     {
-        MatchSyncUpdate full = await OpenPlanBoardAsync(ui, cards: [card], available: true);
+        MatchSyncUpdate full = await OpenPlanBoardAsync(ui,
+            initialHand: ([card], MatchAvailableActions.Recycle | MatchAvailableActions.Inversion));
         ConcurrentQueue<long> revisions = new();
         ui.LobbyClient.OnDismantle = request => Record(request.ExpectedRevision);
         ui.LobbyClient.OnRecycle = request => Record(request.ExpectedRevision);
@@ -445,7 +476,7 @@ public sealed partial class InterfaceJourneyTests
         using ManualResetEventSlim releaseRead = new();
         using ManualResetEventSlim releasePlace = new();
         ConcurrentQueue<long> revisions = new();
-        ui.LobbyClient.OnReadMatch = request => ReadMatch(request, full, scenario.Kind, releaseRead);
+        ui.LobbyClient.OnReadMatch = request => ReadMatch(request, full, (scenario.Kind, releaseRead));
         ui.LobbyClient.OnPlaceMatchCard = request =>
         {
             revisions.Enqueue(request.ExpectedRevision);
@@ -468,7 +499,11 @@ public sealed partial class InterfaceJourneyTests
         ui.Match.SelectedPile = ui.Match.Piles.Single();
         ui.Layout();
 
-        Task refresh = ClickDuringBoardRead(ui, matchId, scenario.Kind, scenario.DoubleClick);
+        Task refresh = ClickDuringBoardRead(ui, new MatchBoardChanged
+        {
+            MatchId = matchId, LobbyCode = RoomCode, Revision = 2, ActionKind = scenario.Kind,
+            PlayerUsername = string.Empty
+        }, scenario.DoubleClick);
         releaseRead.Set();
         releasePlace.Set();
         await (ui.Match.PlaceCardCommand.ExecutionTask ?? Task.CompletedTask).WaitAsync(MatchDeadline);
@@ -477,8 +512,7 @@ public sealed partial class InterfaceJourneyTests
         return revisions.ToArray();
     }
 
-    private static Task ClickDuringBoardRead(InterfaceSession ui, Guid matchId, MatchBoardActionKind kind,
-        bool doubleClick)
+    private static Task ClickDuringBoardRead(InterfaceSession ui, MatchBoardChanged notification, bool doubleClick)
     {
         Button place = ui.Button(ui.Match.PlaceCardCommand);
         place.BringIntoView();
@@ -492,10 +526,7 @@ public sealed partial class InterfaceJourneyTests
 
         ui.Window.MouseDown(point, MouseButton.Left);
         Task refresh = WaitForBoardReadAsync(ui);
-        ui.LobbyClient.NotifyMatchBoardChanged(new MatchBoardChanged
-        {
-            MatchId = matchId, LobbyCode = RoomCode, Revision = 2, ActionKind = kind, PlayerUsername = string.Empty
-        });
+        ui.LobbyClient.NotifyMatchBoardChanged(notification);
         ui.Layout();
         ui.Window.MouseUp(point, MouseButton.Left);
         if (doubleClick)
@@ -548,14 +579,14 @@ public sealed partial class InterfaceJourneyTests
     }
 
     private static MatchSyncUpdate ReadMatch(MatchSyncRequest request, MatchSyncUpdate full,
-        MatchBoardActionKind kind, ManualResetEventSlim release)
+        (MatchBoardActionKind Kind, ManualResetEventSlim Release) pending)
     {
         if (request.Known is not { } before)
         {
             return full;
         }
 
-        if (!release.Wait(MatchDeadline))
+        if (!pending.Release.Wait(MatchDeadline))
         {
             throw new TimeoutException("The test did not release the background board read.");
         }
@@ -566,10 +597,10 @@ public sealed partial class InterfaceJourneyTests
         };
         if (before.Revision != 2)
         {
-            update.Cursor = MatchCursor((before.MatchId, before.PlayerId, before.Instance), 2, kind);
-            update.Voting = kind == MatchBoardActionKind.ExpulsionVoteRecorded ? new MatchVoting() : null;
-            update.Presence = kind == MatchBoardActionKind.PresenceConfirmed ? new MatchPresence() : null;
-            update.Turn = kind == MatchBoardActionKind.Placement ? new MatchTurn() : null;
+            update.Cursor = MatchCursor((before.MatchId, before.PlayerId, before.Instance), 2, pending.Kind);
+            update.Voting = pending.Kind == MatchBoardActionKind.ExpulsionVoteRecorded ? new MatchVoting() : null;
+            update.Presence = pending.Kind == MatchBoardActionKind.PresenceConfirmed ? new MatchPresence() : null;
+            update.Turn = pending.Kind == MatchBoardActionKind.Placement ? new MatchTurn() : null;
         }
 
         return update;
@@ -855,13 +886,18 @@ public sealed partial class InterfaceJourneyTests
         Assert.True(usesErrorBrush);
     }
 
-    private static async Task<T> ReadAsync<T>(Func<InterfaceSession, Task<T>> read, string language = "es",
+    private static Task<T> ReadAsync<T>(Func<InterfaceSession, Task<T>> read, string language = "es",
         IUserSettingsStore? store = null)
+    {
+        return ReadAsync(read, () => new InterfaceSession(language, store));
+    }
+
+    private static async Task<T> ReadAsync<T>(Func<InterfaceSession, Task<T>> read, Func<InterfaceSession> open)
     {
         using HeadlessUnitTestSession headless = HeadlessUnitTestSession.StartNew(typeof(HeadlessApp));
         return await headless.Dispatch(async () =>
         {
-            using InterfaceSession ui = new(language, store);
+            using InterfaceSession ui = open();
             ui.Open();
             return await read(ui);
         }, CancellationToken.None);

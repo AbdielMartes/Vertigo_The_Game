@@ -9,7 +9,7 @@ using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Registration;
 
-public sealed class ProfileUpdateNetTcpTests
+public sealed partial class ProfileUpdateNetTcpTests
 {
     [Fact]
     public async Task UpdateProfile_RegisteredPlayer_ConfirmsUpdateProfile()

@@ -2,7 +2,6 @@ using CoreWCF;
 using Microsoft.Extensions.Logging;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
-using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
 using Vertigo.Server.PlayerManagement.Authentication.Verification;
@@ -23,15 +22,13 @@ public class AuthenticationService : IAuthService
     private readonly SessionService _authentication;
     private readonly ILogger<AuthenticationService> _logger;
     private readonly VerifiedAccessService? _access;
-    private readonly IDatabaseAvailability? _database;
 
     public AuthenticationService(SessionService authentication, ILogger<AuthenticationService> logger,
-        VerifiedAccessService? access = null, IDatabaseAvailability? database = null)
+        VerifiedAccessService? access = null)
     {
         _authentication = authentication;
         _logger = logger;
         _access = access;
-        _database = database;
     }
 
     public bool CheckAvailability()
@@ -41,7 +38,7 @@ public class AuthenticationService : IAuthService
 
     public bool CheckDatabaseAvailability()
     {
-        return _database?.IsReady ?? true;
+        return _authentication.IsAccountStoreReady;
     }
 
     public UserSession Login(LoginCredentials credentials)

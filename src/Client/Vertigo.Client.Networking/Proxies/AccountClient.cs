@@ -39,12 +39,6 @@ public sealed class AccountClient : IAccountClient
             ((profile, sessionToken), sessionToken));
     }
 
-    public ClientResult<bool> RevokeDeviceTrust(string sessionToken)
-    {
-        return _serviceCaller.CallForSession<IAccountService, string, bool>(
-                ServiceEndpoints.AccountServicePath, static (channel, token) => channel.RevokeDeviceTrust(token),
-                (sessionToken, sessionToken));
-    }
 
     public ClientResult<AccessChallenge> BeginRegistration(AccountRegistration registration)
     {

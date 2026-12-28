@@ -43,7 +43,7 @@ public sealed class AccountServiceTests
         FaultException<ServiceFault> fault = (FaultException<ServiceFault>)(Record.Exception(() =>
             service.RegisterAccount(request)))!;
 
-        Assert.Equal(ServiceErrorCodes.AccessVerificationRequired, fault.Detail.ErrorCode);
+        Assert.Equal("ACCESS_VERIFICATION_REQUIRED", fault.Detail.ErrorCode);
     }
 
     [Fact]

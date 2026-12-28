@@ -176,7 +176,7 @@ public sealed class HomeNotificationsTests
         fixture.Services.IsSubscriptionAvailable = false;
         fixture.Services.Friends = _ => Page<FriendshipInvitationEntry, PlayerDirectoryCursor>([Request("Builder")]);
         await fixture.Model.ActivateAsync();
-        var disconnected = fixture.Model.ShowStatus;
+        var disconnected = fixture.Model.IsStatusVisible;
         fixture.Services.IsSubscriptionAvailable = true;
 
         await fixture.Model.RefreshAsync();
@@ -211,7 +211,7 @@ public sealed class HomeNotificationsTests
 
         await fixture.Model.RefreshAsync();
 
-        Assert.False(fixture.Model.ShowStatus);
+        Assert.False(fixture.Model.IsStatusVisible);
     }
 
     [Fact]

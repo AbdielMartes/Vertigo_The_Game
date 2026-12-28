@@ -8,7 +8,6 @@ public sealed class MatchCardRow : ObservableObject
 
     public int? CardNumber { get; init; }
     public required string DisplayValue { get; init; }
-    public bool IsWildcard { get; init; }
 
     public int? PlanOrder
     {

@@ -8,6 +8,7 @@ using Vertigo.Client.Core.Navigation;
 using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.UI.Utilities.Settings.Interfaces;
 using Vertigo.Client.UI.Utilities.Settings.Models;
+using PlaybackMode = Vertigo.Client.UI.Utilities.Audio.MiniaudioDevice.PlaybackMode;
 
 namespace Vertigo.Client.UI.Utilities.Audio;
 
@@ -74,9 +75,9 @@ internal sealed class AudioPlayback : IDisposable
     {
         return cue switch
         {
-            AudioCue.OwnTurn => preferences.OwnTurnSound ? preferences.NotificationVolume : 0,
-            AudioCue.FriendRequest => preferences.FriendRequestSound ? preferences.NotificationVolume : 0,
-            AudioCue.LobbyInvitation => preferences.LobbyInvitationSound ? preferences.NotificationVolume : 0,
+            AudioCue.OwnTurn => preferences.IsOwnTurnSoundEnabled ? preferences.NotificationVolume : 0,
+            AudioCue.FriendRequest => preferences.IsFriendRequestSoundEnabled ? preferences.NotificationVolume : 0,
+            AudioCue.LobbyInvitation => preferences.IsLobbyInvitationSoundEnabled ? preferences.NotificationVolume : 0,
             AudioCue.Time => preferences.NotificationVolume,
             _ => preferences.EffectsVolume
         };
@@ -131,15 +132,14 @@ internal sealed class AudioPlayback : IDisposable
     private void UpdateMusic(MiniaudioDevice device)
     {
         bool inMatch = _wantsMatchMusic;
-        bool transition = _music != 0 && _isMatchMusic != inMatch;
         int volume = _preferences.MusicVolume;
         if (volume == 0)
         {
-            SilenceMusic(device, transition);
+            SilenceMusic(device, _music != 0 && _isMatchMusic != inMatch);
         }
         else
         {
-            PlayAudibleMusic(device, inMatch, transition, volume);
+            PlayAudibleMusic(device, inMatch, volume);
         }
     }
 
@@ -158,8 +158,9 @@ internal sealed class AudioPlayback : IDisposable
         }
     }
 
-    private void PlayAudibleMusic(MiniaudioDevice device, bool inMatch, bool transition, int volume)
+    private void PlayAudibleMusic(MiniaudioDevice device, bool inMatch, int volume)
     {
+        bool transition = _music != 0 && _isMatchMusic != inMatch;
         float target = transition ? 0 : volume / (float)AudioPreferences.MaximumVolume;
         _musicGain = Math.Clamp(target, Math.Max(0, _musicGain - FadeStep), Math.Min(1, _musicGain + FadeStep));
         ReleaseEndedMusic(device, transition);
@@ -208,7 +209,9 @@ internal sealed class AudioPlayback : IDisposable
         }
 
         string file = inMatch ? MatchTracks[_previousMatchTrack] : "wednesday_night";
-        _music = TryPlay(device, "Music", file, _musicGain, loop: !inMatch);
+        string path = Path.Combine(AudioDirectory, "Music", file + ".ogg");
+        PlaybackMode mode = inMatch ? PlaybackMode.Music : PlaybackMode.LoopingMusic;
+        _music = TryPlay(device, path, (_musicGain, mode));
     }
 
     private void UpdateEffects(MiniaudioDevice device)
@@ -231,7 +234,13 @@ internal sealed class AudioPlayback : IDisposable
         while (_pending.Reader.TryRead(out AudioCue cue) && _effects.Count < MaximumEffects)
         {
             float gain = ReadCueVolume(_preferences, cue) / (float)AudioPreferences.MaximumVolume;
-            nint handle = gain > 0 ? TryPlay(device, "Effects", EffectName(cue), gain, loop: false) : 0;
+            if (gain <= 0)
+            {
+                continue;
+            }
+
+            string path = Path.Combine(AudioDirectory, "Effects", EffectName(cue) + ".ogg");
+            nint handle = TryPlay(device, path, (gain, PlaybackMode.Effect));
             if (handle != 0)
             {
                 _effects.Add((cue, handle));
@@ -239,15 +248,14 @@ internal sealed class AudioPlayback : IDisposable
         }
     }
 
-    private nint TryPlay(MiniaudioDevice device, string directory, string file, float volume, bool loop)
+    private nint TryPlay(MiniaudioDevice device, string path, (float Volume, PlaybackMode Mode) playback)
     {
         nint handle = 0;
-        string path = Path.Combine(AudioDirectory, directory, file + ".ogg");
         if (!_unavailable.Contains(path))
         {
             try
             {
-                handle = device.Play(path, volume, stream: directory == "Music", loop);
+                handle = device.Play(path, playback.Volume, playback.Mode);
             }
             catch (InvalidOperationException ex)
             {

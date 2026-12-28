@@ -11,7 +11,7 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UnitTests.Validation;
 
-public sealed class CommunityViewModelTests
+public sealed partial class CommunityViewModelTests
 {
     [Theory]
     [InlineData(NavigationPage.Social)]
@@ -744,6 +744,7 @@ public sealed class CommunityViewModelTests
         internal bool HasLostReply { get; set; }
         internal bool HasCommitted { get; set; }
         internal int ProfileReads { get; private set; }
+        internal Guid? MissingProfileId { get; set; }
         internal int Writes { get; private set; }
         internal string ServerUsername { get; set; } = "CurrentName";
         internal List<RankingEntry> Rows { get; set; } = [];
@@ -766,6 +767,13 @@ public sealed class CommunityViewModelTests
         public ClientResult<PublicPlayerProfile> GetPlayerProfile(Guid playerId, string sessionToken)
         {
             ProfileReads++;
+            if (playerId == MissingProfileId)
+            {
+                return ClientResult<PublicPlayerProfile>.BusinessFailure(
+                    Vertigo.Contracts.Faults.ServiceErrorCodes.UserNotFound,
+                    Vertigo.Contracts.Faults.ServiceMessageKeys.UserNotFound);
+            }
+
             return ClientResult<PublicPlayerProfile>.Success(new()
             {
                 Username = ServerUsername,
@@ -840,10 +848,6 @@ public sealed class CommunityViewModelTests
             throw new NotSupportedException();
         }
 
-        public ClientResult<bool> RevokeDeviceTrust(string sessionToken)
-        {
-            throw new NotSupportedException();
-        }
 
         public ClientResult<bool> RegisterAccount(AccountRegistration registration)
         {

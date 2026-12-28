@@ -40,6 +40,11 @@ public sealed class LobbyGameOperations
         return _state.ReadLatestActivity(matchId);
     }
 
+    internal bool HasResultExpired(Guid matchId)
+    {
+        return _activation.HasResultExpired(matchId);
+    }
+
     public long? ReadExpelledRevision(Guid matchId, Guid playerId)
     {
         return _state.ReadExpelledRevision(matchId, playerId);

@@ -136,7 +136,7 @@ public sealed partial class MatchViewModel
 
     private bool CanSendChat()
     {
-        return _chatClient is not null && !NeedsReconnect && !MatchUnavailable && !_isLeavingMatch
+        return _chatClient is not null && !IsReconnectRequired && !IsMatchUnavailable && !_isLeavingMatch
             && !IsExitConfirmationOpen && !_isSendingChat && _draftValidation.IsValid
             && _turn is { EndReason: MatchEndReason.None, DeadlineUtc: not null } && HasChatMembership();
     }

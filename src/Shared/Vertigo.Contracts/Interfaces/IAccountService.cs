@@ -28,10 +28,6 @@ public interface IAccountService
 
     [OperationContract]
     [FaultContract(typeof(ServiceFault))]
-    bool RevokeDeviceTrust(string sessionToken);
-
-    [OperationContract]
-    [FaultContract(typeof(ServiceFault))]
     AccountSecurityStatus GetAccountSecurity(string sessionToken);
 
     [OperationContract]

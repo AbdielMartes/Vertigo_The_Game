@@ -26,6 +26,21 @@ public sealed class ActiveServerConnection : IClientTransportSource
     private ServerConnectionChange? _change;
     private int _calls;
     private int _access;
+    private long _transportRevision;
+    private bool _supervisesTransport;
+
+    public event EventHandler? TransportOutageObserved;
+
+    public FailureKind TransportFailure
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _transportAvailability.Failure;
+            }
+        }
+    }
 
     public ServerDestination? Destination
     {
@@ -104,7 +119,10 @@ public sealed class ActiveServerConnection : IClientTransportSource
 
             long? generation = ValidateOperation(sessionToken);
             _calls++;
-            return new TransportOperation(_current, ReleaseCall, generation) { Owner = this };
+            return new TransportOperation(_current, ReleaseCall, generation)
+            {
+                Owner = this, TransportRevision = _transportRevision
+            };
         }
     }
 
@@ -119,13 +137,82 @@ public sealed class ActiveServerConnection : IClientTransportSource
         }
     }
 
-    public void InvalidateVerification(TransportOperation operation)
+    public void StartTransportSupervision()
     {
         lock (_sync)
         {
-            if (_change is null && ReferenceEquals(_current, operation.Transport) && !_sessions.IsAuthenticated)
+            _supervisesTransport = true;
+        }
+    }
+
+    public void CheckTransport(CancellationToken cancellation)
+    {
+        ClientNetTcpTransport? transport;
+        long revision;
+        lock (_sync)
+        {
+            transport = _current;
+            if (transport is null || _change is not null || _transportAvailability.IsChecking)
             {
-                _current = null;
+                return;
+            }
+
+            _transportAvailability.IsChecking = true;
+            revision = _transportRevision;
+        }
+
+        CheckTransport(transport, revision, cancellation);
+    }
+
+    private void CheckTransport(ClientNetTcpTransport transport, long revision, CancellationToken cancellation)
+    {
+        FailureKind? failure = null;
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            ClientResult<bool> result = _probe.Check(transport, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            failure = result.IsSuccess
+                ? (result.Value ? FailureKind.None : FailureKind.ProtocolFailure)
+                : result.Failure;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            failure = CommunicationFailureClassifier.Classify(ex);
+            if (failure == FailureKind.Unexpected)
+            {
+                ClientDiagnostics.Log.RecordUnexpectedFailure(nameof(CheckTransport), ex);
+            }
+        }
+        finally
+        {
+            CompleteTransportCheck(transport, revision, cancellation.IsCancellationRequested ? null : failure);
+        }
+    }
+
+    private void CompleteTransportCheck(ClientNetTcpTransport transport, long revision, FailureKind? failure)
+    {
+        lock (_sync)
+        {
+            if (!ReferenceEquals(transport, _current))
+            {
+                return;
+            }
+
+            _transportAvailability.IsChecking = false;
+            if (failure is { } outcome && _change is null && revision == _transportRevision)
+            {
+                if (outcome == FailureKind.None)
+                {
+                    _transportRevision++;
+                }
+
+                if (outcome != _transportAvailability.Failure)
+                {
+                    _transportAvailability.Failure = outcome;
+                    string state = outcome == FailureKind.None ? "Available" : outcome.ToString();
+                    ClientDiagnostics.Log.ChannelChanged(_transportAvailability.Name, state);
+                }
             }
         }
     }
@@ -140,6 +227,7 @@ public sealed class ActiveServerConnection : IClientTransportSource
             }
 
             _current = transport;
+            _transportRevision++;
             _transportAvailability.Reset();
             _databaseAvailability.Reset();
         }
@@ -177,6 +265,7 @@ public sealed class ActiveServerConnection : IClientTransportSource
 
     internal void ObserveFailure(TransportOperation lease, FailureKind failure, bool isDuplex)
     {
+        bool wasTransportOutageObserved = false;
         lock (_sync)
         {
             if (!ReferenceEquals(lease.Transport, _current))
@@ -188,10 +277,16 @@ public sealed class ActiveServerConnection : IClientTransportSource
             {
                 ConfirmOutage(_databaseAvailability, failure);
             }
-            else if (!isDuplex && failure == FailureKind.ServerUnreachable)
+            else if (!isDuplex && failure == FailureKind.ServerUnreachable
+                && lease.TransportRevision == _transportRevision)
             {
-                ConfirmOutage(_transportAvailability, failure);
+                wasTransportOutageObserved = ConfirmOutage(_transportAvailability, failure);
             }
+        }
+
+        if (wasTransportOutageObserved)
+        {
+            TransportOutageObserved?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -207,7 +302,8 @@ public sealed class ActiveServerConnection : IClientTransportSource
                 return;
             }
 
-            if (state.IsChecking || _clock.GetUtcNow() < state.RetryAfter)
+            if (state.IsChecking || _clock.GetUtcNow() < state.RetryAfter
+                || (state == _transportAvailability && _supervisesTransport))
             {
                 throw new ConfirmedOutage(previous);
             }
@@ -215,12 +311,6 @@ public sealed class ActiveServerConnection : IClientTransportSource
             state.IsChecking = true;
         }
 
-        CompleteAvailabilityCheck(lease, state, probe, previous);
-    }
-
-    private void CompleteAvailabilityCheck(TransportOperation lease, Availability state,
-        Func<IClientNetTcpTransport, ClientResult<bool>> probe, FailureKind previous)
-    {
         FailureKind remaining = previous;
         try
         {
@@ -242,6 +332,7 @@ public sealed class ActiveServerConnection : IClientTransportSource
 
     private void UpdateAvailability(TransportOperation lease, Availability state, FailureKind remaining)
     {
+        bool wasTransportOutageObserved = false;
         lock (_sync)
         {
             if (!ReferenceEquals(lease.Transport, _current))
@@ -262,11 +353,16 @@ public sealed class ActiveServerConnection : IClientTransportSource
                 {
                     state.Failure = remaining;
                 }
-                else if (IsConnectionFailure(remaining))
+                else if (IsConnectionFailure(remaining) && lease.TransportRevision == _transportRevision)
                 {
-                    ConfirmOutage(_transportAvailability, remaining);
+                    wasTransportOutageObserved = ConfirmOutage(_transportAvailability, remaining);
                 }
             }
+        }
+
+        if (wasTransportOutageObserved)
+        {
+            TransportOutageObserved?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -276,14 +372,22 @@ public sealed class ActiveServerConnection : IClientTransportSource
             or FailureKind.ServerIdentityFailure or FailureKind.ConfigurationFailure;
     }
 
-    private void ConfirmOutage(Availability state, FailureKind failure)
+    private bool ConfirmOutage(Availability state, FailureKind failure)
     {
-        if (state.Failure == FailureKind.None)
+        bool observed = state.Failure == FailureKind.None;
+        if (observed)
         {
+            if (state == _transportAvailability)
+            {
+                _transportRevision++;
+            }
+
             state.Failure = failure;
             state.RetryAfter = _clock.GetUtcNow() + AvailabilityRetryInterval;
             ClientDiagnostics.Log.ChannelChanged(state.Name, failure.ToString());
         }
+
+        return observed;
     }
 
     internal sealed class ConfirmedOutage(FailureKind failure) : Exception
@@ -322,7 +426,7 @@ public sealed class ActiveServerConnection : IClientTransportSource
                 && CanResumeOn(current.Destination, resumptionToken))
             {
                 _access++;
-                reservation = new TransportOperation(current, ReleaseAccess);
+                reservation = new TransportOperation(current, ReleaseAccess) { TransportRevision = _transportRevision };
             }
         }
 

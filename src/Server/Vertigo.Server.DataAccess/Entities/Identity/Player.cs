@@ -14,6 +14,7 @@ public class Player
     public bool IsEmailVerified { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? LastLoginAt { get; set; }
+    public DateTimeOffset? LastSignInVerifiedAtUtc { get; set; }
 
     public PlayerStats? Stats { get; set; }
     public ICollection<SessionToken> SessionTokens { get; set; } = new List<SessionToken>();

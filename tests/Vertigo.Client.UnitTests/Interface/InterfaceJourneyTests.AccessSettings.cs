@@ -15,22 +15,23 @@ namespace Vertigo.Client.UnitTests.Interface;
 
 public sealed partial class InterfaceJourneyTests
 {
+    public static TheoryData<string, bool, bool> AccessWindowModes => new()
+    {
+        { "es", false, false }, { "es", false, true },
+        { "en", false, false }, { "en", false, true },
+        { "en", true, false }, { "en", true, true },
+        { "es", true, false }, { "es", true, true }
+    };
+
     [Theory]
-    [InlineData("es", 1280, 720, false)]
-    [InlineData("es", 1280, 720, true)]
-    [InlineData("en", 1280, 720, false)]
-    [InlineData("en", 1280, 720, true)]
-    [InlineData("en", 1024, 650, false)]
-    [InlineData("en", 1024, 650, true)]
-    [InlineData("es", 1024, 650, false)]
-    [InlineData("es", 1024, 650, true)]
+    [MemberData(nameof(AccessWindowModes))]
     public async Task OpenAccessSettings_GivenLanguageAndWindowMode_FitsAllControls(
-        string language, int width, int height, bool fullScreen)
+        string language, bool compact, bool fullScreen)
     {
         (bool Fits, string Details) result = await ReadAsync(ui =>
         {
-            ui.Window.Width = width;
-            ui.Window.Height = height;
+            ui.Window.Width = compact ? 1024 : 1280;
+            ui.Window.Height = compact ? 650 : 720;
             ui.Settings.IsFullScreen = fullScreen;
             ui.Layout();
             Control menu = OpenAccessSettings(ui);
@@ -201,8 +202,11 @@ public sealed partial class InterfaceJourneyTests
         try
         {
             JsonUserSettingsStore store = new(Path.Combine(directory.FullName, "settings.json"));
-            UserSettings expected = new() { ServerHost = "vertigo.example", ServerPort = 9001 };
-            _ = store.TrySave(expected with { Audio = new AudioPreferences { MusicVolume = 1 } });
+            UserSettings expected = new() { Language = "en", ServerHost = "vertigo.example", ServerPort = 9001 };
+            _ = store.TrySave(expected with
+            {
+                Audio = new AudioPreferences { MusicVolume = 1, EffectsVolume = 2, NotificationVolume = 3 }
+            });
 
             UserSettings actual = await ReadAsync(ui =>
             {

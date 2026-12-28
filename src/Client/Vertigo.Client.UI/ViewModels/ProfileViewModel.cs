@@ -66,13 +66,14 @@ public sealed partial class ProfileViewModel : ViewModelBase, INavigationAware
     public string SaveText => _ui.Services.Text.Get("Profile.Save");
     public string CancelText => _ui.Services.Text.Get("Profile.Cancel");
 
-    public bool ShowStatistics => _target.HasValue || IsOwnRegisteredProfile;
+    public bool AreStatisticsVisible => _target.HasValue || IsOwnRegisteredProfile;
     private bool IsOwnRegisteredProfile => _profile.RegisteredGeneration is not null
         && (!_target.HasValue || _target.Value.PlayerId == _profile.PlayerId);
     public bool CanShowEdit => IsOwnRegisteredProfile && !IsEditing;
     public bool IsRecordAvailable => _record is not null;
     public string Username => _target.HasValue && !IsOwnRegisteredProfile ? _publicUsername : _profile.Username;
-    public string AccountType => _ui.Services.Text.Get(ShowStatistics ? "Home.RegisteredAccount" : "Home.GuestAccount");
+    public string AccountType => _ui.Services.Text.Get(AreStatisticsVisible
+        ? "Home.RegisteredAccount" : "Home.GuestAccount");
     public IImage? Avatar
     {
         get
@@ -242,7 +243,7 @@ public sealed partial class ProfileViewModel : ViewModelBase, INavigationAware
         _target = _ui.TakeProfile();
         _publicUsername = string.Empty;
         _record = null;
-        RecordStatus = ShowStatistics ? _ui.Services.Text.Get("Profile.Loading") : string.Empty;
+        RecordStatus = AreStatisticsVisible ? _ui.Services.Text.Get("Profile.Loading") : string.Empty;
         OnPropertyChanged(nameof(HeadingText));
         OnPropertyChanged(nameof(BackText));
         OnPropertyChanged(nameof(MatchesPlayedText));
@@ -262,11 +263,11 @@ public sealed partial class ProfileViewModel : ViewModelBase, INavigationAware
         OnPropertyChanged(nameof(CancelText));
         OnPropertyChanged(nameof(Username));
         OnPropertyChanged(nameof(AccountType));
-        OnPropertyChanged(nameof(ShowStatistics));
+        OnPropertyChanged(nameof(AreStatisticsVisible));
         OnPropertyChanged(nameof(CanShowEdit));
         NotifyRecordChanged();
         int generation = ++_generation;
-        if (_profile.Generation is { } session && ShowStatistics)
+        if (_profile.Generation is { } session && AreStatisticsVisible)
         {
             _ = _target is { } target
                 ? LoadPublicRecordAsync(session, target.PlayerId, generation)

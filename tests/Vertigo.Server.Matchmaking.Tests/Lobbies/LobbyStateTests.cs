@@ -60,8 +60,6 @@ public sealed class LobbyStateTests
         ArgumentOutOfRangeException error = (ArgumentOutOfRangeException)(Record.Exception(() =>
             new LobbyState(settings)))!;
 
-        _ = nameof(settings);
-
         Assert.Contains("MaxPlayers must be between 2 and 6.", error.Message);
     }
 

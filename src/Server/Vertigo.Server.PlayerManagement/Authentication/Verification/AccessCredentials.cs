@@ -48,10 +48,6 @@ public sealed class AccessCredentials
         return _keys.AccessBinding(player);
     }
 
-    internal string DeviceKey(string credential)
-    {
-        return _keys.DeviceKey(credential);
-    }
 
     internal Player RequireCurrentPlayer(VerifiedAccessTransaction database, PendingAccess pending)
     {

@@ -19,12 +19,12 @@ public sealed partial class MatchViewModel
     public bool HasHiddenExpulsionPrompts => _hiddenBallots.Count > 0;
     public string ShowExpulsionPromptsText => _text.Get("Match.Expulsion.Show");
     public string ExpelledByVoteText => _text.Get("Match.Expulsion.Removed");
-    public bool WasExpelledByVote => _session?.PlayerId is Guid playerId
+    public bool IsExpelledByVote => _session?.PlayerId is Guid playerId
         && _presence.ExpelledByVote.Contains(playerId);
 
     private bool CanSubmitExpulsion()
     {
-        return _hasCurrentHand && !NeedsReconnect && !MatchUnavailable && !IsLoadingBoard
+        return _hasCurrentHand && !IsReconnectRequired && !IsMatchUnavailable && !IsLoadingBoard
             && !_isSubmittingTurn && !_isLeavingMatch && !IsExitConfirmationOpen
             && _turnClock.GetRemainingSeconds() is > 0;
     }

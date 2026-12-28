@@ -41,6 +41,8 @@ internal static class LobbyMatchFault
                 (ServiceErrorCodes.MatchInvalidVoteTarget, ServiceMessageKeys.MatchInvalidVoteTarget),
             MatchExpulsionVoteResult.TooFewPlayers =>
                 (ServiceErrorCodes.MatchTooFewPlayersToVote, ServiceMessageKeys.MatchTooFewPlayersToVote),
+            MatchExpulsionVoteResult.Cooldown =>
+                (ServiceErrorCodes.MatchVoteCooldown, ServiceMessageKeys.MatchVoteCooldown),
             MatchExpulsionVoteResult.AlreadyVoted =>
                 (ServiceErrorCodes.MatchAlreadyVoted, ServiceMessageKeys.MatchAlreadyVoted),
             MatchExpulsionVoteResult.StaleVotingRevision =>

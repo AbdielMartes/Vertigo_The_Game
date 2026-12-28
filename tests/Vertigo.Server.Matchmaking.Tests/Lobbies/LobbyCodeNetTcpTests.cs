@@ -61,10 +61,10 @@ public sealed class LobbyCodeNetTcpTests
     }
 
     [Theory]
-    [InlineData("missing", ServiceErrorCodes.LobbyNotFound)]
-    [InlineData("deleted", ServiceErrorCodes.LobbyNotFound)]
-    [InlineData("full", ServiceErrorCodes.LobbyFull)]
-    [InlineData("started", ServiceErrorCodes.LobbyAlreadyStarted)]
+    [InlineData("missing", "LOBBY_NOT_FOUND")]
+    [InlineData("deleted", "LOBBY_NOT_FOUND")]
+    [InlineData("full", "LOBBY_FULL")]
+    [InlineData("started", "LOBBY_ALREADY_STARTED")]
     [InlineData("blocked", ServiceErrorCodes.LobbyEntryNotAllowed)]
     [InlineData("invalid-session", ServiceErrorCodes.Unauthorized)]
     [InlineData("already-in-lobby", ServiceErrorCodes.PlayerAlreadyInLobby)]

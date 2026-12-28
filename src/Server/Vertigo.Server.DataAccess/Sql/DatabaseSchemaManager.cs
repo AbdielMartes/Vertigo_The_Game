@@ -10,11 +10,12 @@ namespace Vertigo.Server.DataAccess.Sql;
 
 public static class DatabaseSchemaManager
 {
-    private const int RuntimeMigrationCount = 4;
+    private const int RuntimeMigrationCount = 5;
     private const string PreparationConnectionKey = "DatabaseSchema:PreparationConnectionString";
     private const string EmailVerificationMigration = "20261203060623_EmailVerificationChallenges";
     private const string AccountSecurityMigration = "20261203075028_AccountSecurityChanges";
     private const string VerifiedAccessMigration = "20261203070720_VerifiedAccountAccess";
+    private const string SignInVerificationMigration = "20261220060239_AccountSignInVerification";
     private const string InitialMigration = "20261201081210_InitialVertigoSchema";
 
     private const string RuntimeSchemaQuery = """
@@ -41,13 +42,11 @@ public static class DatabaseSchemaManager
             AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'UPDATE') = 1
             AND HAS_PERMS_BY_NAME(N'dbo.EmailVerificationChallenges', N'OBJECT', N'DELETE') = 1
             AND COL_LENGTH(N'dbo.PendingAccess', N'SecurityBinding') = 32
-            AND COL_LENGTH(N'dbo.TrustedDevices', N'CredentialKey') = 64
+            AND COL_LENGTH(N'dbo.Players', N'LastSignInVerifiedAtUtc') = 10
+            AND HAS_PERMS_BY_NAME(N'dbo.Players', N'OBJECT', N'UPDATE', N'LastSignInVerifiedAtUtc', N'COLUMN') = 1
             AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'SELECT') = 1
             AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'INSERT') = 1
             AND HAS_PERMS_BY_NAME(N'dbo.PendingAccess', N'OBJECT', N'DELETE') = 1
-            AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'SELECT') = 1
-            AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'INSERT') = 1
-            AND HAS_PERMS_BY_NAME(N'dbo.TrustedDevices', N'OBJECT', N'DELETE') = 1
             AND COL_LENGTH(N'dbo.PendingSecurityChanges', N'SecurityBinding') = 32
             AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'SELECT') = 1
             AND HAS_PERMS_BY_NAME(N'dbo.PendingSecurityChanges', N'OBJECT', N'INSERT') = 1
@@ -66,7 +65,7 @@ public static class DatabaseSchemaManager
         try
         {
             database.Database.Migrate();
-            InspectExistingSchema(database, InitialSchema.InspectWithSecurityChanges());
+            InspectExistingSchema(database, InitialSchema.InspectWithSignInVerification());
             RuntimeDatabasePrincipal.Provision(preparation, identity);
         }
         catch (SqlException ex) when (ex.Number is 51033 or 51034 or 51035)
@@ -132,7 +131,8 @@ public static class DatabaseSchemaManager
             IF @ShapeReady = 1
             BEGIN
                 SELECT CAST(CASE WHEN COUNT(*) = @ExpectedCount
-                    AND COUNT(CASE WHEN MigrationId IN (@Initial, @Email, @Verified, @Security) THEN 1 END)
+                    AND COUNT(CASE WHEN MigrationId IN (@Initial, @Email, @Verified, @Security, @SignIn)
+                        THEN 1 END)
                         = @ExpectedCount THEN 1 ELSE 0 END AS bit)
                 FROM dbo.__EFMigrationsHistory;
             END
@@ -144,6 +144,7 @@ public static class DatabaseSchemaManager
         command.Parameters.AddWithValue("@Email", EmailVerificationMigration);
         command.Parameters.AddWithValue("@Verified", VerifiedAccessMigration);
         command.Parameters.AddWithValue("@Security", AccountSecurityMigration);
+        command.Parameters.AddWithValue("@SignIn", SignInVerificationMigration);
         command.CommandTimeout = (int)timeout.TotalSeconds;
         return await command.ExecuteScalarAsync(cancellationToken) is true;
     }
@@ -217,6 +218,10 @@ public static class DatabaseSchemaManager
             else if (applied[^1] == AccountSecurityMigration)
             {
                 InspectExistingSchema(database, InitialSchema.InspectWithSecurityChanges());
+            }
+            else if (applied[^1] == SignInVerificationMigration)
+            {
+                InspectExistingSchema(database, InitialSchema.InspectWithSignInVerification());
             }
         }
     }

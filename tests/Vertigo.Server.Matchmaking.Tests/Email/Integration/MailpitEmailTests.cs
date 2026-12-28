@@ -5,7 +5,9 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MimeKit;
+using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Proxies;
+using Vertigo.Client.Networking.Sessions;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.CrossCutting.Email.Models;
@@ -26,7 +28,7 @@ using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Email.Integration;
 
-public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence) :
+public sealed partial class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence) :
     IClassFixture<MailpitEmailTests.JourneyEvidence>
 {
     private const string MailpitHttpAddress = "http://127.0.0.1:8025";
@@ -75,20 +77,33 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         using JsonDocument stored = ReadCaptured(mailpit, message.Recipient, deadline.Token);
         MimeMessage mime = ReadMimeMessage(mailpit, stored.RootElement, deadline.Token);
         CapturedEmail actual = CaptureEmail(stored.RootElement, mime);
-        CapturedEmail expected = new(SenderAddress, SenderName, message.Recipient, message.Content.Subject,
-            Normalize(content.PlainText), Normalize(content.Html), EmailContent.BrandIllustrationContentId,
-            true, true, true, culture.TwoLetterISOLanguageName, isNotice ? null : SampleCode,
-            isNotice ? null : language == "es-MX" ? "vence en 7 min" : "expires 7 min");
+        string? expiryText = null;
+        if (!isNotice)
+        {
+            expiryText = language == "es-MX" ? "vence en 7 min" : "expires 7 min";
+        }
+
+        CapturedEmail expected = new()
+        {
+            Sender = SenderAddress, Name = SenderName, Recipient = message.Recipient, Subject = message.Content.Subject,
+            PlainText = Normalize(content.PlainText), Html = Normalize(content.Html),
+            Illustration = EmailContent.BrandIllustrationContentId,
+            UsesInlineSource = true, HasNoRemoteSource = true, HasValidCodeMarkup = true,
+            Language = culture.TwoLetterISOLanguageName, Code = isNotice ? null : SampleCode, Expiry = expiryText
+        };
 
         Assert.Equal(expected, actual);
     }
 
     [MailpitTheory(requiresSql: true)]
-    [InlineData("es-MX", EmailVerificationPurpose.SignIn, "Verifica tu inicio de sesión", "vence en 5 min")]
-    [InlineData("en-US", EmailVerificationPurpose.NewEmail, "Verify your new email address", "expires 5 min")]
+    [InlineData("es-MX", EmailVerificationPurpose.SignIn)]
+    [InlineData("en-US", EmailVerificationPurpose.NewEmail)]
     public void Request_WithMailpit_DeliversConsumableLocalizedChallenge(string language,
-        EmailVerificationPurpose purpose, string subject, string expiry)
+        EmailVerificationPurpose purpose)
     {
+        (string Subject, string Expiry) wording = language == "es-MX"
+            ? ("Verifica tu inicio de sesión", "vence en 5 min")
+            : ("Verify your new email address", "expires 5 min");
         using VerificationTestFixture fixture = new();
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
         using HttpClient mailpit = new() { BaseAddress = new Uri(MailpitHttpAddress) };
@@ -101,28 +116,27 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         string plain = GetString(stored, "Text");
         string html = GetString(stored, "HTML");
         string code = ReadCode(plain);
-        VerificationDelivery actual = new(GetRecipient(stored), GetString(stored, "Subject"),
-            ContainsInBothBodies(plain, html, expiry), html.Contains(code, StringComparison.Ordinal),
+        VerificationDelivery actual = new((GetRecipient(stored), GetString(stored, "Subject")),
+            (ContainsInBothBodies(plain, html, wording.Expiry), html.Contains(code, StringComparison.Ordinal)),
             service.Verify(id, intent, code).Outcome);
 
-        Assert.Equal(new VerificationDelivery(intent.Recipient, subject, true, true, EmailVerificationOutcome.Verified),
-            actual);
+        Assert.Equal(new VerificationDelivery((intent.Recipient, wording.Subject), (true, true),
+            EmailVerificationOutcome.Verified), actual);
     }
 
     [MailpitTheory(requiresSql: true)]
     [InlineData("AccountRegistered")]
     [InlineData("VerifiedSessionResumable")]
-    [InlineData("AnonymousTrustRevocationRejected")]
     [InlineData("SessionDiscarded")]
-    [InlineData("TrustedDeviceSignsIn")]
-    [InlineData("ExpiredDeviceRequiresCancellableChallenge")]
+    [InlineData("VerifiedAccountSignsIn")]
+    [InlineData("ClientClockCannotExtendVerification")]
+    [InlineData("ValidSessionResumesAfterVerificationExpiry")]
+    [InlineData("ExpiredVerificationRequiresCancellableChallenge")]
     [InlineData("PasswordRequiresVerification")]
     [InlineData("PasswordChangeConfirmed")]
     [InlineData("PasswordChangeRevokesSession")]
     [InlineData("OldPasswordRejected")]
-    [InlineData("OldDeviceTrustRequiresChallenge")]
-    [InlineData("DeviceTrustRevoked")]
-    [InlineData("RevokingTrustPreservesSession")]
+    [InlineData("PasswordChangeRequiresNewVerification")]
     [InlineData("HistoricalAccountVerified")]
     [InlineData("GuestSessionAvailable")]
     [InlineData("ChallengeIdsCannotResumeSession")]
@@ -175,24 +189,27 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         AccountRegistration registration = NewRegistration();
 
         checks.Add("AccountRegistered", access.Register(registration));
-        SignInStep registered = access.VerifySignIn(registration, trust: true);
+        SignInStep registered = access.VerifySignIn(registration);
         UserSession session = TestValue.Require(registered.Session);
-        string trust = TestValue.Require(registered.DeviceCredential);
         checks.Add("VerifiedSessionResumable", access.Auth.ResumeSession(session.Token).IsSuccess);
-        checks.Add("AnonymousTrustRevocationRejected",
-            !access.Accounts.RevokeDeviceTrust(Guid.NewGuid().ToString("N")).IsSuccess);
         checks.Add("SessionDiscarded", access.Auth.DiscardSession(session.Token).Value);
-        checks.Add("TrustedDeviceSignsIn", access.Auth.BeginSignIn(Credentials(registration, trust)).Value?.Session
-            is not null);
+        clock.Advance(TimeSpan.FromDays(2));
+        VerificationTestClock clientClock = new(clock.GetUtcNow() + TimeSpan.FromDays(6));
+        SessionCoordinator other = new(access.Auth, new PlayerSession(clientClock));
+        SignInStep? repeated = other.BeginSignIn(Credentials(registration)).Value;
+        checks.Add("VerifiedAccountSignsIn", repeated?.Session is not null);
 
-        clock.Advance(TimeSpan.FromDays(7));
-        AccessChallenge expired = TestValue.Require(access.Auth.BeginSignIn(
-            Credentials(registration, trust)).Value?.Challenge);
-        checks.Add("ExpiredDeviceRequiresCancellableChallenge", access.Auth.CancelAccess(expired.OperationId).Value);
+        clock.Advance(TimeSpan.FromDays(5));
+        UserSession later = TestValue.Require(repeated?.Session);
+        checks.Add("ValidSessionResumesAfterVerificationExpiry", access.Auth.ResumeSession(later.Token).IsSuccess);
+        clientClock.Advance(TimeSpan.FromDays(-10));
+        AccessChallenge? expired = other.BeginSignIn(Credentials(registration)).Value?.Challenge;
+        checks.Add("ClientClockCannotExtendVerification", expired is not null);
+        checks.Add("ExpiredVerificationRequiresCancellableChallenge",
+            access.Auth.CancelAccess(TestValue.Require(expired).OperationId).Value);
         clock.Advance(TimeSpan.FromMinutes(1));
-        SignInStep renewed = access.VerifySignIn(registration, trust: true);
+        SignInStep renewed = access.VerifySignIn(registration);
         UserSession authorized = TestValue.Require(renewed.Session);
-        string newTrust = TestValue.Require(renewed.DeviceCredential);
         string password = NewRegistration().Password;
         PasswordChange change = new()
         {
@@ -206,19 +223,17 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         checks.Add("PasswordChangeConfirmed", access.Confirm(passwordChallenge, registration.Email,
             authorized.Token).Stage == AccountSecurityStage.Completed);
         checks.Add("PasswordChangeRevokesSession", !access.Auth.ResumeSession(authorized.Token).IsSuccess);
-        checks.Add("OldPasswordRejected", access.Auth.BeginSignIn(Credentials(registration, newTrust)).ErrorCode
+        checks.Add("OldPasswordRejected", access.Auth.BeginSignIn(Credentials(registration)).ErrorCode
             == ServiceErrorCodes.InvalidCredentials);
         clock.Advance(TimeSpan.FromMinutes(1));
         registration.Password = password;
-        checks.Add("OldDeviceTrustRequiresChallenge", access.Auth.BeginSignIn(Credentials(registration, newTrust))
+        checks.Add("PasswordChangeRequiresNewVerification", access.Auth.BeginSignIn(Credentials(registration))
             .Value?.Challenge is not null);
 
         AccountRegistration historical = NewRegistration();
         SeedHistorical(database, historical);
-        SignInStep historicalAccess = access.VerifySignIn(historical, trust: true);
+        SignInStep historicalAccess = access.VerifySignIn(historical);
         UserSession verified = TestValue.Require(historicalAccess.Session);
-        checks.Add("DeviceTrustRevoked", access.Accounts.RevokeDeviceTrust(verified.Token).Value);
-        checks.Add("RevokingTrustPreservesSession", access.Auth.ResumeSession(verified.Token).IsSuccess);
         using VertigoDatabaseContext persisted = database.Open(runtime: true);
         checks.Add("HistoricalAccountVerified", persisted.Players.AsNoTracking().Single(player => player.PlayerId
             == verified.PlayerId).IsEmailVerified);
@@ -239,14 +254,12 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         AccessNetworkFixture access = new(host, mailpit);
         AccountRegistration account = NewRegistration();
         checks.Add("AccountRegistered", access.Register(account));
-        SignInStep signIn = access.VerifySignIn(account, trust: true);
+        SignInStep signIn = access.VerifySignIn(account);
         UserSession first = TestValue.Require(signIn.Session);
         Guid friend = SeedRelationships(database, first.PlayerId);
-        string trusted = TestValue.Require(signIn.DeviceCredential);
-        UserSession second = TestValue.Require(access.Auth.BeginSignIn(Credentials(account,
-            trusted)).Value?.Session);
+        UserSession second = TestValue.Require(access.Auth.BeginSignIn(Credentials(account)).Value?.Session);
         string oldAddress = account.Email;
-        ReadPasswordChange(access, account, first.Token, checks);
+        ReadPasswordChange(access, (account, first.Token), checks);
 
         checks.Add("FirstSessionRevoked", !access.Auth.ResumeSession(first.Token).IsSuccess);
         checks.Add("SecondSessionRevoked", !access.Auth.ResumeSession(second.Token).IsSuccess);
@@ -254,17 +267,17 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
             { Username = account.Username }, second.Token).IsSuccess);
         checks.Add("PasswordNotice", access.LatestSubject(oldAddress) == "Your password was changed");
         clock.Advance(TimeSpan.FromMinutes(1));
-        SignInStep afterPassword = access.VerifySignIn(account, trust: true);
+        SignInStep afterPassword = access.VerifySignIn(account);
         UserSession third = TestValue.Require(afterPassword.Session);
         string newAddress = NewRegistration().Email;
-        ReadEmailChange(access, account, (third.Token, newAddress), checks);
+        ReadEmailChange(access, (account, third.Token, newAddress), checks);
 
         checks.Add("EmailChangeRevokesSession", !access.Auth.ResumeSession(third.Token).IsSuccess);
         checks.Add("OldEmailNotice", access.LatestSubject(oldAddress) == "Your email address was changed");
         checks.Add("NewEmailNotice", access.LatestSubject(newAddress) == "Your email address was changed");
         clock.Advance(TimeSpan.FromMinutes(1));
         account.Email = newAddress;
-        SignInStep afterEmail = access.VerifySignIn(account, trust: false);
+        SignInStep afterEmail = access.VerifySignIn(account);
         UserSession recovered = TestValue.Require(afterEmail.Session);
         checks.Add("EmailChangePreservesIdentity", first.PlayerId == recovered.PlayerId);
         checks.Add("NewEmailVerified", access.Accounts.GetAccountSecurity(recovered.Token).Value?.IsEmailVerified
@@ -315,7 +328,7 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
             }
 
             AccessChallenge signIn = TestValue.Require(access.Auth.BeginSignIn(Credentials(account)).Value?.Challenge);
-            before = TestValue.Require(access.CompleteSignIn(signIn, account.Email, trust: false).Session);
+            before = TestValue.Require(access.CompleteSignIn(signIn, account.Email).Session);
             AccessChallenge first = TestValue.Require(access.Accounts.BeginEmailChange(new EmailChange
             {
                 CurrentPassword = account.Password, NewEmail = updatedEmail
@@ -353,9 +366,10 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         return contact.PlayerId;
     }
 
-    private static void ReadPasswordChange(AccessNetworkFixture access, AccountRegistration account, string token,
-        Dictionary<string, bool> checks)
+    private static void ReadPasswordChange(AccessNetworkFixture access,
+        (AccountRegistration Account, string Token) actor, Dictionary<string, bool> checks)
     {
+        (AccountRegistration account, string token) = actor;
         string proposed = NewRegistration().Password;
         AccessChallenge challenge = TestValue.Require(access.Accounts.BeginPasswordChange(
             new PasswordChange
@@ -370,20 +384,21 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         account.Password = proposed;
     }
 
-    private static void ReadEmailChange(AccessNetworkFixture access, AccountRegistration account,
-        (string Token, string Address) change, Dictionary<string, bool> checks)
+    private static void ReadEmailChange(AccessNetworkFixture access,
+        (AccountRegistration Account, string Token, string Address) change, Dictionary<string, bool> checks)
     {
+        (AccountRegistration account, string token, string address) = change;
         AccountSecurityStep first = TestValue.Require(access.Accounts.BeginEmailChange(new EmailChange
         {
-            CurrentPassword = account.Password, NewEmail = change.Address, Language = "en"
-        }, change.Token).Value);
+            CurrentPassword = account.Password, NewEmail = address, Language = "en"
+        }, token).Value);
         checks.Add("StartsWithCurrentEmail", first.Stage == AccountSecurityStage.CurrentEmail);
-        checks.Add("NewAddressUncontactedBeforeApproval", access.MessageCount(change.Address) == 0);
-        AccountSecurityStep second = access.Confirm(TestValue.Require(first.Challenge), account.Email, change.Token);
+        checks.Add("NewAddressUncontactedBeforeApproval", access.MessageCount(address) == 0);
+        AccountSecurityStep second = access.Confirm(TestValue.Require(first.Challenge), account.Email, token);
         checks.Add("MovesToNewEmail", second.Stage == AccountSecurityStage.NewEmail);
-        checks.Add("NewAddressReceivesOneChallenge", access.MessageCount(change.Address) == 1);
-        checks.Add("EmailChangeConfirmed", access.Confirm(TestValue.Require(second.Challenge), change.Address,
-            change.Token).Stage == AccountSecurityStage.Completed);
+        checks.Add("NewAddressReceivesOneChallenge", access.MessageCount(address) == 1);
+        checks.Add("EmailChangeConfirmed", access.Confirm(TestValue.Require(second.Challenge), address,
+            token).Stage == AccountSecurityStage.Completed);
     }
 
     private static AccountRegistration NewRegistration()
@@ -397,9 +412,9 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         };
     }
 
-    private static LoginCredentials Credentials(AccountRegistration account, string? trust = null)
+    private static LoginCredentials Credentials(AccountRegistration account)
     {
-        return new() { Username = account.Username, Password = account.Password, DeviceCredential = trust,
+        return new() { Username = account.Username, Password = account.Password,
             Language = "en" };
     }
 
@@ -437,28 +452,28 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         internal bool Register(AccountRegistration account)
         {
             AccessChallenge challenge = TestValue.Require(Accounts.BeginRegistration(account).Value);
-            AccessConfirmation confirmation = ReadProof(challenge, account.Email, trust: false);
+            AccessConfirmation confirmation = ReadProof(challenge, account.Email);
             return Accounts.ConfirmRegistration(confirmation).Value;
         }
 
         internal bool DidChallengeResume { get; private set; }
 
-        internal SignInStep VerifySignIn(AccountRegistration account, bool trust)
+        internal SignInStep VerifySignIn(AccountRegistration account)
         {
             AccessChallenge challenge = TestValue.Require(Auth.BeginSignIn(Credentials(account)).Value?.Challenge);
             DidChallengeResume |= Auth.ResumeSession(challenge.OperationId.ToString("N")
                 + challenge.ChallengeId.ToString("N")).IsSuccess;
-            return CompleteSignIn(challenge, account.Email, trust);
+            return CompleteSignIn(challenge, account.Email);
         }
 
-        internal SignInStep CompleteSignIn(AccessChallenge challenge, string email, bool trust)
+        internal SignInStep CompleteSignIn(AccessChallenge challenge, string email)
         {
-            return TestValue.Require(Auth.ConfirmSignIn(ReadProof(challenge, email, trust)).Value);
+            return TestValue.Require(Auth.ConfirmSignIn(ReadProof(challenge, email)).Value);
         }
 
         internal AccountSecurityStep Confirm(AccessChallenge challenge, string email, string token)
         {
-            var result = Accounts.ConfirmSecurityChange(ReadProof(challenge, email, trust: false), token);
+            var result = Accounts.ConfirmSecurityChange(ReadProof(challenge, email), token);
             if (!result.IsSuccess)
             {
                 throw new InvalidOperationException($"Confirmation returned {result.Failure} {result.ErrorCode}.");
@@ -488,7 +503,7 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
             return ReadJson(_mailpit, $"/api/v1/search?query={query}", cancellationToken);
         }
 
-        private AccessConfirmation ReadProof(AccessChallenge challenge, string recipient, bool trust)
+        internal AccessConfirmation ReadProof(AccessChallenge challenge, string recipient)
         {
             using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15));
             using JsonDocument matches = Search(recipient, deadline.Token);
@@ -498,8 +513,7 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
             return new AccessConfirmation
             {
                 OperationId = challenge.OperationId, ChallengeId = challenge.ChallengeId,
-                Code = ReadCode(TestValue.Require(stored.RootElement.GetProperty("Text").GetString())),
-                    HasDeviceTrustConsent = trust
+                Code = ReadCode(TestValue.Require(stored.RootElement.GetProperty("Text").GetString()))
             };
         }
     }
@@ -555,10 +569,15 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         bool hasNoRemoteSource = !html.Contains("https://", StringComparison.OrdinalIgnoreCase)
             && !html.Contains("http://", StringComparison.OrdinalIgnoreCase);
         JsonElement from = stored.GetProperty("From");
-        return new CapturedEmail(GetString(from, "Address"), GetString(from, "Name"), GetRecipient(stored),
-            GetString(stored, "Subject"), Normalize(GetString(stored, "Text")), Normalize(GetString(stored, "HTML")),
-            illustration, usesInlineSource, hasNoRemoteSource, htmlCodeIsEmphasized && plainCodeIsSeparate,
-            language, code, expiry);
+        return new CapturedEmail
+        {
+            Sender = GetString(from, "Address"), Name = GetString(from, "Name"), Recipient = GetRecipient(stored),
+            Subject = GetString(stored, "Subject"), PlainText = Normalize(GetString(stored, "Text")),
+            Html = Normalize(GetString(stored, "HTML")), Illustration = illustration,
+            UsesInlineSource = usesInlineSource,
+            HasNoRemoteSource = hasNoRemoteSource, HasValidCodeMarkup = htmlCodeIsEmphasized && plainCodeIsSeparate,
+            Language = language, Code = code, Expiry = expiry
+        };
     }
 
     private static string? ReadIllustration(MimeEntity? body)
@@ -599,12 +618,25 @@ public sealed class MailpitEmailTests(MailpitEmailTests.JourneyEvidence evidence
         return plain.Contains(text, StringComparison.Ordinal) && html.Contains(text, StringComparison.Ordinal);
     }
 
-    private sealed record CapturedEmail(string Sender, string Name, string Recipient, string Subject,
-        string PlainText, string Html, string? Illustration, bool UsesInlineSource, bool HasNoRemoteSource,
-        bool HasValidCodeMarkup, string? Language, string? Code, string? Expiry);
+    private sealed record CapturedEmail
+    {
+        internal required string Sender { get; init; }
+        internal required string Name { get; init; }
+        internal required string Recipient { get; init; }
+        internal required string Subject { get; init; }
+        internal required string PlainText { get; init; }
+        internal required string Html { get; init; }
+        internal string? Illustration { get; init; }
+        internal bool UsesInlineSource { get; init; }
+        internal bool HasNoRemoteSource { get; init; }
+        internal bool HasValidCodeMarkup { get; init; }
+        internal string? Language { get; init; }
+        internal string? Code { get; init; }
+        internal string? Expiry { get; init; }
+    }
 
-    private sealed record VerificationDelivery(string Recipient, string Subject, bool ContainsExpiry,
-        bool ContainsCodeInHtml, EmailVerificationOutcome Outcome);
+    private sealed record VerificationDelivery((string Recipient, string Subject) Envelope,
+        (bool ContainsExpiry, bool ContainsCodeInHtml) Content, EmailVerificationOutcome Outcome);
 
     public sealed class JourneyEvidence
     {

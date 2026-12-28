@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Vertigo.Registration;
 using Vertigo.Server.DataAccess.Contexts;
-using Vertigo.Server.DataAccess.Entities.Identity;
 
 namespace Vertigo.Server.DataAccess.Access;
 
@@ -28,18 +27,6 @@ internal static class VerifiedAccessModel
                 .IsFixedLength();
             pending.Property(row => row.Language).HasMaxLength(2).IsUnicode(false);
             pending.HasIndex(row => row.ExpiresAtUtc);
-        });
-
-        modelBuilder.Entity<TrustedDevice>(trust =>
-        {
-            trust.ToTable("TrustedDevices");
-            trust.HasKey(row => new { row.PlayerId, row.CredentialKey });
-            trust.Property(row => row.CredentialKey).HasMaxLength(VertigoDatabaseContext.CredentialKeyLength)
-                .IsUnicode(false).IsFixedLength();
-            trust.Property(row => row.SecurityBinding).HasMaxLength(VertigoDatabaseContext.SecurityBindingLength)
-                .IsFixedLength();
-            trust.HasIndex(row => row.ExpiresAtUtc);
-            trust.HasOne<Player>().WithMany().HasForeignKey(row => row.PlayerId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

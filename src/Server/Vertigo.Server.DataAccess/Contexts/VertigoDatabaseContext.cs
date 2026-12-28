@@ -14,7 +14,6 @@ public class VertigoDatabaseContext : DbContext
     internal const int PasswordHashMaximumLength = 256;
     internal const int PasswordSaltMaximumLength = 128;
     internal const int SecurityBindingLength = 32;
-    internal const int CredentialKeyLength = 64;
     private const int CountryCodeLength = 2;
 
     public DbSet<Player> Players => Set<Player>();
@@ -25,7 +24,6 @@ public class VertigoDatabaseContext : DbContext
     public DbSet<EmailVerificationChallenge> EmailVerificationChallenges => Set<EmailVerificationChallenge>();
     public DbSet<PendingAccess> PendingAccess => Set<PendingAccess>();
     public DbSet<PendingSecurityChange> PendingSecurityChanges => Set<PendingSecurityChange>();
-    public DbSet<TrustedDevice> TrustedDevices => Set<TrustedDevice>();
     public DbSet<MatchHistory> MatchHistory => Set<MatchHistory>();
 
     public VertigoDatabaseContext(DbContextOptions<VertigoDatabaseContext> options) : base(options)

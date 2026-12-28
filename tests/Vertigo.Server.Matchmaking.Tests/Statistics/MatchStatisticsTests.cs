@@ -502,6 +502,43 @@ public sealed class MatchStatisticsTests
     }
 
     [Fact]
+    public async Task Record_SharedVictoryReplay_CreditsEachWinnerOnce()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        using IServiceScope scope = server.Services.CreateScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<ISessionIdentityResolver>();
+        var recorder = scope.ServiceProvider.GetRequiredService<CompletedMatchRecorder>();
+        var database = scope.ServiceProvider.GetRequiredService<VertigoDatabaseContext>();
+        DateTime expires = DateTime.UtcNow.AddMinutes(5);
+        var first = sessions.Require(server.SeedRegisteredSession(expires, false));
+        var second = sessions.Require(server.SeedRegisteredSession(expires, false));
+        CompletedMatch tie = new()
+        {
+            MatchId = Guid.NewGuid(),
+            CompletedAt = DateTime.UtcNow,
+            Rounds = 3,
+            WinningHeight = 2,
+            Players = [
+            new CompletedMatchPlayer { PlayerId = first.PlayerId, IsWinner = true, FloorsBuilt = 2,
+                HighestSkyscraper = 1 },
+            new CompletedMatchPlayer { PlayerId = second.PlayerId, IsWinner = true, FloorsBuilt = 2,
+                HighestSkyscraper = 1 }
+        ]
+        };
+
+        recorder.Record(tie, CancellationToken.None);
+        recorder.Record(tie, CancellationToken.None);
+        var saved = await database.PlayerStats.AsNoTracking().ToListAsync();
+
+        string expected = string.Join(';', new[] { first.PlayerId, second.PlayerId }
+            .Order().Select(id => (id, 1, 1, 2)));
+        Assert.Equal((expected, 1, (Guid?)null),
+            (string.Join(';', saved.OrderBy(row => row.PlayerId)
+                .Select(row => (row.PlayerId, row.MatchesPlayed, row.MatchesWon, row.TotalFloorsBuilt))),
+                await database.MatchHistory.CountAsync(), (await database.MatchHistory.SingleAsync()).WinnerId));
+    }
+
+    [Fact]
     public async Task Record_SharedVictory_MatchesGetRanking()
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();

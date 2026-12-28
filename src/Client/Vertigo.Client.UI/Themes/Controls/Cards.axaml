@@ -6,7 +6,4 @@
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusCard}"/>
         <Setter Property="Padding" Value="{DynamicResource PaddingCard}"/>
     </Style>
-    <Style Selector="Border.vertigo-card.muted">
-        <Setter Property="Background" Value="{DynamicResource ColorSurfaceMuted}"/>
-    </Style>
 </Styles>

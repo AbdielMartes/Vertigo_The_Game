@@ -23,7 +23,7 @@ using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Authentication.Verification;
 
-public sealed class VerifiedAccessTests
+public sealed partial class VerifiedAccessTests
 {
     private static readonly IPAddress Source = IPAddress.Loopback;
     private static readonly TimeSpan CheckDeadline = TimeSpan.FromSeconds(15);
@@ -640,26 +640,6 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public void SignIn_HistoricalAccount_LeavesUnsetDeviceCredential()
-    {
-        using Fixture fixture = new();
-        AccountRegistration input = Registration();
-        _ = fixture.Seed(input);
-        using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
-
-        _ = ReadFaultCode(() => service.BeginSignIn(
-            new LoginCredentials { Username = input.Username, Password = "invalid" }, Source));
-        SignInStep begin = service.BeginSignIn(Login(input), Source);
-        AccessChallenge challenge = ((AccessChallenge)begin.Challenge!);
-        _ = new SessionTokenRepository(database).GetActiveSessionToken(challenge.OperationId.ToString("N"));
-
-        SignInStep result = service.ConfirmSignIn(fixture.Proof(challenge));
-
-        Assert.Null(result.DeviceCredential);
-    }
-
-    [SqlServerFact]
     public void SignIn_HistoricalAccount_ConfirmsIsEmailVerified()
     {
         using Fixture fixture = new();
@@ -677,27 +657,6 @@ public sealed class VerifiedAccessTests
         _ = service.ConfirmSignIn(fixture.Proof(challenge));
 
         Assert.True(database.Players.AsNoTracking().Single().IsEmailVerified);
-    }
-
-    [SqlServerFact]
-    public void SignIn_HistoricalAccount_LeavesEmptyTrustedDevices()
-    {
-        using Fixture fixture = new();
-        AccountRegistration input = Registration();
-        _ = fixture.Seed(input);
-        using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
-
-        _ = ReadFaultCode(() => service.BeginSignIn(
-            new LoginCredentials { Username = input.Username, Password = "invalid" }, Source));
-        SignInStep begin = service.BeginSignIn(Login(input), Source);
-        AccessChallenge challenge = ((AccessChallenge)begin.Challenge!);
-        _ = new SessionTokenRepository(database).GetActiveSessionToken(challenge.OperationId.ToString("N"));
-
-        _ = service.ConfirmSignIn(fixture.Proof(challenge));
-        _ = database.Players.AsNoTracking().Single().IsEmailVerified;
-
-        Assert.Empty(database.TrustedDevices);
     }
 
     [SqlServerFact]
@@ -722,301 +681,232 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_ReturnsChallenge()
+    public void SignIn_JustBeforeSevenDays_IssuesSession()
     {
-        using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
-        using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
+        SignInStep step = SignInAfterVerification(TimeSpan.FromDays(7).Subtract(TimeSpan.FromTicks(1)));
 
-        AccessChallenge challenge = Assert.IsType<AccessChallenge>(service.BeginSignIn(Login(first), Source).Challenge);
+        Assert.NotNull(step.Session);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_ReturnsDeviceCredential()
+    public void SignIn_ExactlySevenDays_RequiresChallenge()
     {
-        using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
-        using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
+        SignInStep step = SignInAfterVerification(TimeSpan.FromDays(7));
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = Assert.IsType<string>(confirmed.DeviceCredential);
+        Assert.NotNull(step.Challenge);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_RejectsCredentialKey()
+    public void SignIn_AfterSevenDays_RequiresChallenge()
     {
-        using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
-        using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
+        SignInStep step = SignInAfterVerification(TimeSpan.FromDays(7).Add(TimeSpan.FromTicks(1)));
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = ((string)confirmed.DeviceCredential!);
-        var trust = database.TrustedDevices.AsNoTracking().Single();
-
-        Assert.False(secret == trust.CredentialKey);
+        Assert.NotNull(step.Challenge);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_MatchesExpiresAtUtc()
+    public void SignIn_RepeatedPasswords_DoesNotExtendVerification()
     {
         using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
         using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
+        DateTimeOffset verifiedAt = fixture.Clock.GetUtcNow();
+        fixture.VerifySignIn(database, Login(account));
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        _ = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        var trust = database.TrustedDevices.AsNoTracking().Single();
+        fixture.Clock.Advance(TimeSpan.FromDays(1));
+        fixture.Service(database).BeginSignIn(Login(account), Source);
+        fixture.Clock.Advance(TimeSpan.FromDays(5));
+        fixture.Service(database).BeginSignIn(Login(account), Source);
 
-        Assert.Equal(fixture.Clock.GetUtcNow().AddDays(7), trust.ExpiresAtUtc);
+        Assert.Equal(verifiedAt, database.Players.AsNoTracking().Single().LastSignInVerifiedAtUtc);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_ReturnsSession()
+    public void SignIn_WrongPasswordDuringValidity_LeavesVerificationDate()
     {
         using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
         using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
+        DateTimeOffset verifiedAt = fixture.Clock.GetUtcNow();
+        fixture.VerifySignIn(database, Login(account));
+        fixture.Clock.Advance(TimeSpan.FromDays(1));
+        LoginCredentials login = Login(account);
+        login.Password = StrongPassword();
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = ((string)confirmed.DeviceCredential!);
-        var trust = database.TrustedDevices.AsNoTracking().Single();
-        _ = fixture.Clock.GetUtcNow().AddDays(7);
-        LoginCredentials remembered = Login(first, secret);
+        _ = ReadFaultCode(() => fixture.Service(database).BeginSignIn(login, Source));
 
-        Assert.NotNull(service.BeginSignIn(remembered, Source).Session);
+        Assert.Equal(verifiedAt, database.Players.AsNoTracking().Single().LastSignInVerifiedAtUtc);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_ReturnsBeginSignInChallenge()
+    public void SignIn_RenewedCode_SetsNewVerificationDate()
     {
         using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
         using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
+        fixture.VerifySignIn(database, Login(account));
+        fixture.Clock.Advance(TimeSpan.FromDays(7));
+        DateTimeOffset expected = fixture.Clock.GetUtcNow();
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = ((string)confirmed.DeviceCredential!);
-        var trust = database.TrustedDevices.AsNoTracking().Single();
-        _ = fixture.Clock.GetUtcNow().AddDays(7);
-        LoginCredentials remembered = Login(first, secret);
-        _ = service.BeginSignIn(remembered, Source).Session;
+        fixture.VerifySignIn(database, Login(account));
 
-        Assert.NotNull(service.BeginSignIn(Login(second, secret), Source).Challenge);
+        Assert.Equal(expected, database.Players.AsNoTracking().Single().LastSignInVerifiedAtUtc);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_ReturnsOtherServerChallenge()
+    public void SignIn_SmtpUnavailableWithCurrentVerification_IssuesSession()
     {
         using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
         using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
+        fixture.VerifySignIn(database, Login(account));
+        FakeEmailSender failed = new()
+        {
+            Failure = new EmailDeliveryException(EmailDeliveryFailure.Authentication, 535)
+        };
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = ((string)confirmed.DeviceCredential!);
-        var trust = database.TrustedDevices.AsNoTracking().Single();
-        _ = fixture.Clock.GetUtcNow().AddDays(7);
-        LoginCredentials remembered = Login(first, secret);
-        _ = service.BeginSignIn(remembered, Source).Session;
-        _ = service.BeginSignIn(Login(second, secret), Source).Challenge;
+        SignInStep step = fixture.Service(database, sender: failed).BeginSignIn(Login(account), Source);
 
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        VerifiedAccessService otherServer = fixture.Service(database, new EmailVerificationCode(RandomNumberGenerator
-            .GetBytes(32)));
-
-        Assert.NotNull(otherServer.BeginSignIn(remembered, Source).Challenge);
+        Assert.NotNull(step.Session);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_ReturnsBeginSignInSession()
+    public void SignIn_SmtpUnavailableWithoutVerification_RejectsAccess()
     {
         using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
         using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
+        FakeEmailSender failed = new()
+        {
+            Failure = new EmailDeliveryException(EmailDeliveryFailure.Authentication, 535)
+        };
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = ((string)confirmed.DeviceCredential!);
-        var trust = database.TrustedDevices.AsNoTracking().Single();
-        _ = fixture.Clock.GetUtcNow().AddDays(7);
-        LoginCredentials remembered = Login(first, secret);
-        _ = service.BeginSignIn(remembered, Source).Session;
-        _ = service.BeginSignIn(Login(second, secret), Source).Challenge;
+        VerifiedAccessService service = fixture.Service(database, sender: failed);
 
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        VerifiedAccessService otherServer = fixture.Service(database, new EmailVerificationCode(RandomNumberGenerator
-            .GetBytes(32)));
-        _ = otherServer.BeginSignIn(remembered, Source).Challenge;
-        fixture.Clock.Advance(TimeSpan.FromDays(7) - TimeSpan.FromMinutes(1) - TimeSpan.FromTicks(1));
+        string? fault = ReadFaultCode(() => service.BeginSignIn(Login(account), Source));
 
-        Assert.NotNull(service.BeginSignIn(remembered, Source).Session);
+        Assert.Equal("AccessVerification.DeliveryFailed", fault);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_MatchesSingleExpiresAtUtc()
+    public void SignIn_SqlUnavailableDuringCredentialsCheck_DoesNotSendEmail()
     {
         using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
         using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
+        fixture.Execute("EXEC sys.sp_rename N'dbo.Players.PasswordHash', N'UnavailableHash', N'COLUMN';");
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = ((string)confirmed.DeviceCredential!);
-        var trust = database.TrustedDevices.AsNoTracking().Single();
-        _ = fixture.Clock.GetUtcNow().AddDays(7);
-        LoginCredentials remembered = Login(first, secret);
-        _ = service.BeginSignIn(remembered, Source).Session;
-        _ = service.BeginSignIn(Login(second, secret), Source).Challenge;
+        _ = ReadFaultCode(() => fixture.Service(database).BeginSignIn(Login(account), Source));
 
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        VerifiedAccessService otherServer = fixture.Service(database, new EmailVerificationCode(RandomNumberGenerator
-            .GetBytes(32)));
-        _ = otherServer.BeginSignIn(remembered, Source).Challenge;
-        fixture.Clock.Advance(TimeSpan.FromDays(7) - TimeSpan.FromMinutes(1) - TimeSpan.FromTicks(1));
-        _ = service.BeginSignIn(remembered, Source).Session;
-
-        Assert.Equal(trust.ExpiresAtUtc, database.TrustedDevices.AsNoTracking().Single().ExpiresAtUtc);
+        Assert.Empty(fixture.Mail.Messages);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_ReturnsServiceChallenge()
+    public void ConfirmSignIn_SessionWriteFails_LeavesVerificationUnset()
     {
         using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
         using VertigoDatabaseContext database = fixture.Open();
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
         VerifiedAccessService service = fixture.Service(database);
+        AccessChallenge challenge = TestValue.Require(service.BeginSignIn(Login(account), Source).Challenge);
+        AccessConfirmation proof = fixture.Proof(challenge);
+        fixture.Execute("""
+            CREATE TRIGGER dbo.RejectSignInSession ON dbo.SessionTokens INSTEAD OF INSERT AS
+                THROW 51242, 'Controlled session write failure.', 1;
+            """);
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = ((string)confirmed.DeviceCredential!);
-        var trust = database.TrustedDevices.AsNoTracking().Single();
-        _ = fixture.Clock.GetUtcNow().AddDays(7);
-        LoginCredentials remembered = Login(first, secret);
-        _ = service.BeginSignIn(remembered, Source).Session;
-        _ = service.BeginSignIn(Login(second, secret), Source).Challenge;
+        _ = ReadFaultCode(() => service.ConfirmSignIn(proof));
 
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        VerifiedAccessService otherServer = fixture.Service(database, new EmailVerificationCode(RandomNumberGenerator
-            .GetBytes(32)));
-        _ = otherServer.BeginSignIn(remembered, Source).Challenge;
-        fixture.Clock.Advance(TimeSpan.FromDays(7) - TimeSpan.FromMinutes(1) - TimeSpan.FromTicks(1));
-        _ = service.BeginSignIn(remembered, Source).Session;
-        _ = database.TrustedDevices.AsNoTracking().Single().ExpiresAtUtc;
-
-        fixture.Clock.Advance(TimeSpan.FromTicks(1));
-
-        Assert.NotNull(service.BeginSignIn(remembered, Source).Challenge);
+        Assert.Null(database.Players.AsNoTracking().Single().LastSignInVerifiedAtUtc);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_MatchesTrustedDevices()
+    public void ConfirmSignIn_SessionWriteFails_CodeRemainsUsable()
     {
         using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
         using VertigoDatabaseContext database = fixture.Open();
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
         VerifiedAccessService service = fixture.Service(database);
+        AccessChallenge challenge = TestValue.Require(service.BeginSignIn(Login(account), Source).Challenge);
+        AccessConfirmation proof = fixture.Proof(challenge);
+        fixture.Execute("""
+            CREATE TRIGGER dbo.RejectSignInSession ON dbo.SessionTokens INSTEAD OF INSERT AS
+                THROW 51242, 'Controlled session write failure.', 1;
+            """);
+        _ = ReadFaultCode(() => service.ConfirmSignIn(proof));
+        fixture.Execute("DROP TRIGGER dbo.RejectSignInSession;");
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = ((string)confirmed.DeviceCredential!);
-        var trust = database.TrustedDevices.AsNoTracking().Single();
-        _ = fixture.Clock.GetUtcNow().AddDays(7);
-        LoginCredentials remembered = Login(first, secret);
-        _ = service.BeginSignIn(remembered, Source).Session;
-        _ = service.BeginSignIn(Login(second, secret), Source).Challenge;
+        SignInStep step = service.ConfirmSignIn(proof);
 
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        VerifiedAccessService otherServer = fixture.Service(database, new EmailVerificationCode(RandomNumberGenerator
-            .GetBytes(32)));
-        _ = otherServer.BeginSignIn(remembered, Source).Challenge;
-        fixture.Clock.Advance(TimeSpan.FromDays(7) - TimeSpan.FromMinutes(1) - TimeSpan.FromTicks(1));
-        _ = service.BeginSignIn(remembered, Source).Session;
-        _ = database.TrustedDevices.AsNoTracking().Single().ExpiresAtUtc;
-
-        fixture.Clock.Advance(TimeSpan.FromTicks(1));
-        _ = service.BeginSignIn(remembered, Source).Challenge;
-
-        Assert.Equal(1, database.TrustedDevices.Count());
+        Assert.NotNull(step.Session);
     }
 
     [SqlServerFact]
-    public void SignIn_TrustAccountKeyAndExpiry_LeavesEmptyTrustedDevices()
+    public async Task SignIn_ConcurrentPasswordsDuringValidity_IssuesIndependentSessions()
     {
         using Fixture fixture = new();
-        AccountRegistration first = Registration();
-        AccountRegistration second = Registration();
-        fixture.Seed(first);
-        fixture.Seed(second);
         using VertigoDatabaseContext database = fixture.Open();
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
+        fixture.VerifySignIn(database, Login(account));
+
+        await Race(fixture, service => service.BeginSignIn(Login(account), Source));
+
+        Assert.Equal(3, database.SessionTokens.Count());
+    }
+
+    [SqlServerFact]
+    public void ConfirmSignIn_WrongCode_LeavesVerificationUnset()
+    {
+        using Fixture fixture = new();
+        using VertigoDatabaseContext database = fixture.Open();
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
         VerifiedAccessService service = fixture.Service(database);
+        AccessChallenge challenge = TestValue.Require(service.BeginSignIn(Login(account), Source).Challenge);
+        AccessConfirmation proof = fixture.Proof(challenge);
+        proof.Code = (proof.Code[0] == '0' ? "1" : "0") + proof.Code[1..];
 
-        AccessChallenge challenge = ((AccessChallenge)service.BeginSignIn(Login(first), Source).Challenge!);
-        SignInStep confirmed = service.ConfirmSignIn(fixture.Proof(challenge, trust: true));
-        string secret = ((string)confirmed.DeviceCredential!);
-        var trust = database.TrustedDevices.AsNoTracking().Single();
-        _ = fixture.Clock.GetUtcNow().AddDays(7);
-        LoginCredentials remembered = Login(first, secret);
-        _ = service.BeginSignIn(remembered, Source).Session;
-        _ = service.BeginSignIn(Login(second, secret), Source).Challenge;
+        _ = ReadFaultCode(() => service.ConfirmSignIn(proof));
 
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        VerifiedAccessService otherServer = fixture.Service(database, new EmailVerificationCode(RandomNumberGenerator
-            .GetBytes(32)));
-        _ = otherServer.BeginSignIn(remembered, Source).Challenge;
-        fixture.Clock.Advance(TimeSpan.FromDays(7) - TimeSpan.FromMinutes(1) - TimeSpan.FromTicks(1));
-        _ = service.BeginSignIn(remembered, Source).Session;
-        _ = database.TrustedDevices.AsNoTracking().Single().ExpiresAtUtc;
+        Assert.Null(database.Players.AsNoTracking().Single().LastSignInVerifiedAtUtc);
+    }
 
-        fixture.Clock.Advance(TimeSpan.FromTicks(1));
-        _ = service.BeginSignIn(remembered, Source).Challenge;
-        fixture.Records.PurgeExpired();
+    [SqlServerFact]
+    public void ConfirmSignIn_ExpiredCode_LeavesVerificationUnset()
+    {
+        using Fixture fixture = new();
+        using VertigoDatabaseContext database = fixture.Open();
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
+        VerifiedAccessService service = fixture.Service(database);
+        AccessChallenge challenge = TestValue.Require(service.BeginSignIn(Login(account), Source).Challenge);
+        AccessConfirmation proof = fixture.Proof(challenge);
+        fixture.Clock.Advance(challenge.ExpiresAtUtc - fixture.Clock.GetUtcNow());
 
-        Assert.Empty(database.TrustedDevices);
+        _ = ReadFaultCode(() => service.ConfirmSignIn(proof));
+
+        Assert.Null(database.Players.AsNoTracking().Single().LastSignInVerifiedAtUtc);
+    }
+
+    private static SignInStep SignInAfterVerification(TimeSpan elapsed)
+    {
+        using Fixture fixture = new();
+        using VertigoDatabaseContext database = fixture.Open();
+        AccountRegistration account = Registration();
+        fixture.Seed(account);
+        fixture.VerifySignIn(database, Login(account));
+        fixture.Clock.Advance(elapsed);
+        using VertigoDatabaseContext secondClientDatabase = fixture.Open();
+        return fixture.Service(secondClientDatabase).BeginSignIn(Login(account), Source);
     }
 
     [SqlServerFact]
@@ -1027,7 +917,7 @@ public sealed class VerifiedAccessTests
         fixture.Seed(input);
         using VertigoDatabaseContext database = fixture.Open();
         SignInStep start = fixture.Service(database).BeginSignIn(Login(input), Source);
-        AccessConfirmation proof = fixture.Proof(Assert.IsType<AccessChallenge>(start.Challenge), trust: true);
+        AccessConfirmation proof = fixture.Proof(Assert.IsType<AccessChallenge>(start.Challenge));
     }
 
     [SqlServerFact]
@@ -1038,7 +928,7 @@ public sealed class VerifiedAccessTests
         fixture.Seed(input);
         using VertigoDatabaseContext database = fixture.Open();
         SignInStep start = fixture.Service(database).BeginSignIn(Login(input), Source);
-        AccessConfirmation proof = fixture.Proof(((AccessChallenge)start.Challenge!), trust: true);
+        AccessConfirmation proof = fixture.Proof(((AccessChallenge)start.Challenge!));
 
         string[] outcomes = await Race(fixture, access => access.ConfirmSignIn(proof));
 
@@ -1053,7 +943,7 @@ public sealed class VerifiedAccessTests
         fixture.Seed(input);
         using VertigoDatabaseContext database = fixture.Open();
         SignInStep start = fixture.Service(database).BeginSignIn(Login(input), Source);
-        AccessConfirmation proof = fixture.Proof(((AccessChallenge)start.Challenge!), trust: true);
+        AccessConfirmation proof = fixture.Proof(((AccessChallenge)start.Challenge!));
 
         string[] outcomes = await Race(fixture, access => access.ConfirmSignIn(proof));
 
@@ -1069,7 +959,7 @@ public sealed class VerifiedAccessTests
         fixture.Seed(input);
         using VertigoDatabaseContext database = fixture.Open();
         SignInStep start = fixture.Service(database).BeginSignIn(Login(input), Source);
-        AccessConfirmation proof = fixture.Proof(((AccessChallenge)start.Challenge!), trust: true);
+        AccessConfirmation proof = fixture.Proof(((AccessChallenge)start.Challenge!));
 
         _ = await Race(fixture, access => access.ConfirmSignIn(proof));
 
@@ -1077,31 +967,18 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public async Task SignIn_ParallelConfirmations_HasOneTrustedDevices()
+    public async Task SignIn_ParallelConfirmations_SetsVerificationDate()
     {
         using Fixture fixture = new();
         AccountRegistration input = Registration();
         fixture.Seed(input);
         using VertigoDatabaseContext database = fixture.Open();
         SignInStep start = fixture.Service(database).BeginSignIn(Login(input), Source);
-        AccessConfirmation proof = fixture.Proof(((AccessChallenge)start.Challenge!), trust: true);
+        AccessConfirmation proof = fixture.Proof(((AccessChallenge)start.Challenge!));
 
         _ = await Race(fixture, access => access.ConfirmSignIn(proof));
 
-        Assert.Single(database.TrustedDevices);
-    }
-
-    [SqlServerFact]
-    public void SignIn_ChangedPassword_ReturnsDeviceCredential()
-    {
-        using Fixture fixture = new();
-        AccountRegistration input = Registration();
-        _ = fixture.Seed(input);
-        using VertigoDatabaseContext database = fixture.Open();
-        VerifiedAccessService service = fixture.Service(database);
-        SignInStep first = service.BeginSignIn(Login(input), Source);
-        string trust = Assert.IsType<string>(service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge),
-            trust: true)).DeviceCredential);
+        Assert.Equal(fixture.Clock.GetUtcNow(), database.Players.AsNoTracking().Single().LastSignInVerifiedAtUtc);
     }
 
     [SqlServerFact]
@@ -1113,11 +990,7 @@ public sealed class VerifiedAccessTests
         using VertigoDatabaseContext database = fixture.Open();
         VerifiedAccessService service = fixture.Service(database);
         SignInStep first = service.BeginSignIn(Login(input), Source);
-        string trust = ((string)service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge),
-            trust: true)).DeviceCredential!);
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        SignInStep second = service.BeginSignIn(Login(input), Source);
-        _ = fixture.Proof(TestValue.Require(second.Challenge));
+        _ = service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge)));
 
         string newPassword = StrongPassword();
         string salt = fixture.Hasher.GenerateSalt();
@@ -1127,7 +1000,7 @@ public sealed class VerifiedAccessTests
     }
 
     [SqlServerFact]
-    public void SignIn_ChangedPassword_LeavesEmptyTrustedDevices()
+    public void SignIn_ChangedPassword_ClearsVerificationDate()
     {
         using Fixture fixture = new();
         AccountRegistration input = Registration();
@@ -1135,18 +1008,14 @@ public sealed class VerifiedAccessTests
         using VertigoDatabaseContext database = fixture.Open();
         VerifiedAccessService service = fixture.Service(database);
         SignInStep first = service.BeginSignIn(Login(input), Source);
-        string trust = ((string)service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge),
-            trust: true)).DeviceCredential!);
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        SignInStep second = service.BeginSignIn(Login(input), Source);
-        _ = fixture.Proof(TestValue.Require(second.Challenge));
+        _ = service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge)));
 
         string newPassword = StrongPassword();
         string salt = fixture.Hasher.GenerateSalt();
         _ = new PlayerRepository(database).UpdatePasswordAndRevokeSessions(playerId,
             fixture.Hasher.HashPassword(newPassword, salt), salt);
 
-        Assert.Empty(database.TrustedDevices);
+        Assert.Null(database.Players.AsNoTracking().Single().LastSignInVerifiedAtUtc);
     }
 
     [SqlServerFact]
@@ -1158,11 +1027,7 @@ public sealed class VerifiedAccessTests
         using VertigoDatabaseContext database = fixture.Open();
         VerifiedAccessService service = fixture.Service(database);
         SignInStep first = service.BeginSignIn(Login(input), Source);
-        string trust = ((string)service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge),
-            trust: true)).DeviceCredential!);
-        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
-        SignInStep second = service.BeginSignIn(Login(input), Source);
-        _ = fixture.Proof(TestValue.Require(second.Challenge));
+        _ = service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge)));
 
         string newPassword = StrongPassword();
         string salt = fixture.Hasher.GenerateSalt();
@@ -1181,11 +1046,11 @@ public sealed class VerifiedAccessTests
         using VertigoDatabaseContext database = fixture.Open();
         VerifiedAccessService service = fixture.Service(database);
         SignInStep first = service.BeginSignIn(Login(input), Source);
-        string trust = ((string)service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge),
-            trust: true)).DeviceCredential!);
+        AccessConfirmation initialProof = fixture.Proof(TestValue.Require(first.Challenge));
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
         SignInStep second = service.BeginSignIn(Login(input), Source);
         AccessConfirmation stale = fixture.Proof(TestValue.Require(second.Challenge));
+        _ = service.ConfirmSignIn(initialProof);
 
         string newPassword = StrongPassword();
         string salt = fixture.Hasher.GenerateSalt();
@@ -1205,11 +1070,11 @@ public sealed class VerifiedAccessTests
         using VertigoDatabaseContext database = fixture.Open();
         VerifiedAccessService service = fixture.Service(database);
         SignInStep first = service.BeginSignIn(Login(input), Source);
-        string trust = ((string)service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge),
-            trust: true)).DeviceCredential!);
+        AccessConfirmation initialProof = fixture.Proof(TestValue.Require(first.Challenge));
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
         SignInStep second = service.BeginSignIn(Login(input), Source);
         AccessConfirmation stale = fixture.Proof(TestValue.Require(second.Challenge));
+        _ = service.ConfirmSignIn(initialProof);
 
         string newPassword = StrongPassword();
         string salt = fixture.Hasher.GenerateSalt();
@@ -1219,7 +1084,7 @@ public sealed class VerifiedAccessTests
         _ = ReadFaultCode(() => service.ConfirmSignIn(stale));
 
         Assert.Equal(ServiceErrorCodes.InvalidCredentials, ReadFaultCode(() =>
-            service.BeginSignIn(Login(input, trust), Source)));
+            service.BeginSignIn(Login(input), Source)));
     }
 
     [SqlServerFact]
@@ -1231,11 +1096,11 @@ public sealed class VerifiedAccessTests
         using VertigoDatabaseContext database = fixture.Open();
         VerifiedAccessService service = fixture.Service(database);
         SignInStep first = service.BeginSignIn(Login(input), Source);
-        string trust = ((string)service.ConfirmSignIn(fixture.Proof(TestValue.Require(first.Challenge),
-            trust: true)).DeviceCredential!);
+        AccessConfirmation initialProof = fixture.Proof(TestValue.Require(first.Challenge));
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
         SignInStep second = service.BeginSignIn(Login(input), Source);
         AccessConfirmation stale = fixture.Proof(TestValue.Require(second.Challenge));
+        _ = service.ConfirmSignIn(initialProof);
 
         string newPassword = StrongPassword();
         string salt = fixture.Hasher.GenerateSalt();
@@ -1243,12 +1108,12 @@ public sealed class VerifiedAccessTests
             fixture.Hasher.HashPassword(newPassword, salt), salt);
         _ = database.SessionTokens.AsNoTracking().Single().IsRevoked;
         _ = ReadFaultCode(() => service.ConfirmSignIn(stale));
-        _ = ReadFaultCode(() => service.BeginSignIn(Login(input, trust), Source));
+        _ = ReadFaultCode(() => service.BeginSignIn(Login(input), Source));
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
 
         Assert.NotNull(service.BeginSignIn(new LoginCredentials
         {
-            Username = input.Username, Password = newPassword, DeviceCredential = trust
+            Username = input.Username, Password = newPassword
         }, Source).Challenge);
     }
 
@@ -1418,9 +1283,9 @@ public sealed class VerifiedAccessTests
         };
     }
 
-    private static LoginCredentials Login(AccountRegistration account, string? trust = null)
+    private static LoginCredentials Login(AccountRegistration account)
     {
-        return new() { Username = account.Username, Password = account.Password, DeviceCredential = trust };
+        return new() { Username = account.Username, Password = account.Password };
     }
 
     private sealed class Fixture : IDisposable
@@ -1458,17 +1323,23 @@ public sealed class VerifiedAccessTests
                 Hasher), key);
             RegisteredPlayerSessions sessions = new(new SessionTokenRepository(database), new TokenGenerator(), Clock);
             return new VerifiedAccessService(new AccessChallengeFlow(Records, verification, _policy),
-                credentials, new VerifiedSessionIssuer(sessions, credentials, Clock));
+                credentials, new VerifiedSessionIssuer(sessions, Clock));
         }
 
-        internal AccessConfirmation Proof(AccessChallenge challenge, bool trust = false)
+        internal void VerifySignIn(VertigoDatabaseContext database, LoginCredentials login)
+        {
+            VerifiedAccessService service = Service(database);
+            AccessChallenge challenge = TestValue.Require(service.BeginSignIn(login, Source).Challenge);
+            service.ConfirmSignIn(Proof(challenge));
+        }
+
+        internal AccessConfirmation Proof(AccessChallenge challenge)
         {
             return new()
             {
                 OperationId = challenge.OperationId,
                 ChallengeId = challenge.ChallengeId,
-                Code = VerificationTestFixture.ReadCode(Mail.Messages[^1].Content.PlainText),
-                HasDeviceTrustConsent = trust
+                Code = VerificationTestFixture.ReadCode(Mail.Messages[^1].Content.PlainText)
             };
         }
 

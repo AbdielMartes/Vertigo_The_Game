@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 
 namespace Vertigo.Server.Matchmaking.Tests.Transport;
 
+[Collection(nameof(ServerLoggingSafetyCollection))]
 public sealed class ServerLoggingSafetyTests
 {
     [Fact]
@@ -268,7 +269,6 @@ public sealed class ServerLoggingSafetyTests
             string file = Directory.GetFiles(Path.Combine(root.FullName, "Technical")).First();
             string[] events = File.ReadAllLines(file);
             string logs = string.Join(Environment.NewLine, events);
-            _ = nameof(InvalidOperationException);
 
             Assert.Contains(nameof(IOException), logs, StringComparison.Ordinal);
         }
@@ -303,8 +303,6 @@ public sealed class ServerLoggingSafetyTests
             string file = Directory.GetFiles(Path.Combine(root.FullName, "Technical")).First();
             string[] events = File.ReadAllLines(file);
             _ = string.Join(Environment.NewLine, events);
-            _ = nameof(InvalidOperationException);
-            _ = nameof(IOException);
 
             Assert.Contains(correlation.ToString(), events[0], StringComparison.Ordinal);
         }
@@ -339,8 +337,6 @@ public sealed class ServerLoggingSafetyTests
             string file = Directory.GetFiles(Path.Combine(root.FullName, "Technical")).First();
             string[] events = File.ReadAllLines(file);
             string logs = string.Join(Environment.NewLine, events);
-            _ = nameof(InvalidOperationException);
-            _ = nameof(IOException);
 
             Assert.DoesNotContain(SampleSqlSecret, logs, StringComparison.Ordinal);
         }
@@ -375,8 +371,6 @@ public sealed class ServerLoggingSafetyTests
             string file = Directory.GetFiles(Path.Combine(root.FullName, "Technical")).First();
             string[] events = File.ReadAllLines(file);
             string logs = string.Join(Environment.NewLine, events);
-            _ = nameof(InvalidOperationException);
-            _ = nameof(IOException);
 
             Assert.DoesNotContain(SampleSmtpSecret, logs, StringComparison.Ordinal);
         }
@@ -542,6 +536,71 @@ public sealed class ServerLoggingSafetyTests
     }
 
     [Fact]
+    public void CreateLogger_BothPartitionsReachLimit_RollsAndRetainsSeparately()
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory();
+        try
+        {
+            string technical = FillPartition(root, "Technical",
+                LoggingSettings.TechnicalRetainedFileCount);
+            string security = FillPartition(root, "Security", LoggingSettings.SecurityRetainedFileCount);
+            using IHost host = new HostBuilder().Build();
+            IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { [LoggingSettings.DirectoryKey] = root.FullName }).Build();
+
+            using (var logger = ServerLoggingConfiguration.CreateLogger(configuration,
+                host.Services.GetRequiredService<IHostEnvironment>()))
+            {
+                logger.Warning("Technical-retention-marker");
+                logger.ForContext(LoggingSettings.EventCategoryProperty, LoggingSettings.SecurityCategory)
+                    .Warning("Security-retention-marker");
+            }
+
+            string[] technicalFiles = Directory.GetFiles(technical);
+            string[] securityFiles = Directory.GetFiles(security);
+            string technicalText = ReadSmallLogs(technicalFiles);
+            string securityText = ReadSmallLogs(securityFiles);
+
+            Assert.Equal((LoggingSettings.TechnicalRetainedFileCount, LoggingSettings.SecurityRetainedFileCount,
+                true, false, true, false), (technicalFiles.Length, securityFiles.Length,
+                technicalText.Contains("Technical-retention-marker", StringComparison.Ordinal),
+                technicalText.Contains("Security-retention-marker", StringComparison.Ordinal),
+                securityText.Contains("Security-retention-marker", StringComparison.Ordinal),
+                securityText.Contains("Technical-retention-marker", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static string FillPartition(DirectoryInfo root, string partition, int retention)
+    {
+        string prefix = partition.ToLowerInvariant();
+        DateTime today = DateTime.Today;
+        string folder = Directory.CreateDirectory(Path.Combine(root.FullName, partition)).FullName;
+        string todayName = FormattableString.Invariant($"{prefix}-{today:yyyyMMdd}.log");
+        using (FileStream full = File.Create(Path.Combine(folder, todayName)))
+        {
+            full.SetLength(LoggingSettings.MaximumFileSizeBytes);
+        }
+
+        for (int age = 1; age <= retention; age++)
+        {
+            string name = FormattableString.Invariant($"{prefix}-{today.AddDays(-age):yyyyMMdd}.log");
+            File.WriteAllText(Path.Combine(folder, name), string.Empty);
+        }
+
+        return folder;
+    }
+
+    private static string ReadSmallLogs(IEnumerable<string> paths)
+    {
+        return string.Join(Environment.NewLine, paths.Where(path => new FileInfo(path).Length < 2048)
+            .Select(File.ReadAllText));
+    }
+
+    [Fact]
     public void CreateLogger_DestinationIsAFile_ContinuesWithFallback()
     {
         string file = Path.GetTempFileName();
@@ -566,7 +625,7 @@ public sealed class ServerLoggingSafetyTests
     }
 
     [Fact]
-    public void CreateLogger_ReadOnlyDestination_DoesNotWriteToTheDeniedDirectory()
+    public void CreateLogger_ReadOnlyDestination_UsesSanitizedFallbackWithoutWriting()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -574,24 +633,41 @@ public sealed class ServerLoggingSafetyTests
         }
 
         DirectoryInfo root = Directory.CreateTempSubdirectory();
+        TextWriter original = Console.Error;
+        using StringWriter output = new();
         try
         {
             File.SetUnixFileMode(root.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
             using IHost host = new HostBuilder().Build();
             IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { [LoggingSettings.DirectoryKey] = root.FullName }).Build();
-            using var logger = ServerLoggingConfiguration.CreateLogger(configuration,
-                host.Services.GetRequiredService<IHostEnvironment>());
+            Console.SetError(output);
+            using (var logger = ServerLoggingConfiguration.CreateLogger(configuration,
+                host.Services.GetRequiredService<IHostEnvironment>()))
+            {
+                logger.ForContext("Password", "synthetic-fallback-secret").Warning("Technical-fallback-marker");
+                logger.ForContext(LoggingSettings.EventCategoryProperty, LoggingSettings.SecurityCategory)
+                    .Warning("Security-fallback-marker");
+            }
 
-            logger.Warning("Technical event for the read-only logging test.");
-
-            Assert.Empty(root.EnumerateFileSystemInfos());
+            string observed = output.ToString();
+            Assert.Equal((0, true, true, true), (root.GetFileSystemInfos().Length,
+                observed.Contains("Technical-fallback-marker", StringComparison.Ordinal),
+                observed.Contains("Security-fallback-marker", StringComparison.Ordinal),
+                !observed.Contains("synthetic-fallback-secret", StringComparison.Ordinal)
+                    && !observed.Contains(root.FullName, StringComparison.Ordinal)));
         }
         finally
         {
+            Console.SetError(original);
             File.SetUnixFileMode(root.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite
                 | UnixFileMode.UserExecute);
             root.Delete(recursive: true);
         }
     }
+}
+
+[CollectionDefinition(nameof(ServerLoggingSafetyCollection), DisableParallelization = true)]
+public sealed class ServerLoggingSafetyCollection
+{
 }

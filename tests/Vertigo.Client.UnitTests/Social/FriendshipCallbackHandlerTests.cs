@@ -265,8 +265,6 @@ public sealed class FriendshipCallbackHandlerTests
     {
         MethodInfo method = typeof(IFriendshipCallback).GetMethods().First();
 
-        _ = nameof(IFriendshipCallback.Notify);
-
         Assert.True(method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay);
     }
 
@@ -274,8 +272,6 @@ public sealed class FriendshipCallbackHandlerTests
     public void FriendshipCallback_Contract_MatchesReturnType()
     {
         MethodInfo method = typeof(IFriendshipCallback).GetMethods().First();
-
-        _ = nameof(IFriendshipCallback.Notify);
         _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
 
         Assert.Equal(typeof(void), method.ReturnType);
@@ -285,8 +281,6 @@ public sealed class FriendshipCallbackHandlerTests
     public void FriendshipCallback_Contract_MatchesParameterType()
     {
         MethodInfo method = typeof(IFriendshipCallback).GetMethods().First();
-
-        _ = nameof(IFriendshipCallback.Notify);
         _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
 
         Assert.Equal(typeof(FriendshipNotification), method.GetParameters().First().ParameterType);
@@ -296,8 +290,6 @@ public sealed class FriendshipCallbackHandlerTests
     public void FriendshipCallback_Contract_HasOneGetParameters()
     {
         MethodInfo method = typeof(IFriendshipCallback).GetMethods().First();
-
-        _ = nameof(IFriendshipCallback.Notify);
         _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
 
         Assert.Single(method.GetParameters());

@@ -17,7 +17,7 @@ public sealed class AccessLanguageSwitchTests
 
             selected = CultureInfo.GetCultureInfo("es");
             string signInTitle = localizer.Get("Access.SignInTitle");
-            _ = localizer.Get("Connection.Check");
+            _ = localizer.Get("Connection.Checking");
 
             Assert.Equal("Accede al juego", signInTitle);
         }
@@ -28,7 +28,7 @@ public sealed class AccessLanguageSwitchTests
     }
 
     [Fact]
-    public void Get_AfterApplicationLanguageChanges_MatchesCheckConnection()
+    public void Get_AfterApplicationLanguageChanges_MatchesConnectingStatus()
     {
         CultureInfo previous = CultureInfo.CurrentUICulture;
         try
@@ -39,9 +39,9 @@ public sealed class AccessLanguageSwitchTests
 
             selected = CultureInfo.GetCultureInfo("es");
             _ = localizer.Get("Access.SignInTitle");
-            string checkConnection = localizer.Get("Connection.Check");
+            string connectingStatus = localizer.Get("Connection.Checking");
 
-            Assert.Equal("Comprobar conexión", checkConnection);
+            Assert.Equal("Conectando…", connectingStatus);
         }
         finally
         {

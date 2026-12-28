@@ -8,23 +8,30 @@ namespace Vertigo.Client.UnitTests.Settings;
 public sealed class AudioPreferencesTests
 {
     [Theory]
-    [InlineData("""{"Language":"en","ServerPort":20205}""", 35, 60, 70, true)]
-    [InlineData("""{"Audio":{"MusicVolume":0,"EffectsVolume":101,"NotificationVolume":"bad","OwnTurnSound":false}}""",
-        0, 60, 70, false)]
-    [InlineData("""{"Audio":{"MusicVolume":-1,"EffectsVolume":100,"NotificationVolume":0,"OwnTurnSound":7}}""",
-        35, 100, 0, true)]
-    public void Load_LegacyOrInvalidAudio_RestoresEachPreference(string json, int music, int effects, int notice,
-        bool ownTurn)
+    [InlineData("missing")]
+    [InlineData("mixed")]
+    [InlineData("boundaries")]
+    public void Load_LegacyOrInvalidAudio_RestoresEachPreference(string scenario)
     {
+        (string json, AudioPreferences expected) = scenario switch
+        {
+            "missing" => ("""{"Language":"en","ServerPort":20205}""",
+                new AudioPreferences { MusicVolume = 35, EffectsVolume = 60, NotificationVolume = 70,
+                    IsOwnTurnSoundEnabled = true }),
+            "mixed" => (
+                """{"Audio":{"MusicVolume":0,"EffectsVolume":101,"NotificationVolume":"bad","OwnTurnSound":false}}""",
+                new AudioPreferences { MusicVolume = 0, EffectsVolume = 60, NotificationVolume = 70,
+                    IsOwnTurnSoundEnabled = false }),
+            "boundaries" => (
+                """{"Audio":{"MusicVolume":-1,"EffectsVolume":100,"NotificationVolume":0,"OwnTurnSound":7}}""",
+                new AudioPreferences { MusicVolume = 35, EffectsVolume = 100, NotificationVolume = 0,
+                    IsOwnTurnSoundEnabled = true }),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
         string path = Path.GetTempFileName();
         try
         {
             File.WriteAllText(path, json);
-            AudioPreferences expected = new()
-            {
-                MusicVolume = music, EffectsVolume = effects, NotificationVolume = notice, OwnTurnSound = ownTurn
-            };
-
             AudioPreferences actual = new JsonUserSettingsStore(path).Load().Audio;
 
             Assert.Equal(expected, actual);
@@ -44,7 +51,14 @@ public sealed class AudioPreferencesTests
             JsonUserSettingsStore store = new(path);
             UserSettings settings = new() { Language = "en", ServerHost = "lab.test", ServerPort = 20205 };
             _ = store.TrySave(settings);
-            AudioPreferences audio = new() { MusicVolume = 0, EffectsVolume = 17, LobbyInvitationSound = false };
+            AudioPreferences audio = new()
+            {
+                MusicVolume = 0,
+                EffectsVolume = 17,
+                IsOwnTurnSoundEnabled = false,
+                IsFriendRequestSoundEnabled = false,
+                IsLobbyInvitationSoundEnabled = false
+            };
 
             _ = store.TrySaveAudio(audio);
             _ = store.TrySaveGeneral("es", true);
@@ -61,11 +75,11 @@ public sealed class AudioPreferencesTests
     [Fact]
     public void ResetVolumes_MutedVolumeAndDisabledNotice_PreservesNotificationChoices()
     {
-        AudioPreferences preferences = new() { MusicVolume = 0, OwnTurnSound = false };
+        AudioPreferences preferences = new() { MusicVolume = 0, IsOwnTurnSoundEnabled = false };
 
         AudioPreferences result = preferences.ResetVolumes();
 
-        Assert.Equal(new AudioPreferences { OwnTurnSound = false }, result);
+        Assert.Equal(new AudioPreferences { IsOwnTurnSoundEnabled = false }, result);
     }
 
     [Theory]
@@ -79,7 +93,7 @@ public sealed class AudioPreferencesTests
         AudioPreferences preferences = new()
         {
             MusicVolume = 95, EffectsVolume = 21, NotificationVolume = 53,
-            OwnTurnSound = false, LobbyInvitationSound = false
+            IsOwnTurnSoundEnabled = false, IsLobbyInvitationSoundEnabled = false
         };
 
         int volume = AudioPlayback.ReadCueVolume(preferences, Enum.Parse<AudioCue>(cue));

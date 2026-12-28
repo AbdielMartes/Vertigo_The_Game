@@ -12,7 +12,7 @@ using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Chat;
 
-public sealed class ChatNetTcpTests
+public sealed partial class ChatNetTcpTests
 {
     private const int MessagesPerPlayer = 8;
 
@@ -878,7 +878,7 @@ public sealed class ChatNetTcpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesChat(bool inMatch)
+    public async Task SendChat_FromPlayerInAnotherRoom_ReturnsLobbyChatNotAllowed(bool inMatch)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using ChannelFactory<IChatService> factory = CreateChatFactory(server);
@@ -896,7 +896,7 @@ public sealed class ChatNetTcpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesReadChatFaultChat(bool inMatch)
+    public async Task SendChat_SeparateRoomsWithMalformedToken_ReturnsUnauthorized(bool inMatch)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using ChannelFactory<IChatService> factory = CreateChatFactory(server);
@@ -935,43 +935,6 @@ public sealed class ChatNetTcpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesTokenChat(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
-            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesHostChat(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
-
-        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public async Task SendChat_SeparateRoomsAndDepartedPlayers_ConfirmsTokenChat(bool inMatch)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
@@ -988,43 +951,6 @@ public sealed class ChatNetTcpTests
         _ = Send(host.Chat, own, (host.Session.Token, "Solo aquí"));
 
         Assert.True(Send(outsider.Chat, other, (outsider.Session.Token, "Allá")));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesSessionChat(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
-            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesOwnChat(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
-
-        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
     }
 
     [Theory]
@@ -1047,43 +973,6 @@ public sealed class ChatNetTcpTests
         _ = Send(outsider.Chat, other, (outsider.Session.Token, "Allá"));
 
         Assert.Equal("Solo aquí", (await host.Callbacks.ReadAsync()).Text);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesOutsiderChat(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
-            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesErrorCodeChat(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
-
-        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
     }
 
     [Theory]
@@ -1112,43 +1001,6 @@ public sealed class ChatNetTcpTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesChatLobbyChatNotAllowed(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
-            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesChatUnauthorized(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
-
-        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public async Task SendChat_SeparateRoomsAndDepartedPlayers_MatchesCallbacksText(bool inMatch)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
@@ -1168,43 +1020,6 @@ public sealed class ChatNetTcpTests
         _ = (await guest.Callbacks.ReadAsync()).Text;
 
         Assert.Equal("Allá", (await outsider.Callbacks.ReadAsync()).Text);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_OtherMatchesChat(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        Assert.Equal(ServiceErrorCodes.LobbyChatNotAllowed,
-            ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SendChat_SeparateRoomsAndDepartedPlayers_OtherMatchesChat2(bool inMatch)
-    {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
-        using ChannelFactory<IChatService> factory = CreateChatFactory(server);
-        using ChatPlayer host = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer guest = new(server, factory);
-        using ChatPlayer outsider = new(server, factory, server.RegisterPlayer());
-        using ChatPlayer outsiderGuest = new(server, factory);
-        ChatRoom own = StartChatRoom([host, guest], inMatch);
-        _ = StartChatRoom([outsider, outsiderGuest], inMatch);
-
-        _ = ReadChatFault((outsider.Chat, outsider.Session.Token), own)?.ErrorCode;
-
-        Assert.Equal(ServiceErrorCodes.Unauthorized, ReadChatFault((host.Chat, "malformed-token"), own)?.ErrorCode);
     }
 
     [Theory]

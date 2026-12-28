@@ -48,14 +48,6 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
         }
     }
 
-    public bool TrySaveLanguage(string language)
-    {
-        lock (_sync)
-        {
-            return Write(Read() with { Language = language });
-        }
-    }
-
     public bool TrySaveGeneral(string language, bool fullScreen)
     {
         lock (_sync)
@@ -77,33 +69,6 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
         lock (_sync)
         {
             return Write(Read() with { IsFullScreen = fullScreen });
-        }
-    }
-
-    public bool TrySavePreferences(string language, string? host, int? port)
-    {
-        lock (_sync)
-        {
-            UserSettings current = Read();
-            return Write(current with
-            {
-                Language = language,
-                ServerHost = host ?? current.ServerHost,
-                ServerPort = port ?? current.ServerPort
-            });
-        }
-    }
-
-    public bool TrySaveDestination(string? host, int? port)
-    {
-        lock (_sync)
-        {
-            UserSettings current = Read();
-            return (host is null && port is null) || Write(current with
-            {
-                ServerHost = host ?? current.ServerHost,
-                ServerPort = port ?? current.ServerPort
-            });
         }
     }
 
@@ -154,9 +119,9 @@ public sealed class JsonUserSettingsStore : IUserSettingsStore
             NotificationVolume = AudioPreferences.ReadVolume(
                 ReadInt(audio, nameof(AudioPreferences.NotificationVolume)),
                 AudioPreferences.DefaultNotificationVolume),
-            OwnTurnSound = ReadBool(audio, nameof(AudioPreferences.OwnTurnSound)) ?? true,
-            FriendRequestSound = ReadBool(audio, nameof(AudioPreferences.FriendRequestSound)) ?? true,
-            LobbyInvitationSound = ReadBool(audio, nameof(AudioPreferences.LobbyInvitationSound)) ?? true
+            IsOwnTurnSoundEnabled = ReadBool(audio, AudioPreferences.OwnTurnSoundKey) ?? true,
+            IsFriendRequestSoundEnabled = ReadBool(audio, AudioPreferences.FriendRequestSoundKey) ?? true,
+            IsLobbyInvitationSoundEnabled = ReadBool(audio, AudioPreferences.LobbyInvitationSoundKey) ?? true
         };
     }
 

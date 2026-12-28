@@ -24,13 +24,20 @@ internal sealed class MiniaudioDevice : IDisposable
         }
     }
 
-    public unsafe nint Play(string path, float volume, bool stream, bool loop)
+    internal enum PlaybackMode
+    {
+        Effect,
+        Music,
+        LoopingMusic
+    }
+
+    public unsafe nint Play(string path, float volume, PlaybackMode mode)
     {
         MaSound* sound = (MaSound*)NativeMemory.AllocZeroed((nuint)sizeof(MaSound));
         try
         {
             MaSoundFlags flags = MaSoundFlags.SoundFlagNoSpatialization
-                | (stream ? MaSoundFlags.SoundFlagStream : MaSoundFlags.SoundFlagDecode);
+                | (mode == PlaybackMode.Effect ? MaSoundFlags.SoundFlagDecode : MaSoundFlags.SoundFlagStream);
             Check(_native.SoundInitFromFile((MaEngine*)_engine, path, (uint)flags, null, null, sound));
         }
         catch
@@ -41,7 +48,7 @@ internal sealed class MiniaudioDevice : IDisposable
 
         try
         {
-            _native.SoundSetLooping(sound, loop);
+            _native.SoundSetLooping(sound, mode == PlaybackMode.LoopingMusic);
             _native.SoundSetVolume(sound, volume);
             Check(_native.SoundStart(sound));
             return (nint)sound;

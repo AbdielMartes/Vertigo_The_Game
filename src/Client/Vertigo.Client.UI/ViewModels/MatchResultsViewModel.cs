@@ -21,7 +21,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     private TimeSpan _roundStartDelay;
     private int _announcedRound;
     private int? _totalRounds;
-    private bool _showRoundStart;
+    private bool _isRoundStartVisible;
     private IReadOnlyList<MatchRoundSummary> _roundSummaries = Array.Empty<MatchRoundSummary>();
     private IReadOnlyList<MatchRoundResultRow> _rounds = Array.Empty<MatchRoundResultRow>();
     private MatchRoundResultRow? _selectedRound;
@@ -77,7 +77,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
         SelectedRound?.Scores ?? Array.Empty<MatchRoundPlayerScore>();
 
     public IReadOnlyList<MatchRoundStandingRow> RoundStandings => BuildRoundStandings();
-    public bool ShowRoundCloser => !ShowGlobalClosure && SelectedRound?.ClosedByPlayerId is not null;
+    public bool IsRoundCloserVisible => !IsGlobalClosureVisible && SelectedRound?.ClosedByPlayerId is not null;
     public string RoundCloserText
     {
         get
@@ -99,7 +99,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     public string SelectedTowerCaption => FormatTower(SelectedTower);
 
     public MatchTowerResult? LatestTower => _latestTower;
-    public bool ShowLatestTower => !HasFinalResult && LatestTower is not null;
+    public bool IsLatestTowerVisible => !HasFinalResult && LatestTower is not null;
     public string LatestTowerCaption => FormatTower(LatestTower);
 
     public MatchTowerResult? FinalTower => _finalTower;
@@ -123,19 +123,19 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
         }
     }
 
-    public bool LocalInversionAwarded => _rewardRound.HasValue && !HasFinalResult;
-    public bool ShowRoundReward => LocalInversionAwarded && SelectedRound?.RoundNumber == _rewardRound;
-    public bool ShowGlobalClosure => SelectedRound?.IsClosedWithoutMoves == true;
+    public bool HasLocalInversionAward => _rewardRound.HasValue && !HasFinalResult;
+    public bool IsRoundRewardVisible => HasLocalInversionAward && SelectedRound?.RoundNumber == _rewardRound;
+    public bool IsGlobalClosureVisible => SelectedRound?.IsClosedWithoutMoves == true;
     public string RoundRewardTitle => _text.Get("Match.Results.InversionAwarded");
     public string RoundRewardDetail =>
         _text.Get(_sharedRoundReward ? "Match.Results.InversionShared" : "Match.Results.InversionWinner");
     public string GlobalClosureDetail => _text.Get("Match.Results.GlobalClosure");
 
     public bool HasRoundSummaries => _roundSummaries.Count > 0;
-    public bool ShowRoundSummary => HasRoundSummaries && !HasFinalResult;
-    public bool IsRoundSummaryOpen => ShowRoundSummary && IsExpanded;
-    public bool ShowAutomaticRoundPreview => IsRoundSummaryOpen && _roundPreviewStarted.HasValue;
-    public bool ShowRoundStart => _showRoundStart;
+    public bool IsRoundSummaryVisible => HasRoundSummaries && !HasFinalResult;
+    public bool IsRoundSummaryOpen => IsRoundSummaryVisible && IsExpanded;
+    public bool IsAutomaticRoundPreviewVisible => IsRoundSummaryOpen && _roundPreviewStarted.HasValue;
+    public bool IsRoundStartVisible => _isRoundStartVisible;
     public bool IsFinalRoundStart => _totalRounds == _announcedRound;
     public string RoundStartTitle => IsFinalRoundStart ? _text.Get("Match.RoundStart.Final")
         : string.Format(_text.Get("Match.RoundStart.Number"), _announcedRound, _totalRounds);
@@ -145,7 +145,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     public string RoundBonusText => _text.Get("Match.RoundStart.Bonus");
     public IReadOnlyList<MatchRoundStandingRow> PreviewStandings =>
         _rounds.Count > 0 && _rounds[^1] is { } round ? BuildRoundStandings(round.Scores) : [];
-    public bool ShowRoundDetails => IsRoundSummaryOpen && !_roundPreviewStarted.HasValue;
+    public bool AreRoundDetailsVisible => IsRoundSummaryOpen && !_roundPreviewStarted.HasValue;
     public bool HasResults => HasRoundSummaries || HasFinalResult;
     public bool HasFinalResult => _endReason != MatchEndReason.None;
     public bool IsAbandonment => _endReason == MatchEndReason.Abandonment;
@@ -234,7 +234,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
 
         UpdateRoundAnnouncement(update.Turn, announce);
 
-        OnPropertyChanged(nameof(ShowRoundSummary));
+        OnPropertyChanged(nameof(IsRoundSummaryVisible));
         RefreshRoundPreviewPresentation();
         OnPropertyChanged(nameof(HasResults));
         OnPropertyChanged(nameof(HeaderText));
@@ -243,9 +243,9 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
 
     public void ToggleRoundSummary()
     {
-        if (ShowRoundSummary)
+        if (IsRoundSummaryVisible)
         {
-            if (ShowAutomaticRoundPreview)
+            if (IsAutomaticRoundPreviewVisible)
             {
                 _roundPreviewStarted = null;
                 RefreshRoundPreviewPresentation();
@@ -282,7 +282,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
             if (canAnnounce && _totalRounds.HasValue)
             {
                 _roundStartAt = _clock.GetTimestamp();
-                _roundStartDelay = ShowAutomaticRoundPreview ? RoundPreviewDuration : TimeSpan.Zero;
+                _roundStartDelay = IsAutomaticRoundPreviewVisible ? RoundPreviewDuration : TimeSpan.Zero;
             }
 
             RefreshRoundStartText();
@@ -294,7 +294,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     internal void StopRoundAnnouncements()
     {
         _roundStartAt = null;
-        if (ShowAutomaticRoundPreview)
+        if (IsAutomaticRoundPreviewVisible)
         {
             IsExpanded = false;
         }
@@ -304,9 +304,9 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
 
     private void UpdateRoundStart()
     {
-        bool visible = _roundStartAt is long started && !ShowRoundDetails
+        bool visible = _roundStartAt is long started && !AreRoundDetailsVisible
             && IsIntroTime(_clock.GetElapsedTime(started));
-        SetProperty(ref _showRoundStart, visible, nameof(ShowRoundStart));
+        SetProperty(ref _isRoundStartVisible, visible, nameof(IsRoundStartVisible));
     }
 
     private bool IsIntroTime(TimeSpan elapsed)
@@ -343,7 +343,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
         _finalStandings = Array.Empty<MatchFinalStandingRow>();
         IsExpanded = false;
         OnPropertyChanged(nameof(HasRoundSummaries));
-        OnPropertyChanged(nameof(ShowRoundSummary));
+        OnPropertyChanged(nameof(IsRoundSummaryVisible));
         OnPropertyChanged(nameof(IsRoundSummaryOpen));
         RefreshFinalResult();
         OnPropertyChanged(nameof(HasResults));
@@ -382,9 +382,9 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
 
     private void RefreshRoundMessages()
     {
-        OnPropertyChanged(nameof(LocalInversionAwarded));
-        OnPropertyChanged(nameof(ShowRoundReward));
-        OnPropertyChanged(nameof(ShowGlobalClosure));
+        OnPropertyChanged(nameof(HasLocalInversionAward));
+        OnPropertyChanged(nameof(IsRoundRewardVisible));
+        OnPropertyChanged(nameof(IsGlobalClosureVisible));
         OnPropertyChanged(nameof(RoundRewardTitle));
         OnPropertyChanged(nameof(RoundRewardDetail));
         OnPropertyChanged(nameof(GlobalClosureDetail));
@@ -437,8 +437,8 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     private void RefreshRoundPreviewPresentation()
     {
         OnPropertyChanged(nameof(IsRoundSummaryOpen));
-        OnPropertyChanged(nameof(ShowAutomaticRoundPreview));
-        OnPropertyChanged(nameof(ShowRoundDetails));
+        OnPropertyChanged(nameof(IsAutomaticRoundPreviewVisible));
+        OnPropertyChanged(nameof(AreRoundDetailsVisible));
     }
 
     private void UpdateRoundSummaries(IReadOnlyList<MatchRoundSummary> summaries)
@@ -541,7 +541,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     private void RefreshStandingsDetails()
     {
         OnPropertyChanged(nameof(RoundStandings));
-        OnPropertyChanged(nameof(ShowRoundCloser));
+        OnPropertyChanged(nameof(IsRoundCloserVisible));
         OnPropertyChanged(nameof(RoundCloserText));
     }
 
@@ -600,7 +600,7 @@ public sealed partial class MatchResultsViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(LatestTower));
         OnPropertyChanged(nameof(LatestTowerCaption));
-        OnPropertyChanged(nameof(ShowLatestTower));
+        OnPropertyChanged(nameof(IsLatestTowerVisible));
     }
 
     private void RefreshFinalResult()

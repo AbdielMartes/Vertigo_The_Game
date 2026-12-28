@@ -86,7 +86,8 @@ internal static class SmokeVerifiedAccess
     private static string ReadCode(HttpClient mailpit, string email, HashSet<string> seen)
     {
         using CancellationTokenSource deadline = new(Deadline);
-        string id = WaitForMessage(mailpit, email, seen, deadline.Token);
+        string id = WaitForMessage(() => ReadMessageIds(mailpit, email, deadline.Token)
+            .FirstOrDefault(value => !seen.Contains(value)), deadline.Token);
         using JsonDocument message = JsonDocument.Parse(mailpit.GetStringAsync($"/api/v1/message/{id}", deadline.Token)
             .GetAwaiter().GetResult());
         string body = message.RootElement.GetProperty("Text").GetString() ?? string.Empty;
@@ -96,14 +97,13 @@ internal static class SmokeVerifiedAccess
             "Mailpit did not receive a verification code.");
     }
 
-    private static string WaitForMessage(HttpClient mailpit, string email, HashSet<string> seen,
-        CancellationToken cancellationToken)
+    private static string WaitForMessage(Func<string?> findUnseenMessage, CancellationToken cancellationToken)
     {
         string? id = null;
         while (id is null)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            id = ReadMessageIds(mailpit, email, cancellationToken).FirstOrDefault(value => !seen.Contains(value));
+            id = findUnseenMessage();
             if (id is null)
             {
                 Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken).GetAwaiter().GetResult();

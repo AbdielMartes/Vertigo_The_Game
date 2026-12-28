@@ -20,6 +20,8 @@ internal sealed class MatchStatisticsDiagnostics
         _clock = clock;
     }
 
+    internal TimeProvider Clock => _clock;
+
     internal IDisposable? BeginRecording()
     {
         return _logger.BeginScope(

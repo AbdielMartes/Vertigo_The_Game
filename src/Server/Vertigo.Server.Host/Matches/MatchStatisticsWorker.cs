@@ -19,12 +19,12 @@ internal sealed class MatchStatisticsWorker : BackgroundService
     private readonly TimeProvider _clock;
 
     public MatchStatisticsWorker(ICompletedMatchSource matches, IServiceScopeFactory scopeFactory,
-        MatchStatisticsDiagnostics diagnostics, TimeProvider? clock = null)
+        MatchStatisticsDiagnostics diagnostics)
     {
         _matches = matches;
         _scopeFactory = scopeFactory;
         _diagnostics = diagnostics;
-        _clock = clock ?? TimeProvider.System;
+        _clock = diagnostics.Clock;
     }
 
     internal TimeSpan ProcessPending(CancellationToken cancellationToken)

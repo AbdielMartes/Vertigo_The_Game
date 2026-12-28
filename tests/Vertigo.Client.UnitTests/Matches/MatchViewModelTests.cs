@@ -170,7 +170,7 @@ public sealed class MatchViewModelTests
             _ = model.ObserveLocalConnectivity(false);
             _ = model.ObserveLocalConnectivity(false);
 
-            Assert.True(model.NeedsReconnect);
+            Assert.True(model.IsReconnectRequired);
         }
         finally
         {
@@ -230,7 +230,7 @@ public sealed class MatchViewModelTests
         });
         _ = model.ObserveLocalConnectivity(false);
 
-        Assert.True(model.NeedsReconnect);
+        Assert.True(model.IsReconnectRequired);
     }
 
     [Theory]
@@ -251,7 +251,7 @@ public sealed class MatchViewModelTests
 
             model.ApplyBoardFailure(fault, 1, readingBoard);
 
-            Assert.True(model.NeedsReconnect);
+            Assert.True(model.IsReconnectRequired);
         }
         finally
         {
@@ -311,7 +311,7 @@ public sealed class MatchViewModelTests
                 ActionKind = MatchBoardActionKind.IsInfrastructureSuspended
             });
 
-            Assert.True(model.NeedsReconnect);
+            Assert.True(model.IsReconnectRequired);
         }
         finally
         {
@@ -394,7 +394,7 @@ public sealed class MatchViewModelTests
 
         model.ApplyBoardFailure(new TimeoutException(), 1, isBoardRead: false);
 
-        Assert.True(model.NeedsReconnect);
+        Assert.True(model.IsReconnectRequired);
     }
 
     [Theory]
@@ -409,8 +409,8 @@ public sealed class MatchViewModelTests
     }
 
     [Theory]
-    [InlineData(ServiceErrorCodes.Unexpected, true, true)]
-    [InlineData(ServiceErrorCodes.Unexpected, false, false)]
+    [InlineData(ServiceErrorCodes.UnexpectedError, true, true)]
+    [InlineData(ServiceErrorCodes.UnexpectedError, false, false)]
     [InlineData(ServiceErrorCodes.Unauthorized, true, false)]
     public void IsRetryableBoardFailure_ServiceFault_RetriesOnlyUnexpectedReadFault(
         string errorCode, bool isBoardRead, bool retryable)
@@ -459,8 +459,6 @@ public sealed class MatchViewModelTests
 
         model.RefreshLocalization();
 
-        _ = nameof(MatchViewModel.ChatText);
-
         Assert.Contains(nameof(MatchViewModel.RecentMovesText), changes);
     }
 
@@ -472,9 +470,6 @@ public sealed class MatchViewModelTests
         model.PropertyChanged += (_, args) => changes.Add(args.PropertyName);
 
         model.RefreshLocalization();
-
-        _ = nameof(MatchViewModel.ChatText);
-        _ = nameof(MatchViewModel.RecentMovesText);
 
         Assert.Contains(nameof(MatchViewModel.MasterPlanTitle), changes);
     }
@@ -2070,7 +2065,6 @@ public sealed class MatchViewModelTests
             Revision = 5,
             ExpelledPlayerIds = { localWasExpelled ? local : other }
         });
-        _ = nameof(MatchViewModel.ExitText);
         changed.Clear();
         model.Activate(Guid.NewGuid(), "XYZ789");
 
@@ -2106,10 +2100,8 @@ public sealed class MatchViewModelTests
             Revision = 5,
             ExpelledPlayerIds = { localWasExpelled ? local : other }
         });
-        _ = nameof(MatchViewModel.ExitText);
         changed.Clear();
         model.Activate(Guid.NewGuid(), "XYZ789");
-        _ = nameof(MatchViewModel.ExitText);
 
         Assert.Equal("Match.Exit", model.ExitText);
     }
@@ -2258,7 +2250,7 @@ public sealed class MatchViewModelTests
 
         model.ApplyTurnFailure(rejection, 1);
 
-        Assert.False(model.NeedsReconnect);
+        Assert.False(model.IsReconnectRequired);
     }
 
     [Fact]
@@ -2278,7 +2270,7 @@ public sealed class MatchViewModelTests
 
         model.ApplyTurnFailure(new TimeoutException(), 1);
 
-        Assert.True(model.NeedsReconnect);
+        Assert.True(model.IsReconnectRequired);
     }
 
     [Fact]
@@ -2978,7 +2970,7 @@ public sealed class MatchViewModelTests
             RecentMoves = [new() { ActionKind = MatchBoardActionKind.ExpelledByVote, PlayerUsername = "Rafa" }]
         }, null);
 
-        Assert.Equal(isTarget, model.WasExpelledByVote);
+        Assert.Equal(isTarget, model.IsExpelledByVote);
     }
 
     [Theory]

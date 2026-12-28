@@ -47,6 +47,8 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         Match = context.Lobby.Match;
         Social = context.SocialContext.Social;
         Settings = context.Settings;
+        Access.Settings = Settings;
+        Settings.LanguageChanged += Access.RefreshAccessLanguage;
         Profile = context.Profile;
         Ranking = context.Screens.Ranking;
         _pages = new()
@@ -75,6 +77,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         }
         _disposed = true;
         _navigation.PageChanged -= HandleNavigatorPageChanged;
+        Settings.LanguageChanged -= Access.RefreshAccessLanguage;
     }
 
 
@@ -101,6 +104,11 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     private void ActivatePage(NavigationPage page)
     {
         bool returnedFromMatch = _previousPage == NavigationPage.Match && page == NavigationPage.Home;
+        if (_previousPage == NavigationPage.Access)
+        {
+            Settings.SavePendingAudio();
+        }
+
         GetPage(_previousPage)?.OnNavigatedFrom();
         _previousPage = page;
         if (returnedFromMatch)

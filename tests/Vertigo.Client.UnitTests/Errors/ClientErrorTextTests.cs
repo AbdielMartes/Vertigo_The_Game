@@ -9,17 +9,137 @@ namespace Vertigo.Client.UnitTests.Errors;
 
 public sealed class ClientErrorTextTests
 {
-    [Theory]
-    [InlineData("Access.Verification.DeliveryFailed",
-        "We could not confirm the delivery. Request another code when available.")]
-    [InlineData("Access.Verification.RegistrationConfirmation",
-        "We could not confirm registration. Try signing in before registering again.")]
-    public void FromResult_VerificationReplyTimesOut_ReportsUnconfirmedOutcome(string operation, string expected)
+    public static TheoryData<string, string, string> LobbyFaultTranslations => new()
     {
-        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo("en")));
+        { "es", ServiceErrorCodes.LobbyNotFound, "No se encontró la sala." },
+        { "en", ServiceErrorCodes.LobbyNotFound, "Lobby not found." },
+        { "es", ServiceErrorCodes.LobbyFull, "La sala está llena." },
+        { "en", ServiceErrorCodes.LobbyFull, "The lobby is full." },
+        { "es", ServiceErrorCodes.LobbyAlreadyStarted,
+            "La partida de esa sala ya comenzó." },
+        { "en", ServiceErrorCodes.LobbyAlreadyStarted,
+            "The match has already started." },
+        { "es", ServiceErrorCodes.InvalidLobbyCapacity,
+            "La capacidad de la sala no es válida." },
+        { "en", ServiceErrorCodes.InvalidLobbyCapacity,
+            "Invalid lobby capacity." }
+    };
+
+    [Theory]
+    [MemberData(nameof(LobbyFaultTranslations))]
+    public void FromException_LobbyFaultWithIndependentMessageKey_ShowsPublicTranslation(string language,
+        string code, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
+        FaultException<ServiceFault> fault = new(new ServiceFault
+        {
+            ErrorCode = code, MessageKey = code switch
+            {
+                ServiceErrorCodes.LobbyNotFound => ServiceMessageKeys.LobbyNotFound,
+                ServiceErrorCodes.LobbyFull => ServiceMessageKeys.LobbyFull,
+                ServiceErrorCodes.LobbyAlreadyStarted => ServiceMessageKeys.LobbyAlreadyStarted,
+                ServiceErrorCodes.InvalidLobbyCapacity => ServiceMessageKeys.InvalidLobbyCapacity,
+                _ => throw new ArgumentOutOfRangeException(nameof(code))
+            }
+        });
+
+        string message = errors.FromException(fault, "Error.Unknown");
+
+        Assert.Equal(expected, message);
+    }
+
+    [Theory]
+    [InlineData("es")]
+    [InlineData("en")]
+    public void FromException_UnexpectedRankingFault_UsesPublicResource(string language)
+    {
+        TextLocalizer text = new(() => CultureInfo.GetCultureInfo(language));
+        ClientErrorText errors = new(text);
+        FaultException<ServiceFault> failure = new(new ServiceFault
+        {
+            ErrorCode = ServiceErrorCodes.UnexpectedError, MessageKey = ServiceMessageKeys.Unexpected
+        });
+
+        string shown = errors.FromException(failure, "Ranking.RefreshFailed");
+
+        Assert.Equal(text.Get(ServiceMessageKeys.Unexpected), shown);
+    }
+
+    [Theory]
+    [InlineData("es", "El servicio no puede completar esta operación ahora. Intenta más tarde.")]
+    [InlineData("en", "The service cannot complete this operation right now. Try again later.")]
+    public void FromResult_DatabaseUnavailable_ShowsLocalizedPublicMessage(string language, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
+        var result = ClientResult<bool>.TechnicalFailure(FailureKind.DependencyUnavailable);
+
+        string shown = errors.FromResult(result, "Error.Unknown");
+
+        Assert.Equal(expected, shown);
+    }
+
+    [Theory]
+    [InlineData("es", "No perteneces a esta sala.")]
+    [InlineData("en", "You are not a member of this lobby.")]
+    public void FromException_LeaveMatchWithoutMembership_ShowsLocalizedRejection(string language, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
+        FaultException<ServiceFault> fault = new(new ServiceFault
+        {
+            ErrorCode = ServiceErrorCodes.LobbyNotMember, MessageKey = ServiceMessageKeys.LobbyNotMember
+        });
+
+        string shown = errors.FromException(fault, "Match.Exit.Failed");
+
+        Assert.Equal(expected, shown);
+    }
+
+    [Theory]
+    [InlineData("es", "No se encontró el jugador.")]
+    [InlineData("en", "Player not found.")]
+    public void FromResult_BlockTargetNotFound_ShowsLocalizedBusinessMessage(string language, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
+        ClientResult<bool> result = ClientResult<bool>.BusinessFailure(
+            ServiceErrorCodes.UserNotFound, ServiceMessageKeys.UserNotFound);
+
+        string message = errors.FromResult(result, "Social.BlockFailed");
+
+        Assert.Equal(expected, message);
+    }
+
+    [Theory]
+    [InlineData("en", "Access.Verification.DeliveryFailed",
+        "We could not confirm the delivery. Request another code when available.")]
+    [InlineData("en", "Access.Verification.RegistrationConfirmation",
+        "We could not confirm registration. Try signing in before registering again.")]
+    [InlineData("es", "Access.Verification.RegistrationConfirmation",
+        "No pudimos confirmar el registro. Intenta iniciar sesión antes de volver a registrarte.")]
+    public void FromResult_VerificationReplyTimesOut_ReportsUnconfirmedOutcome(string language, string operation,
+        string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
         ClientResult<bool> failure = ClientResult<bool>.TechnicalFailure(FailureKind.Timeout);
 
         string message = errors.FromResult(failure, operation);
+
+        Assert.Equal(expected, message);
+    }
+
+    [Theory]
+    [InlineData("es", true, "No se enviaron tus cambios. Intenta cuando vuelva el servicio.")]
+    [InlineData("en", true, "Your changes were not sent. Try again when the service is available.")]
+    [InlineData("es", false,
+        "No pudimos confirmar si tus cambios se guardaron. Revisa tu perfil antes de volver a guardar.")]
+    [InlineData("en", false,
+        "We could not confirm whether your changes were saved. Check your profile before saving again.")]
+    public void FromResult_ProfileTransportFailure_DistinguishesSuppressionFromLostReply(string language,
+        bool wasSuppressed, string expected)
+    {
+        ClientErrorText errors = new(new TextLocalizer(() => CultureInfo.GetCultureInfo(language)));
+        ClientResult<bool> result = ClientResult<bool>.TechnicalFailure(FailureKind.ChannelClosed, wasSuppressed);
+
+        string message = errors.FromResult(result, "Profile.SaveFailed");
 
         Assert.Equal(expected, message);
     }

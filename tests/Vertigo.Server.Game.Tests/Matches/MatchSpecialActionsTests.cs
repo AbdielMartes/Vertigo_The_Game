@@ -369,9 +369,13 @@ public sealed class MatchSpecialActionsTests
         _ = Recycle(match, Players[0], 31);
         _ = Recycle(match, Players[1], 61);
 
-        _ = Recycle(match, Players[0], 32);
+        MatchSyncUpdate before = Read(match, Players[0]);
 
-        Assert.Equal(0, TestValue.Require(Read(match, Players[0]).Hand).RecyclesRemaining);
+        _ = Recycle(match, Players[0], 32);
+        MatchSyncUpdate after = Read(match, Players[0]);
+
+        Assert.Equal((before.Revision, Players[0], (int?)0), (after.Revision,
+            TestValue.Require(after.Turn).CurrentTurnPlayerId, TestValue.Require(after.Hand).RecyclesRemaining));
     }
 
     [Fact]
@@ -398,9 +402,17 @@ public sealed class MatchSpecialActionsTests
         MatchRecord match = Create(Enumerable.Range(30, 10), Enumerable.Range(60, 10), []);
 
         _ = Recycle(match, Players[1], 60);
-        _ = Recycle(match, Players[0], 30);
+        MatchSyncUpdate before = Read(match, Players[0]);
+        MatchPrivateHand hand = TestValue.Require(before.Hand);
 
-        Assert.Equal(MatchAvailableActions.Dismantle, TestValue.Require(Read(match, Players[0]).Hand).AvailableActions);
+        _ = Recycle(match, Players[0], 30);
+        MatchSyncUpdate after = Read(match, Players[0]);
+        MatchPrivateHand unchanged = TestValue.Require(after.Hand);
+
+        Assert.Equal((before.Revision, TestValue.Require(before.Turn).CurrentTurnPlayerId,
+                MatchAvailableActions.Dismantle, string.Join(',', hand.Cards)),
+            (after.Revision, TestValue.Require(after.Turn).CurrentTurnPlayerId, unchanged.AvailableActions,
+                string.Join(',', unchanged.Cards)));
     }
 
     [Theory]

@@ -749,7 +749,7 @@ public sealed class MatchTurnPresentationTests
 
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
 
-        Assert.False(turn.Model.ShowConfirmPresence);
+        Assert.False(turn.Model.IsConfirmPresenceVisible);
     }
 
     [Fact]
@@ -1145,7 +1145,7 @@ public sealed class MatchTurnPresentationTests
         turn.Board.PresenceDeadlinesUtc[playerId] = ServerTime.AddSeconds(12);
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
 
-        Assert.True(turn.Model.ShowConfirmPresence);
+        Assert.True(turn.Model.IsConfirmPresenceVisible);
     }
 
     [Fact]
@@ -1168,7 +1168,7 @@ public sealed class MatchTurnPresentationTests
 
         _ = turn.Model.ApplyMatchUpdate(update, null, null);
 
-        Assert.True(turn.Model.ShowConfirmPresence);
+        Assert.True(turn.Model.IsConfirmPresenceVisible);
     }
 
     [Fact]
@@ -1217,7 +1217,7 @@ public sealed class MatchTurnPresentationTests
         turn.Hand.Revision = turn.Board.Revision;
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
 
-        Assert.False(turn.Model.ShowConfirmPresence);
+        Assert.False(turn.Model.IsConfirmPresenceVisible);
     }
 
     [Fact]
@@ -1504,7 +1504,6 @@ public sealed class MatchTurnPresentationTests
         turn.Model.PropertyChanged += (_, args) => modelChanges.Add(args.PropertyName);
 
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
-        _ = nameof(MatchViewModel.MasterPlanSteps);
 
         Assert.Equal(new int?[] { 1, null }, turn.Model.Hand.Select(card => card.PlanOrder));
     }
@@ -1520,7 +1519,6 @@ public sealed class MatchTurnPresentationTests
         turn.Model.PropertyChanged += (_, args) => modelChanges.Add(args.PropertyName);
 
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
-        _ = nameof(MatchViewModel.MasterPlanSteps);
 
         Assert.Contains(nameof(MatchCardRow.PlanOrder), changes);
     }
@@ -1536,8 +1534,6 @@ public sealed class MatchTurnPresentationTests
         turn.Model.PropertyChanged += (_, args) => modelChanges.Add(args.PropertyName);
 
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
-        _ = nameof(MatchViewModel.MasterPlanSteps);
-        _ = nameof(MatchCardRow.PlanOrder);
 
         Assert.Contains(nameof(MatchCardRow.IsInMasterPlan), changes);
     }
@@ -1553,9 +1549,6 @@ public sealed class MatchTurnPresentationTests
         turn.Model.PropertyChanged += (_, args) => modelChanges.Add(args.PropertyName);
 
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
-        _ = nameof(MatchViewModel.MasterPlanSteps);
-        _ = nameof(MatchCardRow.PlanOrder);
-        _ = nameof(MatchCardRow.IsInMasterPlan);
 
         Assert.False(turn.Model.PlayMasterPlanCommand.CanExecute(null));
     }
@@ -1571,9 +1564,6 @@ public sealed class MatchTurnPresentationTests
         turn.Model.PropertyChanged += (_, args) => modelChanges.Add(args.PropertyName);
 
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
-        _ = nameof(MatchViewModel.MasterPlanSteps);
-        _ = nameof(MatchCardRow.PlanOrder);
-        _ = nameof(MatchCardRow.IsInMasterPlan);
         _ = turn.Model.PlayMasterPlanCommand.CanExecute(null);
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
 
@@ -1591,9 +1581,6 @@ public sealed class MatchTurnPresentationTests
         turn.Model.PropertyChanged += (_, args) => modelChanges.Add(args.PropertyName);
 
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
-        _ = nameof(MatchViewModel.MasterPlanSteps);
-        _ = nameof(MatchCardRow.PlanOrder);
-        _ = nameof(MatchCardRow.IsInMasterPlan);
         _ = turn.Model.PlayMasterPlanCommand.CanExecute(null);
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
 
@@ -1611,9 +1598,6 @@ public sealed class MatchTurnPresentationTests
         turn.Model.PropertyChanged += (_, args) => modelChanges.Add(args.PropertyName);
 
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
-        _ = nameof(MatchViewModel.MasterPlanSteps);
-        _ = nameof(MatchCardRow.PlanOrder);
-        _ = nameof(MatchCardRow.IsInMasterPlan);
         _ = turn.Model.PlayMasterPlanCommand.CanExecute(null);
         turn.Model.RemoveMasterPlanModuleCommand.Execute(null);
 
@@ -1787,7 +1771,6 @@ public sealed class MatchTurnPresentationTests
         turn.Hand.MasterPlans = 0;
 
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
-        _ = nameof(MatchViewModel.MasterPlanCount);
 
         Assert.Empty(turn.Model.MasterPlanSteps);
     }
@@ -1803,7 +1786,6 @@ public sealed class MatchTurnPresentationTests
         turn.Hand.MasterPlans = 0;
 
         turn.Model.ApplyBoardAndHand(turn.Board, turn.Hand);
-        _ = nameof(MatchViewModel.MasterPlanCount);
 
         Assert.False(turn.Model.PlayMasterPlanCommand.CanExecute(null));
     }

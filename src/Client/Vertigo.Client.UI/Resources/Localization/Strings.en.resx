@@ -43,15 +43,13 @@
   <data name="RegisterAccount.UsernameAlreadyRegistered" xml:space="preserve"><value>Username already exists.</value></data>
   <data name="RegisterAccount.EmailAlreadyRegistered" xml:space="preserve"><value>Email already exists.</value></data>
   <data name="RegisterAccount.ValidationSummary" xml:space="preserve"><value>Check the registration details.</value></data>
-  <data name="ROOM_NOT_FOUND" xml:space="preserve"><value>Lobby not found.</value></data>
-  <data name="ROOM_FULL" xml:space="preserve"><value>The lobby is full.</value></data>
-  <data name="MSG-ROOM-009" xml:space="preserve"><value>The match has already started.</value></data>
-  <data name="MSG-ROOM-011" xml:space="preserve"><value>Invalid lobby capacity.</value></data>
+  <data name="Lobby.NotFound" xml:space="preserve"><value>Lobby not found.</value></data>
+  <data name="Lobby.Full" xml:space="preserve"><value>The lobby is full.</value></data>
+  <data name="Lobby.AlreadyStarted" xml:space="preserve"><value>The match has already started.</value></data>
+  <data name="Lobby.InvalidCapacity" xml:space="preserve"><value>Invalid lobby capacity.</value></data>
   <data name="ErrorInvalidData" xml:space="preserve"><value>The supplied data is invalid.</value></data>
   <data name="ErrorUserNotFound" xml:space="preserve"><value>Player not found.</value></data>
-  <data name="ErrorInvalidCode" xml:space="preserve"><value>The code is invalid.</value></data>
   <data name="ErrorInvalidCredentials" xml:space="preserve"><value>Incorrect username or password.</value></data>
-  <data name="AccessMenu.SessionAlreadyActive" xml:space="preserve"><value>A session is already active.</value></data>
   <data name="Friends.RequestSent" xml:space="preserve"><value>The request has already been sent.</value></data>
   <data name="Friends.AlreadyFriends" xml:space="preserve"><value>You are already friends.</value></data>
   <data name="Friends.RequestBlocked" xml:space="preserve"><value>The request is blocked.</value></data>
@@ -234,9 +232,6 @@
   <data name="Home.NotificationsHelp" xml:space="preserve">
       <value>Check your requests and invitations in Social.</value>
   </data>
-  <data name="Home.OpenSocialNotifications" xml:space="preserve">
-      <value>Open Social</value>
-  </data>
   <data name="Home.Logout" xml:space="preserve">
       <value>Log out</value>
   </data>
@@ -246,14 +241,8 @@
   <data name="Home.Join" xml:space="preserve">
       <value>Join lobby</value>
   </data>
-  <data name="Home.Close" xml:space="preserve">
-      <value>Close</value>
-  </data>
   <data name="Home.Glossary" xml:space="preserve">
       <value>Glossary</value>
-  </data>
-  <data name="Home.NotAvailable" xml:space="preserve">
-      <value>Available in a later phase</value>
   </data>
   <data name="Navigation.Back" xml:space="preserve">
     <value>Back</value>
@@ -284,9 +273,6 @@
   </data>
   <data name="SocialUi.Title" xml:space="preserve">
     <value>SOCIAL</value>
-  </data>
-  <data name="SocialUi.Refresh" xml:space="preserve">
-    <value>Refresh</value>
   </data>
   <data name="SocialUi.Friends" xml:space="preserve">
     <value>Friends</value>
@@ -324,9 +310,6 @@
   <data name="Play.Title" xml:space="preserve">
       <value>PLAY</value>
   </data>
-  <data name="Play.Subtitle" xml:space="preserve">
-      <value>Create your room or find a match.</value>
-  </data>
   <data name="Play.CreateTitle" xml:space="preserve">
       <value>Create match</value>
   </data>
@@ -351,32 +334,14 @@
   <data name="Play.BrowseTitle" xml:space="preserve">
       <value>Available public matches</value>
   </data>
-  <data name="Play.Browse" xml:space="preserve">
-      <value>Browse public matches</value>
-  </data>
   <data name="Play.Refresh" xml:space="preserve">
       <value>Refresh list</value>
   </data>
   <data name="Play.Empty" xml:space="preserve">
       <value>No public rooms available.</value>
   </data>
-  <data name="Play.Room" xml:space="preserve">
-      <value>Room</value>
-  </data>
-  <data name="Play.Host" xml:space="preserve">
-      <value>Host</value>
-  </data>
-  <data name="Play.Players" xml:space="preserve">
-      <value>Players</value>
-  </data>
-  <data name="Play.InvalidCode" xml:space="preserve">
-      <value>The code must contain six valid characters.</value>
-  </data>
   <data name="Play.InvalidCapacity" xml:space="preserve">
       <value>Choose between 2 and 6 players.</value>
-  </data>
-  <data name="Play.SelectRoom" xml:space="preserve">
-      <value>Select a room from the list.</value>
   </data>
   <data name="Play.NetworkError" xml:space="preserve">
       <value>The operation could not be completed. Check your connection.</value>
@@ -392,9 +357,6 @@
   </data>
   <data name="Room.Members" xml:space="preserve">
       <value>Participants</value>
-  </data>
-  <data name="Room.MembersDescription" xml:space="preserve">
-      <value>Players in this room.</value>
   </data>
   <data name="Room.Preparation" xml:space="preserve">
       <value>Ready check</value>
@@ -530,6 +492,9 @@
   </data>
   <data name="Match.Error.InvalidVoteTarget" xml:space="preserve">
     <value>Choose another active player.</value>
+  </data>
+  <data name="Match.Error.VoteCooldown" xml:space="preserve">
+    <value>Please wait before starting another vote.</value>
   </data>
   <data name="Match.Error.TooFewPlayersToVote" xml:space="preserve">
     <value>There are not enough players for an expulsion vote.</value>
@@ -688,7 +653,6 @@
   <data name="Match.Connection.Unavailable" xml:space="preserve">
     <value>The match is no longer available. If it had ended, the time to recover the result may have expired.</value>
   </data>
-  <data name="Ranking.Refresh" xml:space="preserve"><value>Refresh</value></data>
   <data name="Ranking.Player" xml:space="preserve"><value>Player</value></data>
   <data name="Ranking.Wins" xml:space="preserve"><value>Wins</value></data>
   <data name="Ranking.Floors" xml:space="preserve"><value>Floors built</value></data>
@@ -782,12 +746,6 @@
   </data>
   <data name="Ranking.CountryRequired" xml:space="preserve">
     <value>Choose a country in your profile to see this leaderboard.</value>
-  </data>
-  <data name="Profile.CountrySearch" xml:space="preserve">
-    <value>Search by name or code</value>
-  </data>
-  <data name="Profile.CountryInvalid" xml:space="preserve">
-    <value>Choose a country from the list or leave the field blank.</value>
   </data>
   <data name="Country.AR" xml:space="preserve">
     <value>Argentina</value>
@@ -921,36 +879,16 @@
   <data name="Error.DirectoryPagingRequired" xml:space="preserve">
     <value>Update Vertigo to view all results in pages.</value>
   </data>
-  <data name="Connection.Spanish" xml:space="preserve">
-    <value>Español</value>
-  </data>
-  <data name="Connection.English" xml:space="preserve">
-    <value>English</value>
-  </data>
   <data name="Connection.Server" xml:space="preserve">
     <value>Server connection</value>
-  </data>
-  <data name="Connection.Host" xml:space="preserve">
-    <value>IP address or DNS name</value>
-  </data>
-  <data name="Connection.Port" xml:space="preserve">
-    <value>Effective port</value>
-  </data>
-  <data name="Connection.Tls" xml:space="preserve">
-    <value>TLS required</value>
   </data>
   <data name="Connection.Setup" xml:space="preserve">
     <value>Configure the destination outside the client and reopen Vértigo.</value>
   </data>
-  <data name="Connection.Open" xml:space="preserve">
-    <value>Configure connection</value>
-  </data>
-  <data name="Connection.External" xml:space="preserve">
-    <value>Read-only fields are managed externally.</value>
-  </data>
   <data name="Connection.Active" xml:space="preserve">
     <value>Active destination {0}</value>
   </data>
+  <data name="Connection.Reconnecting" xml:space="preserve"><value>Trying to reconnect…</value></data>
   <data name="Connection.Checking" xml:space="preserve">
     <value>Connecting…</value>
   </data>
@@ -973,10 +911,6 @@
     <value>Sign out or wait for the current operation to finish.</value>
   </data>
   <data name="Connection.General" xml:space="preserve"><value>General</value></data>
-  <data name="Connection.Verified" xml:space="preserve"><value>Connection verified</value></data>
-  <data name="Connection.SaveSettings" xml:space="preserve"><value>Save settings</value></data>
-  <data name="Connection.Cancel" xml:space="preserve"><value>Cancel</value></data>
-  <data name="Connection.Check" xml:space="preserve"><value>Check connection</value></data>
   <data name="Error.ServiceUnavailable" xml:space="preserve">
     <value>The service cannot complete this operation right now. Try again later.</value>
   </data>
@@ -1089,9 +1023,6 @@
   <data name="Match.Action.EmptyDeckNoRecycle" xml:space="preserve">
     <value>You can no longer recycle modules.</value>
   </data>
-  <data name="Connection.UseLocal" xml:space="preserve"><value>Use local server</value></data>
-  <data name="Connection.CancelCheck" xml:space="preserve"><value>Cancel check</value></data>
-  <data name="Connection.CheckCanceled" xml:space="preserve"><value>Connection check canceled</value></data>
   <data name="Home.NotificationsEmpty" xml:space="preserve">
     <value>You have no pending notifications.</value>
   </data>
@@ -1275,7 +1206,6 @@
   <data name="Access.Verification.Verify" xml:space="preserve"><value>Verify code</value></data>
   <data name="Access.Verification.Resend" xml:space="preserve"><value>Resend code</value></data>
   <data name="Access.Verification.Cancel" xml:space="preserve"><value>Cancel</value></data>
-  <data name="Access.Verification.Trust" xml:space="preserve"><value>Trust this device for 7 days</value></data>
   <data name="Access.Verification.ExpiresIn" xml:space="preserve"><value>Expires in {0} s</value></data>
   <data name="Access.Verification.ResendIn" xml:space="preserve"><value>You can resend in {0} s</value></data>
   <data name="Access.Verification.ResendReady" xml:space="preserve"><value>You can request another code now.</value></data>
@@ -1298,13 +1228,11 @@
   <data name="Security.Unverified" xml:space="preserve"><value>Email verification pending</value></data>
   <data name="Security.ChangePassword" xml:space="preserve"><value>Change password</value></data>
   <data name="Security.ChangeEmail" xml:space="preserve"><value>Change email address</value></data>
-  <data name="Security.RevokeTrust" xml:space="preserve"><value>Revoke trusted devices</value></data>
   <data name="Security.CurrentPassword" xml:space="preserve"><value>Current password</value></data>
   <data name="Security.NewPassword" xml:space="preserve"><value>New password</value></data>
   <data name="Security.Confirmation" xml:space="preserve"><value>Confirm new password</value></data>
   <data name="Security.NewEmail" xml:space="preserve"><value>New email address</value></data>
-  <data name="Security.ChangeConsequence" xml:space="preserve"><value>Completing the change signs you out everywhere and revokes trust in your devices.</value></data>
-  <data name="Security.RevokeConfirmation" xml:space="preserve"><value>Devices will need verification on future sign-ins. Active sessions stay signed in.</value></data>
+  <data name="Security.ChangeConsequence" xml:space="preserve"><value>Completing the change signs you out everywhere. Verify your email to sign in again.</value></data>
   <data name="Security.Continue" xml:space="preserve"><value>Continue</value></data>
   <data name="Security.Refresh" xml:space="preserve"><value>Check status</value></data>
   <data name="Security.VerifyPassword" xml:space="preserve"><value>Verify your password change</value></data>
@@ -1312,7 +1240,6 @@
   <data name="Security.VerifyNew" xml:space="preserve"><value>Step 2 of 2 · Verify your new email</value></data>
   <data name="Security.Changed" xml:space="preserve"><value>The security change is complete. Sign in again.</value></data>
   <data name="Security.OutcomeUnknown" xml:space="preserve"><value>The response was lost. Sign in to check which credentials are current.</value></data>
-  <data name="Security.TrustRevoked" xml:space="preserve"><value>Device trust was revoked.</value></data>
   <data name="Security.Failed" xml:space="preserve"><value>The security operation could not be completed.</value></data>
   <data name="Security.MissingCurrent" xml:space="preserve"><value>Enter your current password.</value></data>
   <data name="Security.InvalidPassword" xml:space="preserve"><value>The new password does not meet the registration requirements.</value></data>

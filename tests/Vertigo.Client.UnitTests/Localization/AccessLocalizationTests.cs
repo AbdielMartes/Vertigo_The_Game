@@ -30,7 +30,7 @@ public sealed class AccessLocalizationTests
     [
         "Access.Title", "Access.Description", "Access.Username",
         "Access.Password", "Access.Login", "Access.Guest",
-        "Connection.Check", "Connection.SaveSettings", "Connection.Cancel",
+        "Connection.Checking", "Connection.Connected", "Connection.Offline",
         "Access.Progress", "Access.Help", "Access.VisualCaption",
         "Access.SecurityNote", "Access.Brand", "Access.GameSubtitle", "Access.SignInTitle",
         "Access.Exit", "Access.TogglePassword", "Access.Closing"

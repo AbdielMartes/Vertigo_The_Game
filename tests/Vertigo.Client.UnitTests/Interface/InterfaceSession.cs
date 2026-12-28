@@ -13,6 +13,7 @@ using Vertigo.Client.UI.Utilities.Audio;
 using Vertigo.Client.UI.Utilities.Sessions.Services;
 using Vertigo.Client.UI.Utilities.Settings.Interfaces;
 using Vertigo.Client.UI.Utilities.Settings.Models;
+using Vertigo.Client.UI.Utilities.Settings.Services;
 using Vertigo.Client.UI.ViewModels;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Lifecycle;
@@ -28,15 +29,33 @@ namespace Vertigo.Client.UnitTests.Interface;
 
 internal sealed class InterfaceSession : IDisposable
 {
-    private readonly Fixture _connection = new("127.0.0.1", "20205");
+    private readonly Fixture _connection;
     private readonly SocialNotificationSubscription _subscription;
     private readonly HomeNotificationsViewModel _notifications;
     private readonly Dictionary<NavigationPage, ViewModelBase> _pages;
     private INavigationAware? _activePage;
 
-    internal InterfaceSession(string language, IUserSettingsStore? store = null)
+    internal InterfaceSession(string language, IUserSettingsStore? store = null, bool shareMatch = false)
+        : this(new Fixture(("127.0.0.1", "20205")), (language, store), shareMatch)
     {
-        Text = new TextLocalizer(() => CultureInfo.GetCultureInfo(language));
+    }
+
+    internal InterfaceSession(IUserSettingsStore store, string port)
+        : this(new Fixture(("127.0.0.1", port)), (null, store), shareMatch: false)
+    {
+    }
+
+    private InterfaceSession(Fixture connection, (string? Language, IUserSettingsStore? Store) preferences,
+        bool shareMatch)
+    {
+        _connection = connection;
+        (string? language, IUserSettingsStore? store) = preferences;
+        if (language is null)
+        {
+            UiLanguage.Apply((store ?? _connection.Settings).Load().Language);
+        }
+
+        Text = language is null ? new TextLocalizer() : new TextLocalizer(() => CultureInfo.GetCultureInfo(language));
         ClientErrorText errors = new(Text);
         SessionGuard guard = new(_connection.Session, Navigation, _connection.ChannelCleaner);
         UiNavigationContext ui = new(Navigation, new UiServices(errors, Text, guard));
@@ -52,8 +71,11 @@ internal sealed class InterfaceSession : IDisposable
         Settings.FullScreenChanged += enabled => Window.WindowState = enabled ? WindowState.FullScreen
             : WindowState.Normal;
         SocialNavigationContext navigation = new(_connection.Session, ui);
-        Access = new AccessViewModel(new AccessContext(Sessions, ui, _connection.Session),
-            new AccountStub(), _connection.View, Settings);
+        Access = new AccessViewModel(new AccessContext(Sessions, ui, _connection.Session), Accounts, _connection.View)
+        {
+            Settings = Settings
+        };
+        Settings.LanguageChanged += Access.RefreshAccessLanguage;
         var services = SocialServices;
         SocialOperation operation = new(_connection.Session, guard, errors);
         _subscription = new SocialNotificationSubscription(_connection.Session, services)
@@ -63,7 +85,7 @@ internal sealed class InterfaceSession : IDisposable
         _notifications = new HomeNotificationsViewModel(_subscription,
             new PendingSocialNotifications(services, services, operation), navigation);
         Lobby = new LobbyViewModel(LobbyClient, Chat, new LobbyContext(_connection.Session, ui,
-            new MatchViewModel(Text)));
+            shareMatch ? Match : new MatchViewModel(Text)));
         Play = new PlayViewModel(navigation, Lobby, LobbyClient);
         LobbyInvitationsViewModel invitations = new(services, operation, new LobbyInvitationContext(Lobby, Text));
         Social = new SocialViewModel(new FriendsViewModel(services, operation, Text),
@@ -88,6 +110,7 @@ internal sealed class InterfaceSession : IDisposable
 
     internal Navigator Navigation { get; } = new();
     internal AccessStub Sessions { get; } = new();
+    internal AccountStub Accounts { get; } = new();
     internal AccessViewModel Access { get; }
     internal HomeViewModel Home => (HomeViewModel)_pages[NavigationPage.Home];
     internal SettingsViewModel Settings { get; }
@@ -104,6 +127,7 @@ internal sealed class InterfaceSession : IDisposable
     internal FakeLobbyClient LobbyClient { get; } = new();
     internal FakeChatClient Chat { get; } = new();
     internal TextLocalizer Text { get; }
+    internal ProbeStub ConnectionProbe => _connection.Probe;
     internal Window Window { get; } = new() { Width = 1280, Height = 800 };
 
     internal void Open()
@@ -121,6 +145,7 @@ internal sealed class InterfaceSession : IDisposable
     internal MainViewModel CreateMainViewModel()
     {
         Navigation.PageChanged -= OnPageChanged;
+        Settings.LanguageChanged -= Access.RefreshAccessLanguage;
         MainScreensContext screens = new()
         {
             Lobby = Lobby,
@@ -202,7 +227,8 @@ internal sealed class InterfaceSession : IDisposable
     public void Dispose()
     {
         Navigation.PageChanged -= OnPageChanged;
-        _activePage?.OnNavigatedFrom();
+        Settings.LanguageChanged -= Access.RefreshAccessLanguage;
+        LeaveActivePage();
         Window.Close();
         Lobby.Dispose();
         Social.Dispose();
@@ -213,9 +239,19 @@ internal sealed class InterfaceSession : IDisposable
 
     private void OnPageChanged(object? sender, NavigationPage page)
     {
-        _activePage?.OnNavigatedFrom();
+        LeaveActivePage();
         Window.Content = _pages[page];
         _activePage = (INavigationAware)_pages[page];
         _activePage.OnNavigatedTo();
+    }
+
+    private void LeaveActivePage()
+    {
+        if (_activePage == Access)
+        {
+            Settings.SavePendingAudio();
+        }
+
+        _activePage?.OnNavigatedFrom();
     }
 }

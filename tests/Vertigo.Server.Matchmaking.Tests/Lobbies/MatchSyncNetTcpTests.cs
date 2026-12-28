@@ -1,9 +1,11 @@
 using System.Runtime.Serialization;
 using System.ServiceModel;
+using Microsoft.Extensions.DependencyInjection;
 using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.PlayerManagement.Authentication.Models;
+using Vertigo.Server.Matchmaking.Lobbies.Services;
 using Vertigo.Testing;
 using Xunit.Abstractions;
 
@@ -692,7 +694,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_HasOneReadBoardExpulsionVotes()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -742,6 +745,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = Assert.Single(channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes);
@@ -750,7 +754,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_LeavesUnsetHand()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -800,6 +805,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -815,7 +821,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_IncludesPlayerId()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -865,6 +872,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -880,7 +888,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_HasOneRecentMoves()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -930,6 +939,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -938,13 +948,15 @@ public sealed class MatchSyncNetTcpTests
         channel.VoteToExpelMatchPlayer(response);
         sync.Known = MatchReads.Describe(rejected);
         MatchRead expelled = MatchReads.Apply(channel.GetMatchUpdate(sync), rejected, target.PlayerId);
-        MatchBoardMove departure = Assert.Single(expelled.Board.RecentMoves);
+        MatchBoardMove departure = Assert.Single(expelled.Board.RecentMoves,
+            move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
     }
 
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_MatchesActionKind()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -994,6 +1006,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -1002,7 +1015,8 @@ public sealed class MatchSyncNetTcpTests
         channel.VoteToExpelMatchPlayer(response);
         sync.Known = MatchReads.Describe(rejected);
         MatchRead expelled = MatchReads.Apply(channel.GetMatchUpdate(sync), rejected, target.PlayerId);
-        MatchBoardMove departure = expelled.Board.RecentMoves.First();
+        MatchBoardMove departure = expelled.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         Assert.Equal(MatchBoardActionKind.ExpelledByVote, departure.ActionKind);
     }
@@ -1010,7 +1024,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_MatchesPlayerId()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -1060,6 +1075,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -1068,7 +1084,8 @@ public sealed class MatchSyncNetTcpTests
         channel.VoteToExpelMatchPlayer(response);
         sync.Known = MatchReads.Describe(rejected);
         MatchRead expelled = MatchReads.Apply(channel.GetMatchUpdate(sync), rejected, target.PlayerId);
-        MatchBoardMove departure = expelled.Board.RecentMoves.First();
+        MatchBoardMove departure = expelled.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         Assert.Equal(target.PlayerId, departure.PlayerId);
     }
@@ -1076,7 +1093,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_HasOneBoardRecentMoves()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -1126,6 +1144,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -1143,13 +1162,15 @@ public sealed class MatchSyncNetTcpTests
         sync.Known = null;
         MatchRead reconnected = MatchReads.Apply(channel.GetMatchUpdate(sync), null, target.PlayerId);
 
-        MatchBoardMove recovered = Assert.Single(reconnected.Board.RecentMoves);
+        MatchBoardMove recovered = Assert.Single(reconnected.Board.RecentMoves,
+            move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
     }
 
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_MatchesRevision()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -1199,6 +1220,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -1207,7 +1229,8 @@ public sealed class MatchSyncNetTcpTests
         channel.VoteToExpelMatchPlayer(response);
         sync.Known = MatchReads.Describe(rejected);
         MatchRead expelled = MatchReads.Apply(channel.GetMatchUpdate(sync), rejected, target.PlayerId);
-        MatchBoardMove departure = expelled.Board.RecentMoves.First();
+        MatchBoardMove departure = expelled.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         channel.ReconnectMatch(new MatchPresenceRequest
         {
@@ -1216,7 +1239,8 @@ public sealed class MatchSyncNetTcpTests
         sync.Known = null;
         MatchRead reconnected = MatchReads.Apply(channel.GetMatchUpdate(sync), null, target.PlayerId);
 
-        MatchBoardMove recovered = reconnected.Board.RecentMoves.First();
+        MatchBoardMove recovered = reconnected.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         Assert.Equal(departure.Revision, recovered.Revision);
     }
@@ -1224,7 +1248,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_MatchesRecoveredActionKind()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -1274,6 +1299,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -1282,7 +1308,8 @@ public sealed class MatchSyncNetTcpTests
         channel.VoteToExpelMatchPlayer(response);
         sync.Known = MatchReads.Describe(rejected);
         MatchRead expelled = MatchReads.Apply(channel.GetMatchUpdate(sync), rejected, target.PlayerId);
-        MatchBoardMove departure = expelled.Board.RecentMoves.First();
+        MatchBoardMove departure = expelled.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         channel.ReconnectMatch(new MatchPresenceRequest
         {
@@ -1291,7 +1318,8 @@ public sealed class MatchSyncNetTcpTests
         sync.Known = null;
         MatchRead reconnected = MatchReads.Apply(channel.GetMatchUpdate(sync), null, target.PlayerId);
 
-        MatchBoardMove recovered = reconnected.Board.RecentMoves.First();
+        MatchBoardMove recovered = reconnected.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         Assert.Equal(departure.ActionKind, recovered.ActionKind);
     }
@@ -1299,7 +1327,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_MatchesRecoveredPlayerId()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -1349,6 +1378,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -1357,7 +1387,8 @@ public sealed class MatchSyncNetTcpTests
         channel.VoteToExpelMatchPlayer(response);
         sync.Known = MatchReads.Describe(rejected);
         MatchRead expelled = MatchReads.Apply(channel.GetMatchUpdate(sync), rejected, target.PlayerId);
-        MatchBoardMove departure = expelled.Board.RecentMoves.First();
+        MatchBoardMove departure = expelled.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         channel.ReconnectMatch(new MatchPresenceRequest
         {
@@ -1366,7 +1397,8 @@ public sealed class MatchSyncNetTcpTests
         sync.Known = null;
         MatchRead reconnected = MatchReads.Apply(channel.GetMatchUpdate(sync), null, target.PlayerId);
 
-        MatchBoardMove recovered = reconnected.Board.RecentMoves.First();
+        MatchBoardMove recovered = reconnected.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         Assert.Equal(departure.PlayerId, recovered.PlayerId);
     }
@@ -1374,7 +1406,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_MatchesPlayerUsername()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -1424,6 +1457,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -1432,7 +1466,8 @@ public sealed class MatchSyncNetTcpTests
         channel.VoteToExpelMatchPlayer(response);
         sync.Known = MatchReads.Describe(rejected);
         MatchRead expelled = MatchReads.Apply(channel.GetMatchUpdate(sync), rejected, target.PlayerId);
-        MatchBoardMove departure = expelled.Board.RecentMoves.First();
+        MatchBoardMove departure = expelled.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         channel.ReconnectMatch(new MatchPresenceRequest
         {
@@ -1441,7 +1476,8 @@ public sealed class MatchSyncNetTcpTests
         sync.Known = null;
         MatchRead reconnected = MatchReads.Apply(channel.GetMatchUpdate(sync), null, target.PlayerId);
 
-        MatchBoardMove recovered = reconnected.Board.RecentMoves.First();
+        MatchBoardMove recovered = reconnected.Board.RecentMoves
+            .First(move => move.ActionKind == MatchBoardActionKind.ExpelledByVote);
 
         Assert.Equal(departure.PlayerUsername, recovered.PlayerUsername);
     }
@@ -1449,7 +1485,8 @@ public sealed class MatchSyncNetTcpTests
     [Fact]
     public async Task VoteToExpelMatchPlayer_RejectionAndExpulsion_LeavesUnsetReconnectedHand()
     {
-        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
         ILobbyService channel = server.Channel;
         AuthenticatedSession requester = server.RegisterPlayer();
         AuthenticatedSession voter = server.Guests.Create();
@@ -1499,6 +1536,7 @@ public sealed class MatchSyncNetTcpTests
 
         MatchExpulsionVoteSummary closed = rejected.Board.ExpulsionVotes.First();
 
+        AdvanceAfterVote(server, clock, rejected);
         request.BallotId = closed.BallotId;
         channel.VoteToExpelMatchPlayer(request);
         ballot = channel.ReadBoard(request.LobbyCode, request.SessionToken).ExpulsionVotes.First();
@@ -1703,4 +1741,81 @@ public sealed class MatchSyncNetTcpTests
         new DataContractSerializer(typeof(T)).WriteObject(stream, message);
         return stream.Length;
     }
+    [Theory]
+    [InlineData(59, false)]
+    [InlineData(60, true)]
+    public async Task VoteToExpelMatchPlayer_GlobalWait_UsesClosingTime(int seconds, bool canOpen)
+    {
+        VoteClock clock = new();
+        await using LobbyHarness server = await LobbyHarness.StartAsync(clock: clock);
+        ILobbyService channel = server.Channel;
+        AuthenticatedSession[] players = Enumerable.Range(0, 4).Select(_ => server.RegisterPlayer()).ToArray();
+        string code = channel.CreateLobby(true, 4, players[0].Token);
+        foreach (AuthenticatedSession player in players.Skip(1))
+        {
+            channel.JoinLobby(code, player.Token);
+        }
+
+        foreach (AuthenticatedSession player in players)
+        {
+            channel.SetReady(code, true, player.Token);
+        }
+
+        Guid match = channel.StartMatch(code, players[0].Token).MatchId;
+        MatchRead before = channel.ReadMatch(code, players[0].Token);
+        MatchExpulsionVoteRequest vote = new()
+        {
+            LobbyCode = code, MatchId = match, SessionToken = players[0].Token,
+            TargetPlayerId = players[1].PlayerId, ExpectedVotingRevision = before.Board.VotingRevision,
+            Decision = MatchExpulsionDecision.Request
+        };
+        _ = channel.VoteToExpelMatchPlayer(vote);
+        vote.BallotId = channel.ReadBoard(code, players[0].Token).ExpulsionVotes.Single().BallotId;
+        vote.SessionToken = players[2].Token;
+        vote.Decision = MatchExpulsionDecision.Reject;
+        clock.Set(clock.GetUtcNow().AddSeconds(5));
+        _ = channel.VoteToExpelMatchPlayer(vote);
+        DateTimeOffset closesAt = clock.GetUtcNow();
+        clock.Set(TestValue.Require(before.Board.TurnDeadlineUtc));
+        server.Services.GetRequiredService<LobbyService>().ProcessExpiredMatchTurns();
+        clock.Set(closesAt.AddSeconds(seconds));
+        var eligible = channel.ReadBoard(code, players[0].Token);
+        vote.BallotId = 0;
+        vote.ExpectedVotingRevision = eligible.VotingRevision;
+        vote.TargetPlayerId = players[3].PlayerId;
+        vote.Decision = MatchExpulsionDecision.Request;
+
+        ServiceFault? fault = (Record.Exception(() => channel.VoteToExpelMatchPlayer(vote))
+            as FaultException<ServiceFault>)?.Detail;
+        var after = channel.ReadBoard(code, players[0].Token);
+
+        Assert.Equal((canOpen ? null : ServiceErrorCodes.MatchVoteCooldown,
+            canOpen ? null : ServiceMessageKeys.MatchVoteCooldown, canOpen),
+            (fault?.ErrorCode, fault?.MessageKey, after.ExpulsionVotes.Any(ballot => ballot.TargetPlayerId
+                == players[3].PlayerId)));
+    }
+
+    private static void AdvanceAfterVote(LobbyHarness server, VoteClock clock, MatchRead closed)
+    {
+        DateTimeOffset canVoteAt = clock.GetUtcNow().AddSeconds(60);
+        clock.Set(TestValue.Require(closed.Board.TurnDeadlineUtc));
+        server.Services.GetRequiredService<LobbyService>().ProcessExpiredMatchTurns();
+        clock.Set(canVoteAt);
+    }
+
+    private sealed class VoteClock : TimeProvider
+    {
+        private long _ticks = DateTimeOffset.UtcNow.UtcTicks;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            return new DateTimeOffset(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+        }
+
+        public void Set(DateTimeOffset time)
+        {
+            Interlocked.Exchange(ref _ticks, time.UtcTicks);
+        }
+    }
+
 }

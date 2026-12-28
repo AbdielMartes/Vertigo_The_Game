@@ -45,7 +45,7 @@ public sealed class MatchStatisticsWorkerTests
     {
         TimeProvider clock = TimeProvider.System;
         MatchStatisticsDiagnostics diagnostics = new(NullLogger<MatchStatisticsWorker>.Instance, clock);
-        return new MatchStatisticsWorker(source, scopes, diagnostics, clock);
+        return new MatchStatisticsWorker(source, scopes, diagnostics);
     }
 
     private sealed class PendingResults(IReadOnlyList<CompletedMatch> matches) : ICompletedMatchSource

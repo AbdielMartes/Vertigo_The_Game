@@ -544,8 +544,8 @@ public sealed class NetTcpIntegrationTests
     [Fact]
     public async Task GetInvitableFriendsPage_OfflineFriend_ReturnsAnEmptyPage()
     {
-        var result = await WithOfflineFriendAsync((client, code, token, _) =>
-            client.GetInvitableFriendsPage(new() { Size = 10 }, code, token));
+        var result = await WithOfflineFriendAsync((client, lobby, _) =>
+            client.GetInvitableFriendsPage(new() { Size = 10 }, lobby.Code, lobby.Token));
 
         Assert.Equal((true, 0, FailureKind.None, string.Empty),
             (result.IsSuccess, result.Value?.Items.Count ?? -1, result.Failure, result.ErrorCode));
@@ -554,15 +554,15 @@ public sealed class NetTcpIntegrationTests
     [Fact]
     public async Task SendLobbyInvitations_OfflineFriend_ReturnsNoRecipients()
     {
-        ClientResult<List<Guid>> result = await WithOfflineFriendAsync((client, code, token, invitee) =>
-            client.SendLobbyInvitations(code, [invitee], token));
+        ClientResult<List<Guid>> result = await WithOfflineFriendAsync((client, lobby, invitee) =>
+            client.SendLobbyInvitations(lobby.Code, [invitee], lobby.Token));
 
         Assert.Equal((true, 0, FailureKind.None, string.Empty),
             (result.IsSuccess, result.Value?.Count ?? -1, result.Failure, result.ErrorCode));
     }
 
     private static async Task<T> WithOfflineFriendAsync<T>(
-        Func<ILobbyInvitationClient, string, string, Guid, T> action)
+        Func<ILobbyInvitationClient, (string Code, string Token), Guid, T> action)
     {
         await using LobbyHarness server = await LobbyHarness.StartAsync();
         using ServiceProvider owner = CreateClient(server.Transport);
@@ -574,7 +574,7 @@ public sealed class NetTcpIntegrationTests
         string code = lobby.CreateLobby(false, 2, ownerSession.Token);
         ILobbyInvitationClient invitations = owner.GetRequiredService<ILobbyInvitationClient>();
 
-        return action(invitations, code, ownerSession.Token, inviteeSession.PlayerId);
+        return action(invitations, (code, ownerSession.Token), inviteeSession.PlayerId);
     }
 
     [Fact]

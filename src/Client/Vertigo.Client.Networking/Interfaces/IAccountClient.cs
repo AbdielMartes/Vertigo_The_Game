@@ -9,7 +9,6 @@ public interface IAccountClient
 
     ClientResult<bool> ChangePassword(PasswordChange change, string sessionToken);
 
-    ClientResult<bool> RevokeDeviceTrust(string sessionToken);
 
     ClientResult<bool> UpdateProfile(ProfileUpdate profile, string sessionToken);
 

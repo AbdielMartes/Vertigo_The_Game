@@ -11,7 +11,7 @@ using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 
-public sealed class MatchReconnectDeadlineNetTcpTests
+public sealed partial class MatchReconnectDeadlineNetTcpTests
 {
     [Theory]
     [InlineData(-1L, true)]

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Vertigo.Client.UI.Utilities.Settings.Models;
 
 public sealed record AudioPreferences
@@ -8,12 +10,19 @@ public sealed record AudioPreferences
     public const int DefaultEffectsVolume = 60;
     public const int DefaultNotificationVolume = 70;
 
+    internal const string OwnTurnSoundKey = "OwnTurnSound";
+    internal const string FriendRequestSoundKey = "FriendRequestSound";
+    internal const string LobbyInvitationSoundKey = "LobbyInvitationSound";
+
     public int MusicVolume { get; init; } = DefaultMusicVolume;
     public int EffectsVolume { get; init; } = DefaultEffectsVolume;
     public int NotificationVolume { get; init; } = DefaultNotificationVolume;
-    public bool OwnTurnSound { get; init; } = true;
-    public bool FriendRequestSound { get; init; } = true;
-    public bool LobbyInvitationSound { get; init; } = true;
+    [JsonPropertyName(OwnTurnSoundKey)]
+    public bool IsOwnTurnSoundEnabled { get; init; } = true;
+    [JsonPropertyName(FriendRequestSoundKey)]
+    public bool IsFriendRequestSoundEnabled { get; init; } = true;
+    [JsonPropertyName(LobbyInvitationSoundKey)]
+    public bool IsLobbyInvitationSoundEnabled { get; init; } = true;
 
     public AudioPreferences ResetVolumes()
     {

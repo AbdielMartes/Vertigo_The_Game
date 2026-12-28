@@ -56,18 +56,18 @@ public partial class AccountSecurityView : UserControl
 
     private void HandleSecurityPropertyChanged(object? sender, PropertyChangedEventArgs eventArgs)
     {
-        if (eventArgs.PropertyName == nameof(AccountSecurityViewModel.ShowChange))
+        if (eventArgs.PropertyName == nameof(AccountSecurityViewModel.IsCredentialChangeVisible))
         {
             txtSecurityCurrentPassword.RevealPassword = false;
             txtSecurityNewPassword.RevealPassword = false;
             txtSecurityPasswordConfirmation.RevealPassword = false;
-            if (_security?.ShowChange == true)
+            if (_security?.IsCredentialChangeVisible == true)
             {
                 Dispatcher.UIThread.Post(() => txtSecurityCurrentPassword.Focus());
             }
         }
-        else if (eventArgs.PropertyName == nameof(AccountSecurityViewModel.ShowVerification)
-            && _security?.ShowVerification
+        else if (eventArgs.PropertyName == nameof(AccountSecurityViewModel.IsVerificationVisible)
+            && _security?.IsVerificationVisible
             == true)
         {
             Dispatcher.UIThread.Post(securityVerification.FocusCode);

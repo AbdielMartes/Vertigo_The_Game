@@ -1,3 +1,4 @@
+using Vertigo.Contracts.Internal;
 using Vertigo.Server.CrossCutting.Security.Interfaces;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
@@ -8,12 +9,17 @@ public sealed class PlayerCredentialsVerifier
 {
     private readonly IPlayerRepository _players;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly IDatabaseAvailability? _database;
 
-    public PlayerCredentialsVerifier(IPlayerRepository players, IPasswordHasher passwordHasher)
+    public PlayerCredentialsVerifier(IPlayerRepository players, IPasswordHasher passwordHasher,
+        IDatabaseAvailability? database = null)
     {
         _players = players;
         _passwordHasher = passwordHasher;
+        _database = database;
     }
+
+    internal bool IsStoreReady => _database?.IsReady ?? true;
 
     internal Player? FindVerifiedPlayer(string username, string password)
     {

@@ -1,9 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Vertigo.Client.Networking.Diagnostics;
 using Vertigo.Client.Networking.Results;
-using Vertigo.Client.Networking.Sessions.Interfaces;
 using Vertigo.Client.Networking.Transport;
 
 namespace Vertigo.Client.UI.Utilities.Settings.Services;
@@ -12,19 +10,22 @@ public sealed class PreLoginConnection
 {
     private readonly ActiveServerConnection _active;
     private readonly IServerAvailabilityProbe _probe;
-    private readonly ISessionTransportCleaner _cleaner;
 
     private readonly object _probeGate = new();
     private Task _probeTail = Task.CompletedTask;
 
+    internal event EventHandler? TransportOutageObserved
+    {
+        add => _active.TransportOutageObserved += value;
+        remove => _active.TransportOutageObserved -= value;
+    }
+
     public ServerDestination? Destination => _active.Destination;
 
-    public PreLoginConnection(ActiveServerConnection active, IServerAvailabilityProbe probe,
-        ISessionTransportCleaner cleaner)
+    public PreLoginConnection(ActiveServerConnection active, IServerAvailabilityProbe probe)
     {
         _active = active;
         _probe = probe;
-        _cleaner = cleaner;
     }
 
     public TransportOperation? TryReserveAccess(string? token = null)
@@ -32,20 +33,26 @@ public sealed class PreLoginConnection
         return _active.TryReserveAccess(token);
     }
 
-    public void InvalidateVerification(TransportOperation reservation)
+    public FailureKind TransportFailure => _active.TransportFailure;
+
+    internal void StartTransportSupervision()
     {
-        _active.InvalidateVerification(reservation);
+        _active.StartTransportSupervision();
     }
 
-    internal Task<ClientResult<bool>> CheckAsync(ClientNetTcpTransport candidate, CancellationToken cancellation)
+    internal Task CheckActiveTransportAsync(CancellationToken cancellation)
     {
-        return SerializeAsync(() => ProbeAsync(candidate, cancellation), cancellation);
+        return SerializeAsync(() => Task.Run(() =>
+        {
+            _active.CheckTransport(cancellation);
+            return true;
+        }, cancellation), cancellation);
     }
 
-    internal Task<ConnectionAttempt> ConnectAsync(ClientNetTcpTransport candidate,
-        (Func<bool> IsCurrent, Func<bool> Save) actions, CancellationToken cancellation)
+    internal Task<FailureKind> ConnectAsync(ClientNetTcpTransport candidate, Func<bool> isCurrent,
+        CancellationToken cancellation)
     {
-        return SerializeAsync(() => ConnectCoreAsync(candidate, actions, cancellation), cancellation);
+        return SerializeAsync(() => ConnectCoreAsync(candidate, isCurrent, cancellation), cancellation);
     }
 
     private Task<TResult> SerializeAsync<TResult>(Func<Task<TResult>> operation, CancellationToken cancellation)
@@ -82,61 +89,26 @@ public sealed class PreLoginConnection
         return Task.Run(() => _probe.Check(candidate, cancellation), cancellation);
     }
 
-    private async Task<ConnectionAttempt> ConnectCoreAsync(ClientNetTcpTransport candidate,
-        (Func<bool> IsCurrent, Func<bool> Save) actions, CancellationToken cancellation)
+    private async Task<FailureKind> ConnectCoreAsync(ClientNetTcpTransport candidate, Func<bool> isCurrent,
+        CancellationToken cancellation)
     {
         using ServerConnectionChange? change = _active.TryBeginChange();
-        ConnectionAttempt attempt = new(ConnectionOutcome.Busy);
+        FailureKind failure = FailureKind.None;
         if (change is not null)
         {
-            ClientResult<bool> checkedServer = await ProbeAsync(candidate, cancellation);
+            ClientResult<bool> result = await ProbeAsync(candidate, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            attempt = new ConnectionAttempt(ConnectionOutcome.Discarded);
-            if (actions.IsCurrent())
+            bool isCurrentProbe = isCurrent();
+            if (isCurrentProbe && result.IsSuccess && result.Value)
             {
-                if (checkedServer.IsSuccess && checkedServer.Value)
-                {
-                    attempt = await CommitAsync(candidate, change, actions.Save);
-                }
-                else
-                {
-                    FailureKind failure = checkedServer.IsSuccess ? FailureKind.ProtocolFailure : checkedServer.Failure;
-                    attempt = new ConnectionAttempt(ConnectionOutcome.ProbeFailed, failure);
-                }
+                change.Activate(candidate);
+            }
+            else if (isCurrentProbe)
+            {
+                failure = result.IsSuccess ? FailureKind.ProtocolFailure : result.Failure;
             }
         }
 
-        return attempt;
-    }
-
-    private async Task<ConnectionAttempt> CommitAsync(ClientNetTcpTransport candidate,
-        ServerConnectionChange change, Func<bool> save)
-    {
-        ConnectionOutcome outcome = ConnectionOutcome.SaveFailed;
-        if (save())
-        {
-            bool hadActiveServer = _active.Destination is not null;
-            change.Activate(candidate);
-            outcome = ConnectionOutcome.Connected;
-            if (hadActiveServer)
-            {
-                await Task.Run(DisconnectPreviousChannels);
-            }
-        }
-
-        return new ConnectionAttempt(outcome);
-    }
-
-    private void DisconnectPreviousChannels()
-    {
-        try
-        {
-            _cleaner.DisconnectAll();
-        }
-        catch (Exception ex)
-        {
-            ClientDiagnostics.Log.CleanupFailed(
-                nameof(DisconnectPreviousChannels), ex.GetBaseException().GetType().Name);
-        }
+        return failure;
     }
 }

@@ -24,7 +24,7 @@ using Xunit.Abstractions;
 
 namespace Vertigo.Server.Matchmaking.Tests.Lobbies;
 
-public sealed class MatchSyncLongGameNetTcpTests
+public sealed partial class MatchSyncLongGameNetTcpTests
 {
     private const int RoundCount = 3;
     private const int TurnLimit = 600;
@@ -1810,7 +1810,14 @@ public sealed class MatchSyncLongGameNetTcpTests
                 CompletedMatch replayed = pending.First();
                 replayedWrite = await RecordResultsAsync(restarted, replayed, failFirstWrite: false);
                 ranking = await ReadRankingAsync(restarted, original.Host.Token);
-                AcknowledgeResult(source, directory.FullName, replayed.MatchId, blockAcknowledgment);
+                if (blockAcknowledgment)
+                {
+                    AcknowledgeWithBlockedWrite(source, directory.FullName, replayed.MatchId);
+                }
+                else
+                {
+                    source.AcknowledgeResult(replayed.MatchId);
+                }
                 remaining = source.GetPendingResults(16).Count;
             }
 
@@ -1834,14 +1841,8 @@ public sealed class MatchSyncLongGameNetTcpTests
         }
     }
 
-    private static void AcknowledgeResult(ICompletedMatchSource source, string root, Guid id, bool block)
+    private static void AcknowledgeWithBlockedWrite(ICompletedMatchSource source, string root, Guid id)
     {
-        if (!block)
-        {
-            source.AcknowledgeResult(id);
-            return;
-        }
-
         string path = Path.Combine(root, "matches-v1", id.ToString("N"), "statistics-recorded.json.pending");
         Directory.CreateDirectory(path);
         bool isWriteBlocked = false;
@@ -1849,7 +1850,7 @@ public sealed class MatchSyncLongGameNetTcpTests
         {
             source.AcknowledgeResult(id);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             isWriteBlocked = true;
         }
@@ -2100,14 +2101,14 @@ public sealed class MatchSyncLongGameNetTcpTests
         PlayerChannel active = players.For(before.CurrentTurnPlayerId);
         MatchPrivateHand hand = active.Channel.GetMatchPrivateHand(match.LobbyCode, active.Session.Token);
 
-        _ = SendTurn(active, match.LobbyCode, before, hand);
+        _ = SendTurn(active, match.LobbyCode, (before, hand));
         long accepted = players.Host.Channel.ReadBoard(match.LobbyCode, players.Host.Session.Token).Revision;
         if (accepted <= before.Revision)
         {
             throw new InvalidOperationException("The first action did not advance the board.");
         }
 
-        _ = Record.Exception(() => SendTurn(active, match.LobbyCode, before, hand));
+        _ = Record.Exception(() => SendTurn(active, match.LobbyCode, (before, hand)));
         long retried = players.Host.Channel.ReadBoard(match.LobbyCode, players.Host.Session.Token).Revision;
 
         Assert.Equal(accepted, retried);
@@ -2151,7 +2152,7 @@ public sealed class MatchSyncLongGameNetTcpTests
             var chain = FindPlan(board, hand);
             if (chain.Pile > 0)
             {
-                result = RecordPlanOverNetTcp(active, code, board, chain);
+                result = RecordPlanOverNetTcp(active, (code, board.Revision), chain);
                 break;
             }
 
@@ -2171,15 +2172,16 @@ public sealed class MatchSyncLongGameNetTcpTests
             select (tower.Position, first, second)).FirstOrDefault();
     }
 
-    private static (int[] Expected, int[] Applied) RecordPlanOverNetTcp(PlayerChannel player, string code,
-        MatchObservation board, (int Pile, int First, int Second) chain)
+    private static (int[] Expected, int[] Applied) RecordPlanOverNetTcp(PlayerChannel player,
+        (string Code, long Revision) read, (int Pile, int First, int Second) chain)
     {
+        string code = read.Code;
         int[] expected = [chain.First, chain.Second];
         string token = player.Session.Token;
         MatchActionReceipt receipt = player.Channel.UseMatchMasterPlan(new MatchMasterPlanRequest
         {
             LobbyCode = code, SessionToken = token, PilePosition = chain.Pile,
-            CardNumbers = [.. expected], ExpectedRevision = board.Revision
+            CardNumbers = [.. expected], ExpectedRevision = read.Revision
         });
         MatchBoardMove applied = player.Channel.ReadBoard(code, token).RecentMoves.Single(move =>
             move.Revision == receipt.Revision && move.ActionKind == MatchBoardActionKind.MasterPlan);
@@ -2196,7 +2198,7 @@ public sealed class MatchSyncLongGameNetTcpTests
     {
         string token = active.Session.Token;
         MatchPrivateHand hand = active.Channel.GetMatchPrivateHand(lobbyCode, token);
-        MatchActionReceipt receipt = SendTurn(active, lobbyCode, board, hand);
+        MatchActionReceipt receipt = SendTurn(active, lobbyCode, (board, hand));
         MatchObservation updated = active.Channel.ReadBoard(lobbyCode, token);
         if (updated.MatchId != receipt.MatchId || updated.Revision != receipt.Revision
             || updated.Revision <= board.Revision)
@@ -2207,9 +2209,10 @@ public sealed class MatchSyncLongGameNetTcpTests
         return (updated, receipt);
     }
 
-    private static MatchActionReceipt SendTurn(PlayerChannel active, string lobbyCode, MatchObservation board,
-        MatchPrivateHand hand)
+    private static MatchActionReceipt SendTurn(PlayerChannel active, string lobbyCode,
+        (MatchObservation Board, MatchPrivateHand Hand) read)
     {
+        (MatchObservation board, MatchPrivateHand hand) = read;
         string token = active.Session.Token;
         (int card, int pile) = (from tower in board.Piles
             from candidate in hand.Cards
@@ -2248,11 +2251,36 @@ public sealed class MatchSyncLongGameNetTcpTests
         private readonly List<PlayerChannel> _players = new();
 
         public PlayerChannels(LobbyHarness server, int playerCount, AuthenticatedSession? host = null)
+            : this(server, (playerCount, host, false), new Callbacks())
         {
-            _factory = server.CreateDuplexFactory<ILobbyService>(new Callbacks());
+        }
+
+        public PlayerChannels(LobbyHarness server, int playerCount, ILobbyCallback callbacks)
+            : this(server, (playerCount, null, false), callbacks)
+        {
+        }
+
+        public PlayerChannels(LobbyHarness server, int playerCount, bool allRegistered)
+            : this(server, (playerCount, null, allRegistered), new Callbacks())
+        {
+        }
+
+        private PlayerChannels(LobbyHarness server,
+            (int Count, AuthenticatedSession? Host, bool AllRegistered) roster, ILobbyCallback callbacks)
+        {
+            (int playerCount, AuthenticatedSession? host, bool allRegistered) = roster;
+            _factory = server.CreateDuplexFactory<ILobbyService>(callbacks);
             for (int index = 0; index < playerCount; index++)
             {
-                AuthenticatedSession session = index == 0 ? host ?? server.RegisterPlayer() : server.Guests.Create();
+                AuthenticatedSession session;
+                if (index == 0)
+                {
+                    session = host ?? server.RegisterPlayer();
+                }
+                else
+                {
+                    session = allRegistered ? server.RegisterPlayer() : server.Guests.Create();
+                }
                 _players.Add(new PlayerChannel(session, _factory.CreateChannel()));
             }
         }

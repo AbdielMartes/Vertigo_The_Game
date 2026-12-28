@@ -11,11 +11,8 @@ public interface IVerificationPanel
     string VerifyCodeText { get; }
     string ResendCodeText { get; }
     string CancelVerificationText { get; }
-    string TrustDeviceText { get; }
     string ExpiryText { get; }
     string ResendStatusText { get; }
-    bool CanOfferTrust { get; }
-    bool HasDeviceTrustConsent { get; set; }
     bool CanVerifyCode { get; }
     bool CanResendCode { get; }
     IAsyncRelayCommand VerifyCodeCommand { get; }

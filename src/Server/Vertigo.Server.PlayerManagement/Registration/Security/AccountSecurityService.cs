@@ -79,15 +79,6 @@ public sealed class AccountSecurityService
             }, IsolationLevel.Serializable));
     }
 
-    internal bool RevokeTrust(SessionIdentity identity)
-    {
-        return AccessChallengeFlow.Execute(() => _challenges.Atomically(database =>
-            {
-                _authorization.RequireSession(database, identity);
-                database.DeleteTrustedDevices(identity.PlayerId);
-                return true;
-            }, IsolationLevel.Serializable));
-    }
 
     internal AccountSecurityStep Confirm(SessionIdentity identity, AccessConfirmation? input, IPAddress source)
     {

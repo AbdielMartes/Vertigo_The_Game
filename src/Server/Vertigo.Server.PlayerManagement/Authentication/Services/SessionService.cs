@@ -23,6 +23,8 @@ public class SessionService
         _guests = guests;
     }
 
+    internal bool IsAccountStoreReady => _credentials.IsStoreReady;
+
     internal bool HasValidCredentials(string username, string password)
     {
         return _credentials.FindVerifiedPlayer(username, password) is not null;

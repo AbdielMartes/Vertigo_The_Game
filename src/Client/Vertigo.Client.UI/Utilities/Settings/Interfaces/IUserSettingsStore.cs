@@ -7,8 +7,6 @@ public interface IUserSettingsStore
     UserSettings Load();
     bool TrySave(UserSettings settings);
 
-    bool TrySaveLanguage(string language);
-
     bool TrySaveGeneral(string language, bool fullScreen)
     {
         return TrySave(Load() with { Language = language, IsFullScreen = fullScreen });
@@ -24,7 +22,4 @@ public interface IUserSettingsStore
         return TrySave(Load() with { Audio = audio });
     }
 
-    bool TrySavePreferences(string language, string? host, int? port);
-
-    bool TrySaveDestination(string? host, int? port);
 }

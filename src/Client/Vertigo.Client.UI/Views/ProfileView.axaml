@@ -44,7 +44,7 @@
                             <TextBlock Classes="vertigo-secondary" Text="{Binding AccountType}"/>
                         </StackPanel>
                     </Grid>
-                    <StackPanel IsVisible="{Binding ShowStatistics}" Spacing="{DynamicResource Space12}">
+                    <StackPanel IsVisible="{Binding AreStatisticsVisible}" Spacing="{DynamicResource Space12}">
                         <ContentControl AutomationProperties.LiveSetting="Polite"
                                         Classes="vertigo-message status">
                             <ContentControl.IsVisible>

@@ -240,7 +240,6 @@ public sealed class MatchBoardUpdateTests
         Record.Exception(() => model.ApplyMatchUpdate(update, null, known));
 
         IReadOnlyList<object?> entry = events.Failures.First();
-        _ = nameof(InvalidDataException);
 
         Assert.IsType<int>(entry[2]);
     }

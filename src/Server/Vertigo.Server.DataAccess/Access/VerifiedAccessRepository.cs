@@ -64,8 +64,5 @@ public sealed class VerifiedAccessRepository
         var security = database.PendingSecurityChanges.Where(row => row.ExpiresAtUtc <= now)
             .OrderBy(row => row.ExpiresAtUtc).Take(CleanupBatchSize).Select(row => row.OperationId);
         database.PendingSecurityChanges.Where(row => security.Contains(row.OperationId)).ExecuteDelete();
-        var devices = database.TrustedDevices.Where(row => row.ExpiresAtUtc <= now)
-            .OrderBy(row => row.ExpiresAtUtc).Take(CleanupBatchSize);
-        devices.ExecuteDelete();
     }
 }

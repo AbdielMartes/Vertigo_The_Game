@@ -12,7 +12,7 @@ using Vertigo.Server.Matchmaking.Tests.Lobbies;
 
 namespace Vertigo.Server.Matchmaking.Tests.Persistence;
 
-public sealed class DatabaseHotSwapTests
+public sealed partial class DatabaseHotSwapTests
 {
     [SqlServerFact]
     public async Task BeginSignIn_WrongRuntimePassword_ReturnsDependencyUnavailable()

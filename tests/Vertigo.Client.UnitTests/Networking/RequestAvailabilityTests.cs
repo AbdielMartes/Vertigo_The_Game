@@ -44,7 +44,7 @@ public sealed class RequestAvailabilityTests
         ClientResult<bool> result = caller.Call<IAuthService, Action, bool>(ServiceEndpoints.AuthServicePath,
             (_, operation) => { operation(); return true; }, () => throw new InvalidOperationException());
 
-        Assert.True(result.WasRequestSuppressed);
+        Assert.True(result.IsRequestSuppressed);
     }
 
     [Theory]
@@ -240,6 +240,67 @@ public sealed class RequestAvailabilityTests
         }
 
         Assert.Equal(1, probe.TransportChecks);
+    }
+
+    [Fact]
+    public void CheckTransport_RecoveryThenOldRequestFails_LeavesAvailable()
+    {
+        ManualClock clock = new();
+        ActiveServerConnection active = Connect(clock, new Probe());
+        using TransportOperation access = TestValue.Require(active.TryReserveAccess());
+        using TransportOperation old = active.Acquire();
+        old.ObserveFailure(FailureKind.ServerUnreachable, isDuplex: false);
+        active.CheckTransport(CancellationToken.None);
+
+        old.ObserveFailure(FailureKind.ServerUnreachable, isDuplex: false);
+
+        Assert.Equal(FailureKind.None, active.TransportFailure);
+    }
+
+    [Fact]
+    public void CheckTransport_OutageReportedDuringProbe_DiscardsOlderSuccess()
+    {
+        ManualClock clock = new();
+        Action? reportFailure = null;
+        ActiveServerConnection active = Connect(clock, new Probe { BeforeTransport = () => reportFailure?.Invoke() });
+        using TransportOperation access = TestValue.Require(active.TryReserveAccess());
+        using TransportOperation call = active.Acquire();
+        reportFailure = () => call.ObserveFailure(FailureKind.ServerUnreachable, isDuplex: false);
+
+        active.CheckTransport(CancellationToken.None);
+
+        Assert.Equal(FailureKind.ServerUnreachable, active.TransportFailure);
+    }
+
+    [Fact]
+    public void CheckTransport_ConcurrentChecks_StartOnlyOneProbe()
+    {
+        ManualClock clock = new();
+        Action? requestSecondProbe = null;
+        Probe probe = new() { BeforeTransport = () => requestSecondProbe?.Invoke() };
+        ActiveServerConnection active = Connect(clock, probe);
+        requestSecondProbe = () => active.CheckTransport(CancellationToken.None);
+
+        active.CheckTransport(CancellationToken.None);
+
+        Assert.Equal(1, probe.TransportChecks);
+    }
+
+    [Fact]
+    public void ObserveFailure_ConcurrentRequestsFail_NotifiesTransportOutageOnce()
+    {
+        ActiveServerConnection active = Connect(new ManualClock(), new Probe());
+        using TransportOperation access = TestValue.Require(active.TryReserveAccess());
+        using TransportOperation first = active.Acquire();
+        using TransportOperation second = active.Acquire();
+        int notifications = 0;
+        active.TransportOutageObserved += (_, _) => Interlocked.Increment(ref notifications);
+
+        Parallel.Invoke(
+            () => first.ObserveFailure(FailureKind.ServerUnreachable, isDuplex: false),
+            () => second.ObserveFailure(FailureKind.ServerUnreachable, isDuplex: false));
+
+        Assert.Equal(1, notifications);
     }
 
     private static FailureKind Classify(Exception? failure)

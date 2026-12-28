@@ -13,13 +13,15 @@ namespace Vertigo.Server.Matchmaking.Tests.Transport;
 public sealed class AuthenticationTlsBoundaryTests
 {
     [Theory]
-    [InlineData("sign-in")]
-    [InlineData("resume")]
-    [InlineData("verification")]
-    public async Task Authenticate_WrongServerIdentity_DoesNotDispatchSensitiveRequest(string operation)
+    [InlineData("sign-in", TestCertificates.WrongName)]
+    [InlineData("sign-in", TestCertificates.Expired)]
+    [InlineData("resume", TestCertificates.WrongName)]
+    [InlineData("verification", TestCertificates.WrongName)]
+    public async Task Authenticate_UntrustedServer_DoesNotDispatchSensitiveRequest(string operation,
+        string certificate)
     {
         DispatchCounter received = new();
-        await using LobbyHarness endpoint = await LobbyHarness.StartWithCertificateAsync(TestCertificates.WrongName,
+        await using LobbyHarness endpoint = await LobbyHarness.StartWithCertificateAsync(certificate,
             services => services.AddSingleton<IServiceBehavior>(received));
         AuthClient client = new(new ServiceCaller(endpoint.Transport));
 
@@ -61,8 +63,7 @@ public sealed class AuthenticationTlsBoundaryTests
         {
             "sign-in" => client.BeginSignIn(new LoginCredentials
             {
-                Username = "synthetic-test-account", Password = "synthetic-test-password",
-                DeviceCredential = "synthetic-test-device-credential"
+                Username = "synthetic-test-account", Password = "synthetic-test-password"
             }).Failure,
             "resume" => client.ResumeSession("synthetic-test-session-token").Failure,
             "verification" => client.ConfirmSignIn(new AccessConfirmation

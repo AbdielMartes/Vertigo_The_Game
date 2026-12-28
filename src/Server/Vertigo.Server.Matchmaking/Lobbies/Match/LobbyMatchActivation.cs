@@ -5,10 +5,17 @@ namespace Vertigo.Server.Matchmaking.Lobbies.Match;
 public sealed class LobbyMatchActivation
 {
     private readonly IMatchSessionStarter _starter;
+    private readonly Func<Guid, bool>? _hasResultExpired;
 
-    public LobbyMatchActivation(IMatchSessionStarter starter)
+    public LobbyMatchActivation(IMatchSessionStarter starter, Func<Guid, bool>? hasResultExpired = null)
     {
         _starter = starter;
+        _hasResultExpired = hasResultExpired;
+    }
+
+    internal bool HasResultExpired(Guid matchId)
+    {
+        return _hasResultExpired?.Invoke(matchId) == true;
     }
 
     public void Activate(LobbyState lobby)

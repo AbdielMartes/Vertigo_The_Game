@@ -89,6 +89,7 @@ internal static class GmailCertificateRevocation
         catch (Exception ex) when (ex is PkixCertPathValidatorException or CertificateException or CrlException
                                    or ArgumentException)
         {
+            verified = false;
         }
 
         return verified;

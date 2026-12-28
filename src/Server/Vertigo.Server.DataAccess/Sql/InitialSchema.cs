@@ -31,6 +31,13 @@ internal static class InitialSchema
         return Inspect(allowHistorical: false).Replace(initial, current, StringComparison.Ordinal);
     }
 
+    internal static string InspectWithSignInVerification()
+    {
+        const string initial = "0x336EA7F734EE2B45C1CB3E7E88ECDA95D8D27C80779E225A6E4768BA62E27EDF";
+        const string current = "0x818B7ABA5F1EE8396E43577D784668654E6555A22699DA3C5C24220E01D000BA";
+        return Inspect(allowHistorical: false).Replace(initial, current, StringComparison.Ordinal);
+    }
+
     public static string Apply()
     {
         string create = Read("002_CreateInitialSchema.sql");

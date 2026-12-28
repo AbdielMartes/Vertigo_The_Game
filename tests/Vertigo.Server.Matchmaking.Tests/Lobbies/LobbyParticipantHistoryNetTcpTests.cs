@@ -47,9 +47,9 @@ public sealed class LobbyParticipantHistoryNetTcpTests
                 peer.JoinLobby(code, token);
                 outcome = "joined";
             }
-            catch (FaultException<ServiceFault> error)
+            catch (FaultException<ServiceFault> ex)
             {
-                outcome = error.Detail.ErrorCode;
+                outcome = ex.Detail.ErrorCode;
             }
 
             return outcome;

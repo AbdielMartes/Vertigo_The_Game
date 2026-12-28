@@ -87,7 +87,7 @@
             <StackPanel IsVisible="{Binding HasRoundSummaries}" Spacing="10">
                 <TextBlock Classes="vertigo-section" IsVisible="{Binding !HasFinalResult}" Text="{Binding HeaderText}"/>
                 <Border
-                    IsVisible="{Binding ShowRoundReward}"
+                    IsVisible="{Binding IsRoundRewardVisible}"
                     Padding="10,7"
                     CornerRadius="{DynamicResource RadiusSmall}"
                     Background="{DynamicResource ColorMatchInversionSurface}">
@@ -114,9 +114,9 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <TextBlock Classes="vertigo-label" IsVisible="{Binding ShowGlobalClosure}"
+                <TextBlock Classes="vertigo-label" IsVisible="{Binding IsGlobalClosureVisible}"
                            TextWrapping="Wrap" Text="{Binding GlobalClosureDetail}"/>
-                <TextBlock Classes="vertigo-label" IsVisible="{Binding ShowRoundCloser}"
+                <TextBlock Classes="vertigo-label" IsVisible="{Binding IsRoundCloserVisible}"
                            TextWrapping="Wrap" Text="{Binding RoundCloserText}"/>
                 <ItemsControl ItemsSource="{Binding RoundStandings}">
                     <ItemsControl.ItemTemplate>

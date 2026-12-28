@@ -31,7 +31,7 @@
                                 IsVisible="{Binding HasExistingLobby}" HorizontalAlignment="Left"
                                 Command="{Binding ResumeLobbyCommand}" Content="{Binding ResumeLobbyText}"/>
                     </StackPanel>
-                    <TextBlock Classes="vertigo-secondary" IsVisible="{Binding ShowCreationNotice}"
+                    <TextBlock Classes="vertigo-secondary" IsVisible="{Binding IsCreationNoticeVisible}"
                                TextWrapping="Wrap" Text="{Binding CreationNotice}"/>
                     <Grid
                         x:Name="gridPlayActions"

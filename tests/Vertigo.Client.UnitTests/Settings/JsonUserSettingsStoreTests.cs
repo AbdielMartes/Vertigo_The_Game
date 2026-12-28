@@ -5,6 +5,25 @@ namespace Vertigo.Client.UnitTests.Settings;
 
 public sealed class JsonUserSettingsStoreTests
 {
+    [Fact]
+    public void TrySave_DestinationCannotBeReplaced_RemovesTemporarySettings()
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Directory.CreateDirectory(Path.Combine(folder.FullName, "settings.json")).FullName;
+            JsonUserSettingsStore store = new(path);
+
+            _ = store.TrySave(new UserSettings { Language = "en" });
+
+            Assert.Empty(folder.EnumerateFiles("*.tmp"));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("es")]
     [InlineData("en")]
@@ -208,8 +227,8 @@ public sealed class JsonUserSettingsStoreTests
 
             Assert.True(store.TrySave(new UserSettings()));
 
-            _ = await Task.WhenAll(Task.Run(() => store.TrySaveLanguage("en")),
-                Task.Run(() => store.TrySaveDestination("vertigo.lan", 18081)));
+            _ = await Task.WhenAll(Task.Run(() => store.TrySaveGeneral("en", true)),
+                Task.Run(() => store.TrySaveAudio(new AudioPreferences { MusicVolume = 10 })));
             _ = store.Load();
         }
         finally
@@ -225,10 +244,10 @@ public sealed class JsonUserSettingsStoreTests
         try
         {
             JsonUserSettingsStore store = new(path);
-            _ = store.TrySave(new UserSettings());
+            File.WriteAllText(path, """{"ServerHost":"vertigo.lan","ServerPort":18081}""");
 
-            bool[] saved = await Task.WhenAll(Task.Run(() => store.TrySaveLanguage("en")),
-                Task.Run(() => store.TrySaveDestination("vertigo.lan", 18081)));
+            bool[] saved = await Task.WhenAll(Task.Run(() => store.TrySaveGeneral("en", true)),
+                Task.Run(() => store.TrySaveAudio(new AudioPreferences { MusicVolume = 10 })));
 
             Assert.DoesNotContain(saved, value => !(value));
             _ = store.Load();
@@ -246,13 +265,16 @@ public sealed class JsonUserSettingsStoreTests
         try
         {
             JsonUserSettingsStore store = new(path);
-            _ = store.TrySave(new UserSettings());
+            File.WriteAllText(path, """{"ServerHost":"vertigo.lan","ServerPort":18081}""");
 
-            _ = await Task.WhenAll(Task.Run(() => store.TrySaveLanguage("en")),
-                Task.Run(() => store.TrySaveDestination("vertigo.lan", 18081)));
+            _ = await Task.WhenAll(Task.Run(() => store.TrySaveGeneral("en", true)),
+                Task.Run(() => store.TrySaveAudio(new AudioPreferences { MusicVolume = 10 })));
 
-            Assert.Equal(new UserSettings { Language = "en", ServerHost = "vertigo.lan", ServerPort = 18081 },
-                store.Load());
+            Assert.Equal(new UserSettings
+            {
+                Language = "en", IsFullScreen = true, ServerHost = "vertigo.lan", ServerPort = 18081,
+                Audio = new AudioPreferences { MusicVolume = 10 }
+            }, store.Load());
         }
         finally
         {
@@ -289,7 +311,7 @@ public sealed class JsonUserSettingsStoreTests
             {
                 File.SetUnixFileMode(folder.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
-                saved = store.TrySaveDestination("second.example", 18081);
+                saved = store.TrySaveGeneral("en", true);
                 observed = store.Load();
             }
             finally
@@ -301,7 +323,7 @@ public sealed class JsonUserSettingsStoreTests
         {
             using FileStream locked = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-            saved = store.TrySaveDestination("second.example", 18081);
+            saved = store.TrySaveGeneral("en", true);
             observed = store.Load();
         }
 
@@ -328,7 +350,7 @@ public sealed class JsonUserSettingsStoreTests
             {
                 File.SetUnixFileMode(folder.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
-                saved = store.TrySaveDestination("second.example", 18081);
+                saved = store.TrySaveGeneral("en", true);
                 observed = store.Load();
             }
             finally
@@ -340,7 +362,7 @@ public sealed class JsonUserSettingsStoreTests
         {
             using FileStream locked = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 
-            saved = store.TrySaveDestination("second.example", 18081);
+            saved = store.TrySaveGeneral("en", true);
             observed = store.Load();
         }
 

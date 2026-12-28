@@ -56,7 +56,9 @@ public sealed class ProfileSession
     private ClientResult<ProfileUpdate> UpdateProfile(Guid playerId, string token,
         (string? Username, (string? Country, int? Avatar)? Preferences) change)
     {
-        ClientResult<PublicPlayerProfile> read = _statistics.GetPlayerProfile(playerId, token);
+        ClientResult<PublicPlayerProfile> ReadProfile() => _statistics.GetPlayerProfile(playerId, token);
+
+        ClientResult<PublicPlayerProfile> read = ReadProfile();
         ClientResult<ProfileUpdate> result = CopyFailure<PublicPlayerProfile>(read);
         if (read.IsSuccess && read.Value is { Record: { } stored } current)
         {
@@ -67,14 +69,14 @@ public sealed class ProfileSession
                 AvatarId = change.Preferences is { } appearance ? appearance.Avatar : stored.AvatarId
             };
             ClientResult<bool> write = _account.UpdateProfile(update, token);
-            result = ResolveWrite(playerId, token, (change.Username is not null, update), write);
+            result = ResolveWrite((change.Username is not null, update), write, ReadProfile);
         }
 
         return result;
     }
 
-    private ClientResult<ProfileUpdate> ResolveWrite(Guid playerId, string token,
-        (bool IsRename, ProfileUpdate Update) request, ClientResult<bool> result)
+    private static ClientResult<ProfileUpdate> ResolveWrite((bool IsRename, ProfileUpdate Update) request,
+        ClientResult<bool> result, Func<ClientResult<PublicPlayerProfile>> readProfile)
     {
         ProfileUpdate? confirmed = null;
         if (result.IsSuccess && result.Value)
@@ -83,7 +85,7 @@ public sealed class ProfileSession
         }
         else if (result.HasUnconfirmedOutcome)
         {
-            ClientResult<PublicPlayerProfile> read = _statistics.GetPlayerProfile(playerId, token);
+            ClientResult<PublicPlayerProfile> read = readProfile();
             if (read.IsSuccess && read.Value is { Record: { } record } current && MatchesChange(current, request))
             {
                 confirmed = new ProfileUpdate
@@ -110,7 +112,7 @@ public sealed class ProfileSession
             ? ClientResult<ProfileUpdate>.BusinessFailure(result.ErrorCode, result.MessageKey)
             : ClientResult<ProfileUpdate>.TechnicalFailure(
                 result.Failure == FailureKind.None ? FailureKind.Unexpected : result.Failure,
-                result.WasRequestSuppressed);
+                result.IsRequestSuppressed);
     }
 
 }

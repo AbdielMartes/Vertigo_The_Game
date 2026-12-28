@@ -1,7 +1,10 @@
+using System.Text.Json;
 using Vertigo.Contracts.Internal;
 using Vertigo.Contracts.Models;
+using Vertigo.Server.CrossCutting.Recovery;
 using Vertigo.Server.Game.Matches.Implementations;
 using Vertigo.Server.Game.Matches.Models;
+using Vertigo.Server.Game.Matches.Recovery;
 using Vertigo.Testing;
 
 namespace Vertigo.Server.Game.Tests.Matches;
@@ -1701,7 +1704,8 @@ public sealed class MatchExpulsionVoteTests
     [Fact]
     public void TryVoteToExpel_RejectedBallot_MatchesReopenTryVoteToExpel()
     {
-        InMemoryMatchSessionStarter game = new(new ManualClock());
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
         MatchObservation board = StartMatch(game, 3);
         Guid target = board.CurrentTurnPlayerId;
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
@@ -1722,6 +1726,9 @@ public sealed class MatchExpulsionVoteTests
         _ = game.TryVoteToExpel(board.MatchId, voters[0], request);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], legacyVote);
 
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(60);
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
 
         Assert.Equal(MatchExpulsionVoteResult.Recorded, game.TryVoteToExpel(board.MatchId, voters[0], reopen));
@@ -1730,7 +1737,8 @@ public sealed class MatchExpulsionVoteTests
     [Fact]
     public void TryVoteToExpel_RejectedBallot_MatchesRejectTryVoteToExpel()
     {
-        InMemoryMatchSessionStarter game = new(new ManualClock());
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
         MatchObservation board = StartMatch(game, 3);
         Guid target = board.CurrentTurnPlayerId;
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
@@ -1751,6 +1759,9 @@ public sealed class MatchExpulsionVoteTests
         _ = game.TryVoteToExpel(board.MatchId, voters[0], request);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], legacyVote);
 
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(60);
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         _ = game.TryVoteToExpel(board.MatchId, voters[0], reopen);
 
@@ -1762,7 +1773,8 @@ public sealed class MatchExpulsionVoteTests
     [Fact]
     public void TryVoteToExpel_RejectedBallot_MatchesTryVoteToExpelStaleVotingRevision()
     {
-        InMemoryMatchSessionStarter game = new(new ManualClock());
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
         MatchObservation board = StartMatch(game, 3);
         Guid target = board.CurrentTurnPlayerId;
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
@@ -1783,6 +1795,9 @@ public sealed class MatchExpulsionVoteTests
         _ = game.TryVoteToExpel(board.MatchId, voters[0], request);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], legacyVote);
 
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(60);
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         _ = game.TryVoteToExpel(board.MatchId, voters[0], reopen);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], reject);
@@ -1794,7 +1809,8 @@ public sealed class MatchExpulsionVoteTests
     [Fact]
     public void TryVoteToExpel_RejectedBallot_HasOneRequireExpulsionVotes()
     {
-        InMemoryMatchSessionStarter game = new(new ManualClock());
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
         MatchObservation board = StartMatch(game, 3);
         Guid target = board.CurrentTurnPlayerId;
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
@@ -1815,6 +1831,9 @@ public sealed class MatchExpulsionVoteTests
         _ = game.TryVoteToExpel(board.MatchId, voters[0], request);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], legacyVote);
 
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(60);
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         _ = game.TryVoteToExpel(board.MatchId, voters[0], reopen);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], reject);
@@ -1826,7 +1845,8 @@ public sealed class MatchExpulsionVoteTests
     [Fact]
     public void TryVoteToExpel_RejectedBallot_ChangesBallotId()
     {
-        InMemoryMatchSessionStarter game = new(new ManualClock());
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
         MatchObservation board = StartMatch(game, 3);
         Guid target = board.CurrentTurnPlayerId;
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
@@ -1847,6 +1867,9 @@ public sealed class MatchExpulsionVoteTests
         _ = game.TryVoteToExpel(board.MatchId, voters[0], request);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], legacyVote);
 
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(60);
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         _ = game.TryVoteToExpel(board.MatchId, voters[0], reopen);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], reject);
@@ -1860,7 +1883,8 @@ public sealed class MatchExpulsionVoteTests
     [Fact]
     public void TryVoteToExpel_RejectedBallot_RejectsIsRejected()
     {
-        InMemoryMatchSessionStarter game = new(new ManualClock());
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
         MatchObservation board = StartMatch(game, 3);
         Guid target = board.CurrentTurnPlayerId;
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
@@ -1881,6 +1905,9 @@ public sealed class MatchExpulsionVoteTests
         _ = game.TryVoteToExpel(board.MatchId, voters[0], request);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], legacyVote);
 
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(60);
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         _ = game.TryVoteToExpel(board.MatchId, voters[0], reopen);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], reject);
@@ -1894,7 +1921,8 @@ public sealed class MatchExpulsionVoteTests
     [Fact]
     public void TryVoteToExpel_RejectedBallot_MatchesReopenedVoteCount()
     {
-        InMemoryMatchSessionStarter game = new(new ManualClock());
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
         MatchObservation board = StartMatch(game, 3);
         Guid target = board.CurrentTurnPlayerId;
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
@@ -1915,6 +1943,9 @@ public sealed class MatchExpulsionVoteTests
         _ = game.TryVoteToExpel(board.MatchId, voters[0], request);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], legacyVote);
 
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(60);
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         _ = game.TryVoteToExpel(board.MatchId, voters[0], reopen);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], reject);
@@ -1928,7 +1959,8 @@ public sealed class MatchExpulsionVoteTests
     [Fact]
     public void TryVoteToExpel_RejectedBallot_MatchesReopenedRejectedCount()
     {
-        InMemoryMatchSessionStarter game = new(new ManualClock());
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
         MatchObservation board = StartMatch(game, 3);
         Guid target = board.CurrentTurnPlayerId;
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
@@ -1949,6 +1981,9 @@ public sealed class MatchExpulsionVoteTests
         _ = game.TryVoteToExpel(board.MatchId, voters[0], request);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], legacyVote);
 
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(60);
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         _ = game.TryVoteToExpel(board.MatchId, voters[0], reopen);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], reject);
@@ -1962,7 +1997,8 @@ public sealed class MatchExpulsionVoteTests
     [Fact]
     public void TryVoteToExpel_RejectedBallot_MatchesAcceptTryVoteToExpel()
     {
-        InMemoryMatchSessionStarter game = new(new ManualClock());
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
         MatchObservation board = StartMatch(game, 3);
         Guid target = board.CurrentTurnPlayerId;
         Guid[] voters = board.Players.Select(player => player.PlayerId).Where(id => id != target).ToArray();
@@ -1983,6 +2019,9 @@ public sealed class MatchExpulsionVoteTests
         _ = game.TryVoteToExpel(board.MatchId, voters[0], request);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], legacyVote);
 
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(60);
         MatchExpulsionVote reopen = request with { BallotId = closed.BallotId };
         _ = game.TryVoteToExpel(board.MatchId, voters[0], reopen);
         _ = game.TryVoteToExpel(board.MatchId, voters[1], reject);
@@ -2372,6 +2411,107 @@ public sealed class MatchExpulsionVoteTests
         MatchObservation confirmed = ((MatchObservation)game.ReadBoard(board.MatchId)!);
 
         Assert.Single(confirmed.RecentMoves);
+    }
+
+    [Fact]
+    public void TryVoteToExpel_TwoPlayersWithoutMajority_DoesNotExpelOrAwardWin()
+    {
+        InMemoryMatchSessionStarter game = new(new ManualClock());
+        MatchObservation before = StartMatch(game, 2);
+        Guid voter = before.Players[0].PlayerId;
+        MatchExpulsionVote vote = new(before.Players[1].PlayerId, before.VotingRevision,
+            MatchExpulsionDecision.Request);
+
+        var result = game.TryVoteToExpel(before.MatchId, voter, vote);
+        MatchObservation after = TestValue.Require(game.ReadBoard(before.MatchId));
+
+        Assert.Equal((MatchExpulsionVoteResult.TooFewPlayers, before.Revision, 0, 0, 0),
+            (result, after.Revision, after.ExpulsionVotes.Count, after.ExpelledPlayerIds.Count, after.WinnerIds.Count));
+    }
+
+    [Theory]
+    [InlineData(59, MatchExpulsionVoteResult.Cooldown)]
+    [InlineData(60, MatchExpulsionVoteResult.Recorded)]
+    public void TryVoteToExpel_ReconnectionDuringWait_PreservesOriginalDeadline(
+        int seconds, MatchExpulsionVoteResult expected)
+    {
+        ManualClock clock = new();
+        InMemoryMatchSessionStarter game = new(clock);
+        MatchObservation board = StartMatch(game, 4);
+        Guid[] players = board.Players.Select(player => player.PlayerId).ToArray();
+        MatchExpulsionVote initial = new(players[1], board.VotingRevision, MatchExpulsionDecision.Request);
+        _ = game.TryVoteToExpel(board.MatchId, players[0], initial);
+        long ballot = TestValue.Require(game.ReadBoard(board.MatchId)).ExpulsionVotes.Single().BallotId;
+        _ = game.TryVoteToExpel(board.MatchId, players[2],
+            initial with { Decision = MatchExpulsionDecision.Reject, BallotId = ballot });
+        clock.Now = Start.AddSeconds(30);
+        _ = game.TryDisconnect(board.MatchId, players[3]);
+        _ = game.TryReconnect(board.MatchId, players[3]);
+        clock.Now = TestValue.Require(board.TurnDeadlineUtc);
+        _ = game.TryExpireTurn(board.MatchId);
+        clock.Now = Start.AddSeconds(seconds);
+        MatchExpulsionVote next = new(players[2], board.VotingRevision, MatchExpulsionDecision.Request);
+
+        var result = game.TryVoteToExpel(board.MatchId, players[3], next);
+
+        Assert.Equal(expected, result);
+    }
+
+    [Fact]
+    public void TryVoteToExpel_RecoveryFromJournal_PreservesWait()
+    {
+        DirectoryInfo storage = Directory.CreateTempSubdirectory();
+        try
+        {
+            using RecoveryDirectory directory = new(storage.FullName);
+            ManualClock clock = new();
+            InMemoryMatchSessionStarter game = new(clock, directory);
+            MatchObservation original = StartMatch(game, 4);
+            Guid[] players = original.Players.Select(player => player.PlayerId).ToArray();
+            MatchExpulsionVote vote = new(players[1], original.VotingRevision, MatchExpulsionDecision.Request);
+            _ = game.TryVoteToExpel(original.MatchId, players[0], vote);
+            long ballot = TestValue.Require(game.ReadBoard(original.MatchId)).ExpulsionVotes.Single().BallotId;
+            _ = game.TryVoteToExpel(original.MatchId, players[2],
+                vote with { Decision = MatchExpulsionDecision.Reject, BallotId = ballot });
+            clock.Now = Start.AddSeconds(30);
+            InMemoryMatchSessionStarter restarted = new(clock, directory);
+            _ = restarted.TryReconnect(original.MatchId, players[0]);
+            var recovered = TestValue.Require(restarted.ReadBoard(original.MatchId));
+            MatchExpulsionVote next = new(players[2], recovered.VotingRevision, MatchExpulsionDecision.Request);
+
+            var result = restarted.TryVoteToExpel(original.MatchId, players[0], next);
+
+            Assert.Equal(MatchExpulsionVoteResult.Cooldown, result);
+        }
+        finally
+        {
+            storage.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Apply_HistoricalJournalWithImmediateReopen_PreservesTheRecordedVote()
+    {
+        Guid[] players = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+        MatchCreation creation = new()
+        {
+            MatchId = Guid.NewGuid(), LobbyInstanceId = Guid.NewGuid(), LobbyCode = "ABC234",
+            PlayerIds = players, InitialHostPlayerId = players[0], CreatedAtUtc = Start.UtcDateTime
+        };
+        MatchJournal.Header header = new(creation, null, Guid.NewGuid());
+        MatchRecord record = MatchJournal.CreateRecord(header);
+        MatchExpulsionVote vote = new(players[1], 0, MatchExpulsionDecision.Request);
+        _ = record.TryVoteToExpel(players[0], vote, Start);
+        long firstBallot = record.BoardRevision;
+        _ = record.TryVoteToExpel(players[2],
+            vote with { BallotId = firstBallot, Decision = MatchExpulsionDecision.Reject }, Start);
+        long rejectedRevision = record.BoardRevision;
+        MatchJournal.Entry historical = new(Start, new MatchJournal.Action(nameof(record.TryVoteToExpel),
+            players[0], JsonSerializer.SerializeToElement(vote with { BallotId = firstBallot })));
+
+        MatchJournal.Apply(record, historical);
+
+        Assert.Equal(rejectedRevision + 1, record.BoardRevision);
     }
 
     private static MatchObservation StartMatch(InMemoryMatchSessionStarter game, int playerCount)

@@ -490,7 +490,7 @@ public sealed class InMemoryMatchSessionStarter :
         Guid id = header.Session.MatchId;
         DateTimeOffset lastEvent = _journalPositions[id].LastEvent;
         Apply(record, new(lastEvent, new(nameof(MatchRecord.TryInvalidateGuestsForRestart), Guid.Empty)),
-            now => record.TryInvalidateGuestsForRestart(now), applyRuleUpgrades: false);
+            now => record.TryInvalidateGuestsForRestart(now));
         if (record.IsTerminal && !_pendingResults.ContainsKey(id) && !journal.AreStatisticsRecorded(id, _logger))
         {
             TrackCompletedResult(record);
@@ -577,9 +577,9 @@ public sealed class InMemoryMatchSessionStarter :
         return record;
     }
 
-    private T Apply<T>(MatchRecord record, MatchJournal.Entry entry, Func<DateTimeOffset, T> operation,
-        bool applyRuleUpgrades = true)
+    private T Apply<T>(MatchRecord record, MatchJournal.Entry entry, Func<DateTimeOffset, T> operation)
     {
+        bool applyRuleUpgrades = entry.Action.Kind != nameof(MatchRecord.TryInvalidateGuestsForRestart);
         Guid id = record.Creation.MatchId;
         bool wasTerminal = record.IsTerminal;
         MatchLifecycleStatus previousStatus = record.LifecycleStatus;

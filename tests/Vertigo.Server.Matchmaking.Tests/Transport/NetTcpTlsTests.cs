@@ -7,14 +7,43 @@ using Vertigo.Client.Networking.Proxies;
 using Vertigo.Client.Networking.Results;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Contracts.Endpoints;
+using Vertigo.Contracts.Faults;
 using Vertigo.Contracts.Interfaces;
 using Vertigo.Contracts.Models;
 using Vertigo.Server.Matchmaking.Tests.Lobbies;
+using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Transport;
 
 public sealed class NetTcpTlsTests
 {
+    [Fact]
+    public async Task CreateGuest_AfterHostShutdown_ReportsUnavailableWithTrustedConfiguration()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            AuthClient client;
+            bool connected;
+            await using (LobbyHarness server = await LobbyHarness.StartAsync())
+            {
+                string trust = Path.Combine(directory.FullName, "test-ca.crt");
+                File.Copy(server.RootPath, trust);
+                client = new AuthClient(new ServiceCaller(new ClientNetTcpTransport(
+                    server.Address.Uri.Host, server.Address.Uri.Port, trust)));
+                connected = client.CreateGuestSession().IsSuccess;
+            }
+
+            var reply = client.CreateGuestSession();
+
+            Assert.Equal((true, false, true), (connected, reply.IsSuccess, reply.IsConnectionFailure));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Connect_WithTls12_AuthenticatesAndExecutesAnOperation()
     {
@@ -190,6 +219,32 @@ public sealed class NetTcpTlsTests
         binding.SendTimeout = binding.OpenTimeout;
 
         Assert.Throws<TimeoutException>(() => Connect(transport, binding));
+    }
+
+    [Fact]
+    public async Task CreateGuest_AfterLogout_AssignsDifferentIdentity()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        AuthClient auth = new(new ServiceCaller(server.Transport));
+        UserSession first = TestValue.Require(auth.CreateGuestSession().Value);
+
+        _ = auth.Logout(first.Token);
+        UserSession second = TestValue.Require(auth.CreateGuestSession().Value);
+
+        Assert.NotEqual(first.PlayerId, second.PlayerId);
+    }
+
+    [Fact]
+    public async Task Logout_GuestSession_RejectsReuseOfPreviousCredential()
+    {
+        await using LobbyHarness server = await LobbyHarness.StartAsync();
+        AuthClient auth = new(new ServiceCaller(server.Transport));
+        UserSession first = TestValue.Require(auth.CreateGuestSession().Value);
+
+        _ = auth.Logout(first.Token);
+        ClientResult<UserSession> resumed = auth.ResumeSession(first.Token);
+
+        Assert.Equal(ServiceErrorCodes.InvalidCredentials, resumed.ErrorCode);
     }
 
     private static ClientResult<UserSession> CreateGuest(ClientNetTcpTransport transport)

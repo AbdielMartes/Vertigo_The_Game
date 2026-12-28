@@ -27,7 +27,7 @@ using Vertigo.Testing;
 
 namespace Vertigo.Server.Matchmaking.Tests.Registration.Security;
 
-public sealed class AccountSecurityTests
+public sealed partial class AccountSecurityTests
 {
     private static readonly IPAddress Source = IPAddress.Loopback;
     private static readonly TimeSpan ShortWait = TimeSpan.FromMinutes(1);
@@ -57,7 +57,7 @@ public sealed class AccountSecurityTests
         PasswordChange proposed = PasswordRequest(owner.Password);
         proposed.NewPasswordConfirmation = "mismatch";
         _ = ReadFaultCode(() => service.BeginPassword(owner.Identity, proposed, Source));
-        proposed.NewPassword = "invalid";
+        proposed.NewPassword = proposed.NewPasswordConfirmation = "abc";
 
         Assert.Equal("Security.InvalidPassword", ReadFaultCode(() => service.BeginPassword(owner.Identity,
             proposed, Source)));
@@ -1777,20 +1777,6 @@ public sealed class AccountSecurityTests
     }
 
     [SqlServerFact]
-    public void Password_ChangeConfirmed_ReturnsDeviceCredential()
-    {
-        using SecurityFixture fixture = new();
-        using VertigoDatabaseContext database = fixture.Open();
-        var owner = fixture.CreateOwner();
-        VerifiedAccessService access = fixture.Access(database);
-        var login = new LoginCredentials { Username = owner.Identity.Username, Password = owner.Password };
-        AccessChallenge signIn = TestValue.Require(access.BeginSignIn(login, Source).Challenge);
-        AccessConfirmation signInProof = fixture.Proof(signIn);
-        signInProof.HasDeviceTrustConsent = true;
-        string device = Assert.IsType<string>(access.ConfirmSignIn(signInProof).DeviceCredential);
-    }
-
-    [SqlServerFact]
     public void Password_ChangeConfirmed_MatchesStage()
     {
         using SecurityFixture fixture = new();
@@ -1800,10 +1786,7 @@ public sealed class AccountSecurityTests
         var login = new LoginCredentials { Username = owner.Identity.Username, Password = owner.Password };
         AccessChallenge signIn = TestValue.Require(access.BeginSignIn(login, Source).Challenge);
         AccessConfirmation signInProof = fixture.Proof(signIn);
-        signInProof.HasDeviceTrustConsent = true;
-        _ = ((string)access.ConfirmSignIn(signInProof).DeviceCredential!);
-        fixture.Clock.Advance(ShortWait);
-        _ = fixture.Proof(TestValue.Require(access.BeginSignIn(login, Source).Challenge));
+        _ = access.ConfirmSignIn(signInProof);
 
         AccountSecurityService service = fixture.Security(database);
         PasswordChange change = PasswordRequest(owner.Password);
@@ -1814,7 +1797,7 @@ public sealed class AccountSecurityTests
     }
 
     [SqlServerFact]
-    public void Password_ChangeConfirmed_LeavesEmptyTrustedDevices()
+    public void Password_ChangeConfirmed_ClearsVerificationDate()
     {
         using SecurityFixture fixture = new();
         using VertigoDatabaseContext database = fixture.Open();
@@ -1823,10 +1806,7 @@ public sealed class AccountSecurityTests
         var login = new LoginCredentials { Username = owner.Identity.Username, Password = owner.Password };
         AccessChallenge signIn = TestValue.Require(access.BeginSignIn(login, Source).Challenge);
         AccessConfirmation signInProof = fixture.Proof(signIn);
-        signInProof.HasDeviceTrustConsent = true;
-        _ = ((string)access.ConfirmSignIn(signInProof).DeviceCredential!);
-        fixture.Clock.Advance(ShortWait);
-        _ = fixture.Proof(TestValue.Require(access.BeginSignIn(login, Source).Challenge));
+        _ = access.ConfirmSignIn(signInProof);
 
         AccountSecurityService service = fixture.Security(database);
         PasswordChange change = PasswordRequest(owner.Password);
@@ -1834,7 +1814,7 @@ public sealed class AccountSecurityTests
         _ = service.Confirm(owner.Identity, fixture.Proof(security),
             Source).Stage;
 
-        Assert.Empty(database.TrustedDevices);
+        Assert.Null(database.Players.AsNoTracking().Single().LastSignInVerifiedAtUtc);
     }
 
     [SqlServerFact]
@@ -1847,10 +1827,7 @@ public sealed class AccountSecurityTests
         var login = new LoginCredentials { Username = owner.Identity.Username, Password = owner.Password };
         AccessChallenge signIn = TestValue.Require(access.BeginSignIn(login, Source).Challenge);
         AccessConfirmation signInProof = fixture.Proof(signIn);
-        signInProof.HasDeviceTrustConsent = true;
-        _ = ((string)access.ConfirmSignIn(signInProof).DeviceCredential!);
-        fixture.Clock.Advance(ShortWait);
-        _ = fixture.Proof(TestValue.Require(access.BeginSignIn(login, Source).Challenge));
+        _ = access.ConfirmSignIn(signInProof);
 
         AccountSecurityService service = fixture.Security(database);
         PasswordChange change = PasswordRequest(owner.Password);
@@ -1871,10 +1848,9 @@ public sealed class AccountSecurityTests
         var login = new LoginCredentials { Username = owner.Identity.Username, Password = owner.Password };
         AccessChallenge signIn = TestValue.Require(access.BeginSignIn(login, Source).Challenge);
         AccessConfirmation signInProof = fixture.Proof(signIn);
-        signInProof.HasDeviceTrustConsent = true;
-        _ = ((string)access.ConfirmSignIn(signInProof).DeviceCredential!);
         fixture.Clock.Advance(ShortWait);
         AccessConfirmation olderSignIn = fixture.Proof(TestValue.Require(access.BeginSignIn(login, Source).Challenge));
+        _ = access.ConfirmSignIn(signInProof);
 
         AccountSecurityService service = fixture.Security(database);
         PasswordChange change = PasswordRequest(owner.Password);
@@ -1896,10 +1872,9 @@ public sealed class AccountSecurityTests
         var login = new LoginCredentials { Username = owner.Identity.Username, Password = owner.Password };
         AccessChallenge signIn = TestValue.Require(access.BeginSignIn(login, Source).Challenge);
         AccessConfirmation signInProof = fixture.Proof(signIn);
-        signInProof.HasDeviceTrustConsent = true;
-        string device = ((string)access.ConfirmSignIn(signInProof).DeviceCredential!);
         fixture.Clock.Advance(ShortWait);
         AccessConfirmation olderSignIn = fixture.Proof(TestValue.Require(access.BeginSignIn(login, Source).Challenge));
+        _ = access.ConfirmSignIn(signInProof);
 
         AccountSecurityService service = fixture.Security(database);
         PasswordChange change = PasswordRequest(owner.Password);
@@ -1910,7 +1885,6 @@ public sealed class AccountSecurityTests
         _ = ReadFaultCode(() => access.ConfirmSignIn(olderSignIn));
         fixture.Clock.Advance(ShortWait);
         login.Password = change.NewPassword;
-        login.DeviceCredential = device;
 
         Assert.NotNull(access.BeginSignIn(login, Source).Challenge);
     }
@@ -1998,6 +1972,13 @@ public sealed class AccountSecurityTests
 
     private sealed class SecurityFixture : IDisposable
     {
+        internal bool VerifiesStoredPassword(VertigoDatabaseContext database,
+            SessionIdentity identity, string password)
+        {
+            Player player = database.Players.AsNoTracking().Single(entry => entry.PlayerId == identity.PlayerId);
+            return Hasher.VerifyPassword(password, player.PasswordHash, player.PasswordSalt);
+        }
+
         private readonly MigrationDatabase _database = new();
         private readonly EmailVerificationPolicy _policy = new();
         private readonly EmailVerificationCode _keys = new(RandomNumberGenerator.GetBytes(32));
@@ -2054,7 +2035,7 @@ public sealed class AccountSecurityTests
             var components = Components(database);
             RegisteredPlayerSessions sessions = new(new SessionTokenRepository(database), new TokenGenerator(), Clock);
             return new VerifiedAccessService(components.Flow, components.Credentials,
-                new VerifiedSessionIssuer(sessions, components.Credentials, Clock));
+                new VerifiedSessionIssuer(sessions, Clock));
         }
 
         private (AccessChallengeFlow Flow, VerifiedAccessRepository Records, AccessCredentials Credentials) Components(

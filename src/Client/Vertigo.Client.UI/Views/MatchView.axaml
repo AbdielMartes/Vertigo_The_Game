@@ -201,7 +201,7 @@
                             <StackPanel Spacing="4">
                                 <TextBlock Classes="vertigo-section match-header-ink" Text="{Binding TitleText}"/>
                                 <Button Classes="vertigo-button access-secondary match-compact"
-                                        IsVisible="{Binding Results.ShowRoundSummary}" HorizontalAlignment="Left"
+                                        IsVisible="{Binding Results.IsRoundSummaryVisible}" HorizontalAlignment="Left"
                                         Command="{Binding ToggleRoundSummaryCommand}"
                                         Content="{Binding Results.HeaderText}"/>
                             </StackPanel>
@@ -252,7 +252,7 @@
                         </ContentControl>
                         <ContentControl AutomationProperties.LiveSetting="Polite"
                                         Classes="vertigo-message compact"
-                                        IsVisible="{Binding NeedsReconnect}">
+                                        IsVisible="{Binding IsReconnectRequired}">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock Classes="vertigo-message-text" FontWeight="SemiBold"
@@ -266,7 +266,7 @@
                         </ContentControl>
                         <ContentControl AutomationProperties.LiveSetting="Polite"
                                         Classes="vertigo-message compact"
-                                        IsVisible="{Binding MatchUnavailable}">
+                                        IsVisible="{Binding IsMatchUnavailable}">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                 <TextBlock Classes="vertigo-message-text" Text="{Binding MatchUnavailableText}"/>
                                 <Button Grid.Column="1" Classes="vertigo-button primary match-compact"
@@ -275,7 +275,7 @@
                         </ContentControl>
                         <ContentControl AutomationProperties.LiveSetting="Assertive"
                                         Classes="vertigo-message compact"
-                                        IsVisible="{Binding WasExpelledByVote}">
+                                        IsVisible="{Binding IsExpelledByVote}">
                             <TextBlock Classes="vertigo-message-text" Text="{Binding ExpelledByVoteText}"/>
                         </ContentControl>
                         <ContentControl AutomationProperties.LiveSetting="Polite"
@@ -284,7 +284,7 @@
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                 <TextBlock Classes="vertigo-message-text" Text="{Binding PresenceNotice}"/>
                                 <Button Grid.Column="1" Classes="vertigo-button primary match-compact"
-                                        IsVisible="{Binding ShowConfirmPresence}"
+                                        IsVisible="{Binding IsConfirmPresenceVisible}"
                                         Command="{Binding ConfirmPresenceCommand}"
                                         Content="{Binding ConfirmPresenceText}"/>
                             </Grid>
@@ -411,7 +411,7 @@
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
                                             <TextBlock Foreground="{DynamicResource ColorBoardHint}"
                                                        Text="{Binding BoardCapacityText}"/>
-                                            <TextBlock IsVisible="{Binding ShowDeckResource}"
+                                            <TextBlock IsVisible="{Binding IsDeckResourceVisible}"
                                                        Foreground="{DynamicResource ColorBoardHint}"
                                                        Text="{Binding DeckResourceText}"/>
                                         </StackPanel>
@@ -555,9 +555,9 @@
                                                Foreground="{DynamicResource ColorBoardHint}"
                                                FontSize="12" Text="{Binding BoardHintText}"/>
                                 </Grid>
-                                <Border x:Name="pnlRoundNotice" ZIndex="2" IsHitTestVisible="False"
+                                <Border ZIndex="2" IsHitTestVisible="False"
                                         AutomationProperties.LiveSetting="Polite"
-                                        IsVisible="{Binding Results.ShowAutomaticRoundPreview}"
+                                        IsVisible="{Binding Results.IsAutomaticRoundPreviewVisible}"
                                         Background="{DynamicResource ColorBoardHandPanel}"
                                         BorderBrush="{DynamicResource ColorPlanTowerBorder}" BorderThickness="1"
                                         HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="8"
@@ -597,7 +597,8 @@
                                 <Border x:Name="pnlRoundStart" ZIndex="2" IsHitTestVisible="False"
                                         AutomationProperties.LiveSetting="Polite"
                                         Classes="round-start" Classes.final="{Binding Results.IsFinalRoundStart}"
-                                        IsVisible="{Binding Results.ShowRoundStart}" CornerRadius="8" Padding="22,12"
+                                        IsVisible="{Binding Results.IsRoundStartVisible}"
+                                        CornerRadius="8" Padding="22,12"
                                         HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <TextBlock FontSize="22" FontWeight="Bold"
                                                Text="{Binding Results.RoundStartTitle}"/>
@@ -712,7 +713,7 @@
                     </Grid>
 
                     <Border
-                            x:Name="pnlMatchHand" Grid.Row="3"
+                            Grid.Row="3"
                             Classes="match-panel"
                             IsVisible="{Binding !Results.HasFinalResult}"
                             Padding="10,8"
@@ -805,7 +806,7 @@
                             <Border
                                 Grid.Row="2"
                                 Classes="match-plan"
-                                Classes.selected="{Binding ShowMasterPlanSelected}"
+                                Classes.selected="{Binding IsMasterPlanSelectionVisible}"
                                 Classes.pending="{Binding IsActionPending}"
                                 MinHeight="40"
                                 Padding="6,3"
@@ -871,9 +872,8 @@
                                 </Grid>
                             </Border>
                             <Grid
-                                x:Name="pnlSpecialActions"
                                 Grid.Row="3"
-                                IsVisible="{Binding ShowSpecialResources}"
+                                IsVisible="{Binding AreSpecialResourcesVisible}"
                                 Classes.special-hidden="{Binding IsPreparingMasterPlan}"
                                 IsEnabled="{Binding !IsPreparingMasterPlan}"
                                 RowDefinitions="Auto,Auto"
@@ -928,7 +928,6 @@
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock
-                                    x:Name="lblActionStatus"
                                     Grid.Row="1"
                                     AutomationProperties.LiveSetting="Polite"
                                     TextWrapping="Wrap"
@@ -942,8 +941,8 @@
                 </Grid>
             </Border>
         </ScrollViewer>
-        <ScrollViewer x:Name="scrRoundSummary" ScrollViewer.IsScrollChainingEnabled="False"
-                      IsVisible="{Binding Results.ShowRoundDetails}" IsEnabled="{Binding !IsExitConfirmationOpen}"
+        <ScrollViewer ScrollViewer.IsScrollChainingEnabled="False"
+                      IsVisible="{Binding Results.AreRoundDetailsVisible}" IsEnabled="{Binding !IsExitConfirmationOpen}"
                       Margin="18,82,18,18" MaxWidth="680" MaxHeight="420"
                       VerticalAlignment="Top"
                       HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">

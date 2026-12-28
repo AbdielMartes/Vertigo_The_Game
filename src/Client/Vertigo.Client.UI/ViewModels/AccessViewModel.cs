@@ -48,7 +48,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
     private FieldValidationError _confirmPasswordError;
 
     public AccessConnectionViewModel Connection { get; }
-    public SettingsViewModel? Settings { get; }
+    public SettingsViewModel? Settings { get; internal set; }
 
     public IAsyncRelayCommand LoginCommand { get; }
     public IAsyncRelayCommand GuestCommand { get; }
@@ -59,8 +59,8 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
 
     private bool CanRunAccess => Connection.CanAuthenticate && !IsBusy && !IsClosing;
     public bool CanAuthenticate => CanRunAccess && !IsVerificationOpen;
-    public bool ShowSignIn => !IsRegistering && !IsVerificationOpen;
-    public bool ShowRegistrationForm => IsRegistering && !IsVerificationOpen;
+    public bool IsSignInVisible => !IsRegistering && !IsVerificationOpen;
+    public bool IsRegistrationFormVisible => IsRegistering && !IsVerificationOpen;
 
     public bool IsClosing
     {
@@ -73,7 +73,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
             if (SetProperty(ref _isClosing, value))
             {
                 OnPropertyChanged(nameof(CanAuthenticate));
-                OnPropertyChanged(nameof(ShowProgress));
+                OnPropertyChanged(nameof(IsProgressVisible));
                 NotifyVerificationState();
                 OnPropertyChanged(nameof(ProgressText));
             }
@@ -128,7 +128,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
             if (SetProperty(ref _isBusy, value))
             {
                 OnPropertyChanged(nameof(CanAuthenticate));
-                OnPropertyChanged(nameof(ShowProgress));
+                OnPropertyChanged(nameof(IsProgressVisible));
                 NotifyVerificationState();
             }
         }
@@ -144,8 +144,8 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
         {
             if (SetProperty(ref _isRegistering, value))
             {
-                OnPropertyChanged(nameof(ShowSignIn));
-                OnPropertyChanged(nameof(ShowRegistrationForm));
+                OnPropertyChanged(nameof(IsSignInVisible));
+                OnPropertyChanged(nameof(IsRegistrationFormVisible));
             }
         }
     }
@@ -236,7 +236,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
     public string PasswordLabel => _text.Get("Access.Password");
     public string LoginText => _text.Get("Access.Login");
     public string GuestText => _text.Get("Access.Guest");
-    public bool ShowProgress => IsBusy || IsClosing;
+    public bool IsProgressVisible => IsBusy || IsClosing;
     public string ProgressText => _text.Get(IsClosing ? "Access.Closing" : "Access.Progress");
     public string ErrorHeadingText => _text.Get("Access.ErrorHeading");
     public string HelpText => _text.Get("Access.Help");
@@ -247,30 +247,20 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
     public string ConfirmPasswordLabel => _text.Get("Access.ConfirmPassword");
     public string BackText => _text.Get("Access.Back");
 
-    public AccessViewModel(AccessContext context, IAccountClient accounts, AccessConnectionViewModel connection,
-        SettingsViewModel? settings = null)
+    public AccessViewModel(AccessContext context, IAccountClient accounts, AccessConnectionViewModel connection)
     {
         _sessions = context.Sessions;
         _playerSession = context.PlayerSession;
         _accounts = accounts;
         Connection = connection;
-        Settings = settings;
-        if (settings is not null)
+        Connection.PropertyChanged += (_, args) =>
         {
-            settings.LanguageChanged += RefreshAccessLanguage;
-        }
-        _deviceTrust = context.DeviceTrust;
-        Connection.LanguageChanged += (_, _) => NotifyLocalizationChanged();
-        Connection.DestinationChanged += (_, _) =>
-        {
-            _accessRevision++;
-            _sessions.InvalidatePendingAccess();
-            IsBusy = false;
-            ErrorMessage = string.Empty;
-            ClearVerification();
-            ClearAccessSecrets();
+            if (args.PropertyName is nameof(AccessConnectionViewModel.CanAuthenticate) or "")
+            {
+                OnPropertyChanged(nameof(CanAuthenticate));
+                NotifyVerificationState();
+            }
         };
-        Connection.PropertyChanged += (_, _) => OnPropertyChanged(nameof(CanAuthenticate));
         _navigation = context.Ui.Navigation;
         _errors = context.Ui.Services.Errors;
         _text = context.Ui.Services.Text;
@@ -310,7 +300,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
         Connection.Dispose();
         Task?[] pending =
         [
-            _connectionInitialization, Connection.ConnectCommand.ExecutionTask, Connection.SaveCommand.ExecutionTask,
+            _connectionInitialization,
             LoginCommand.ExecutionTask, GuestCommand.ExecutionTask, RegisterCommand.ExecutionTask,
             VerifyCodeCommand.ExecutionTask, ResendCodeCommand.ExecutionTask, CancelVerificationCommand.ExecutionTask
         ];
@@ -323,7 +313,6 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
 
     public void OnNavigatedFrom()
     {
-        Settings?.SavePendingAudio();
         _accessRevision++;
         _sessions.InvalidatePendingAccess();
         ClearVerification();
@@ -332,7 +321,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
         ClearRegistrationSecrets();
     }
 
-    private void RefreshAccessLanguage()
+    internal void RefreshAccessLanguage()
     {
         NotifyLocalizationChanged();
         Connection.RefreshLocalization();
@@ -511,16 +500,14 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
             {
                 string username = Username.Trim();
                 string password = Password;
-                ServerDestination? destination = Connection.VerifiedDestination;
                 string language = Language;
                 int revision = _accessRevision;
                 await RunAccessAsync(() => _sessions.BeginSignIn(new LoginCredentials
                 {
                     Username = username,
                     Password = password,
-                    Language = language,
-                    DeviceCredential = destination is null ? null : _deviceTrust?.Read(destination, username)
-                }), result => CompleteSignIn(result, username, destination), "Access.LoginFailed");
+                    Language = language
+                }), result => CompleteSignIn(result, username), "Access.LoginFailed");
                 if (revision == _accessRevision)
                 {
                     Password = string.Empty;
@@ -551,13 +538,13 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
             {
                 IsBusy = true;
                 ErrorMessage = string.Empty;
-                await ApplyAccessOperationAsync(operation, apply, (reservation, fallbackKey));
+                await ApplyAccessOperationAsync(operation, apply, fallbackKey);
             }
         }
     }
 
     private async Task ApplyAccessOperationAsync<T>(Func<ClientResult<T>> operation, Action<ClientResult<T>> apply,
-        (TransportOperation Reservation, string FallbackKey) feedback)
+        string fallbackKey)
     {
         long version = _playerSession.Version;
         int revision = _accessRevision;
@@ -566,8 +553,10 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
             ClientResult<T> result = await Task.Run(operation);
             if (revision == _accessRevision && IsAccessResultCurrent(result, version))
             {
-                Connection.ObserveAccessResult(result, feedback.Reservation);
-                apply(result);
+                if (!Connection.ShowCentralTransportStatus(result))
+                {
+                    apply(result);
+                }
             }
         }
         catch (Exception ex)
@@ -579,7 +568,7 @@ public sealed partial class AccessViewModel : ViewModelBase, INavigationAware, I
 
             if (revision == _accessRevision && version == _playerSession.Version)
             {
-                ErrorMessage = _errors.FromException(ex, feedback.FallbackKey);
+                ErrorMessage = _errors.FromException(ex, fallbackKey);
             }
         }
         finally

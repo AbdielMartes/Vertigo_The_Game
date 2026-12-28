@@ -27,7 +27,7 @@ public sealed class MatchResultsViewModelTests
 
         match.ObserveMatchChannelLoss();
 
-        Assert.False(match.NeedsReconnect);
+        Assert.False(match.IsReconnectRequired);
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public sealed class MatchResultsViewModelTests
 
         results.UpdateRoundPreview();
 
-        Assert.Equal(visible, results.ShowRoundStart);
+        Assert.Equal(visible, results.IsRoundStartVisible);
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public sealed class MatchResultsViewModelTests
 
         results.ApplyGroups(update, null);
 
-        Assert.False(results.ShowRoundStart);
+        Assert.False(results.IsRoundStartVisible);
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed class MatchResultsViewModelTests
 
         results.UpdateRoundPreview();
 
-        Assert.True(results.ShowRoundStart);
+        Assert.True(results.IsRoundStartVisible);
     }
 
     [Fact]
@@ -265,7 +265,7 @@ public sealed class MatchResultsViewModelTests
         clock.Advance(TimeSpan.FromSeconds(1));
         results.UpdateRoundPreview();
 
-        Assert.True(results.ShowRoundSummary);
+        Assert.True(results.IsRoundSummaryVisible);
     }
 
     [Fact]
@@ -822,7 +822,7 @@ public sealed class MatchResultsViewModelTests
         results.ApplyBoard(new MatchObservation { RoundSummaries = { first, second } }, local);
         results.SelectedRound = results.Rounds.Single(round => round.RoundNumber == 1);
 
-        Assert.True(results.ShowLatestTower);
+        Assert.True(results.IsLatestTowerVisible);
     }
 
     [Fact]
@@ -981,7 +981,7 @@ public sealed class MatchResultsViewModelTests
         MatchResultsViewModel results = new(new ResultsText());
         results.ApplyBoard(board, ana);
 
-        Assert.False(results.ShowLatestTower);
+        Assert.False(results.IsLatestTowerVisible);
     }
 
     [Fact]
@@ -1630,7 +1630,7 @@ public sealed class MatchResultsViewModelTests
 
         results.SetRoundReward(2, eligible: true);
 
-        Assert.Equal(awarded, results.ShowRoundReward);
+        Assert.Equal(awarded, results.IsRoundRewardVisible);
     }
 
     [Theory]
@@ -1661,7 +1661,7 @@ public sealed class MatchResultsViewModelTests
 
         results.SetRoundReward(2, eligible: true);
 
-        Assert.True(results.ShowGlobalClosure);
+        Assert.True(results.IsGlobalClosureVisible);
     }
 
     [Theory]
@@ -1693,7 +1693,7 @@ public sealed class MatchResultsViewModelTests
         results.SetRoundReward(2, eligible: true);
         results.SetRoundReward(2, eligible: false);
 
-        Assert.False(results.ShowRoundReward);
+        Assert.False(results.IsRoundRewardVisible);
     }
 
     [Theory]
@@ -1822,7 +1822,7 @@ public sealed class MatchResultsViewModelTests
         _ = results.RoundStandings.First(row => row.IsLocal);
         _ = results.RoundStandings.First(row => !row.IsLocal);
 
-        Assert.True(results.ShowRoundCloser);
+        Assert.True(results.IsRoundCloserVisible);
     }
 
     [Fact]

@@ -51,7 +51,7 @@ public sealed class ClientErrorText : IClientErrorText
     private static string GetProfileSaveMessageKey<T>(ClientResult<T> result)
     {
         string key;
-        if (result.WasRequestSuppressed)
+        if (result.IsRequestSuppressed)
         {
             key = "Profile.SaveNotSent";
         }

@@ -12,6 +12,22 @@ namespace Vertigo.Client.UnitTests.Social;
 public sealed class FriendsSearchTests
 {
     [Fact]
+    public async Task Search_NoMatchingPlayers_ClearsPreviousResults()
+    {
+        FriendshipClient client = new();
+        client.Search = term => ClientResult<List<PlayerSearchEntry>>.Success(
+            term == "Builder" ? [Player(term)] : []);
+        FriendsViewModel model = CreateModel(client);
+        model.SearchTerm = "Builder";
+        await model.SearchCommand.ExecuteAsync(null);
+
+        model.SearchTerm = "InventedPlayer";
+        await model.SearchCommand.ExecuteAsync(null);
+
+        Assert.Empty(model.SearchResults);
+    }
+
+    [Fact]
     public async Task Search_NewTermSupersedesPendingResult_MatchesUsername()
     {
         using ManualResetEventSlim release = new(false);
@@ -290,6 +306,29 @@ public sealed class FriendsSearchTests
         Assert.Empty(model.SearchError);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AcceptFriend_UnconfirmedReply_UsesAuthoritativeFriends(bool wasApplied)
+    {
+        Guid sender = Guid.NewGuid();
+        FriendshipInvitationEntry pending = new() { SenderId = sender, SenderUsername = "Requester" };
+        FriendshipClient client = new()
+        {
+            Response = ClientResult<bool>.TechnicalFailure(FailureKind.ChannelClosed),
+            FriendRows = wasApplied ? [new FriendEntry { PlayerId = sender, Username = "Requester" }] : [],
+            RequestRows = wasApplied ? [] : [pending]
+        };
+        FriendsViewModel model = CreateModel(client);
+        model.PendingRequests.Add(pending);
+        model.PendingSenderId = sender;
+
+        await model.AcceptCommand.ExecuteAsync(null);
+
+        Assert.Equal(client.FriendRows.Select(friend => friend.PlayerId),
+            model.Friends.Select(friend => friend.PlayerId));
+    }
+
     private static FriendsViewModel CreateModel(FriendshipClient client)
     {
         PlayerSession session = new(TimeProvider.System);
@@ -337,6 +376,10 @@ public sealed class FriendsSearchTests
             ClientResult<PlayerRelation>.Success(PlayerRelation.RequestSent);
         internal Func<string, ClientResult<List<PlayerSearchEntry>>> Search { get; set; } =
             _ => ClientResult<List<PlayerSearchEntry>>.Success([]);
+        internal ClientResult<bool> Response { get; set; } = ClientResult<bool>.TechnicalFailure(
+            FailureKind.ServerUnreachable);
+        internal List<FriendEntry> FriendRows { get; set; } = [];
+        internal List<FriendshipInvitationEntry> RequestRows { get; set; } = [];
 
         public ClientResult<List<PlayerSearchEntry>> SearchPlayers(string searchTerm, string sessionToken)
         {
@@ -352,7 +395,7 @@ public sealed class FriendsSearchTests
 
         public ClientResult<bool> RespondToFriendship(Guid senderPlayerId, bool accept, string sessionToken)
         {
-            return ClientResult<bool>.TechnicalFailure(FailureKind.ServerUnreachable);
+            return Response;
         }
         public ClientResult<bool> RemoveFriendship(Guid otherPlayerId, string sessionToken)
         {
@@ -369,12 +412,14 @@ public sealed class FriendsSearchTests
         public ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>> GetFriendsPage(
             DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken)
         {
-            throw new NotSupportedException();
+            return ClientResult<DirectoryPage<FriendEntry, PlayerDirectoryCursor>>.Success(
+                new() { Items = FriendRows });
         }
         public ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>>
             GetPendingFriendRequestsPage(DirectoryPageRequest<PlayerDirectoryCursor> request, string sessionToken)
         {
-            throw new NotSupportedException();
+            return ClientResult<DirectoryPage<FriendshipInvitationEntry, PlayerDirectoryCursor>>.Success(
+                new() { Items = RequestRows });
         }
     }
 }

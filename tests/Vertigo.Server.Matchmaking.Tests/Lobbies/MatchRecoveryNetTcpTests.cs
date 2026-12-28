@@ -488,7 +488,7 @@ public sealed class MatchRecoveryNetTcpTests
         try
         {
             GuestRestartRoom room = await WriteGuestRestartRoomAsync(storage.FullName, database,
-                registeredCount, closeRound);
+                (registeredCount, closeRound));
             using RecoveryDirectory journal = new(storage.FullName);
             await using LobbyHarness after = await LobbyHarness.StartAsync(database, journal);
             ILobbyService lobby = after.Channel;
@@ -504,8 +504,11 @@ public sealed class MatchRecoveryNetTcpTests
                 board = lobby.ReadBoard(room.Code, room.HostToken);
             }
 
-            return new GuestRestartObservation(hostFault, guestFault, board,
-                after.Services.GetRequiredService<ICompletedMatchSource>().GetPendingResults(16));
+            return new GuestRestartObservation
+            {
+                HostFault = hostFault, GuestFault = guestFault, Board = board,
+                PendingResults = after.Services.GetRequiredService<ICompletedMatchSource>().GetPendingResults(16)
+            };
         }
         finally
         {
@@ -514,8 +517,9 @@ public sealed class MatchRecoveryNetTcpTests
     }
 
     private static async Task<GuestRestartRoom> WriteGuestRestartRoomAsync(string directory,
-        SqliteConnection database, int registeredCount, bool closeRound)
+        SqliteConnection database, (int RegisteredCount, bool CloseRound) scenario)
     {
+        (int registeredCount, bool closeRound) = scenario;
         using RecoveryDirectory journal = new(directory);
         await using LobbyHarness before = await LobbyHarness.StartAsync(database, journal);
         string host = before.RegisterPlayer().Token;
@@ -541,14 +545,28 @@ public sealed class MatchRecoveryNetTcpTests
             CloseFirstRound(lobby, (code, guest.Token, host), lobby.ReadBoard(code, host));
         }
 
-        return new GuestRestartRoom(code, matchId, host, guest.Token, second);
+        return new GuestRestartRoom
+        {
+            Code = code, MatchId = matchId, HostToken = host, GuestToken = guest.Token, SecondToken = second
+        };
     }
 
-    private sealed record GuestRestartRoom(string Code, Guid MatchId, string HostToken, string GuestToken,
-        string? SecondToken);
+    private sealed record GuestRestartRoom
+    {
+        internal required string Code { get; init; }
+        internal required Guid MatchId { get; init; }
+        internal required string HostToken { get; init; }
+        internal required string GuestToken { get; init; }
+        internal string? SecondToken { get; init; }
+    }
 
-    private sealed record GuestRestartObservation(Exception? HostFault, Exception? GuestFault,
-        MatchObservation? Board, IReadOnlyList<CompletedMatch> PendingResults);
+    private sealed record GuestRestartObservation
+    {
+        internal Exception? HostFault { get; init; }
+        internal Exception? GuestFault { get; init; }
+        internal MatchObservation? Board { get; init; }
+        internal required IReadOnlyList<CompletedMatch> PendingResults { get; init; }
+    }
 
     private static async Task<RestartObservation> ReadRestartAsync(string directory, bool closeRound)
     {

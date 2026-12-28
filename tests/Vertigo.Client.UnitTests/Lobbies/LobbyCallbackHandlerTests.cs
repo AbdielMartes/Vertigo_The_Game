@@ -244,8 +244,6 @@ public sealed class LobbyCallbackHandlerTests
     {
         MethodInfo method = typeof(ILobbyCallback).GetMethods().First();
 
-        _ = nameof(ILobbyCallback.Notify);
-
         Assert.True(method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay);
     }
 
@@ -253,8 +251,6 @@ public sealed class LobbyCallbackHandlerTests
     public void LobbyCallback_Contract_MatchesReturnType()
     {
         MethodInfo method = typeof(ILobbyCallback).GetMethods().First();
-
-        _ = nameof(ILobbyCallback.Notify);
         _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
 
         Assert.Equal(typeof(void), method.ReturnType);
@@ -264,8 +260,6 @@ public sealed class LobbyCallbackHandlerTests
     public void LobbyCallback_Contract_MatchesParameterType()
     {
         MethodInfo method = typeof(ILobbyCallback).GetMethods().First();
-
-        _ = nameof(ILobbyCallback.Notify);
         _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
 
         Assert.Equal(typeof(LobbyNotification), method.GetParameters().First().ParameterType);
@@ -275,8 +269,6 @@ public sealed class LobbyCallbackHandlerTests
     public void LobbyCallback_Contract_HasOneGetParameters()
     {
         MethodInfo method = typeof(ILobbyCallback).GetMethods().First();
-
-        _ = nameof(ILobbyCallback.Notify);
         _ = method.GetCustomAttribute<OperationContractAttribute>()?.IsOneWay;
 
         Assert.Single(method.GetParameters());

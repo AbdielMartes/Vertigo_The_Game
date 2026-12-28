@@ -63,7 +63,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
     public ObservableCollection<Guid> ReadyPlayerIds { get; } = new();
 
     internal string? LastJoinErrorCode { get; private set; }
-    internal bool WasJoinOutcomeUnconfirmed { get; private set; }
+    internal bool IsJoinOutcomeUnconfirmed { get; private set; }
 
     public IAsyncRelayCommand SendMessageCommand { get; }
     public IAsyncRelayCommand LeaveCommand { get; }
@@ -267,14 +267,20 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
         return succeeded;
     }
 
-    public async Task<bool> JoinAsync(string code, long? expectedGeneration = null, Func<bool>? isActive = null,
-        bool requiresMembership = false)
+    public Task<bool> JoinAsync(string code, long? expectedGeneration = null, Func<bool>? isActive = null)
     {
+        return JoinAsync((code, RequiresMembership: false), expectedGeneration, isActive);
+    }
+
+    internal async Task<bool> JoinAsync((string Code, bool RequiresMembership) target, long? expectedGeneration,
+        Func<bool>? isActive)
+    {
+        string code = target.Code;
         bool succeeded = false;
         if (!IsBusy && string.IsNullOrEmpty(LobbyCode))
         {
             LastJoinErrorCode = null;
-            WasJoinOutcomeUnconfirmed = false;
+            IsJoinOutcomeUnconfirmed = false;
             long? session = expectedGeneration ?? _playerSession.Generation;
             if (session is null)
             {
@@ -286,7 +292,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             }
             else if (_playerSession.IsCurrent(session.Value))
             {
-                succeeded = await JoinForSessionAsync(session.Value, code, (isActive, requiresMembership));
+                succeeded = await JoinForSessionAsync(session.Value, code, (isActive, target.RequiresMembership));
             }
         }
 
@@ -453,7 +459,7 @@ public sealed partial class LobbyViewModel : ViewModelBase, IDisposable, INaviga
             if (request.IsActive?.Invoke() ?? true)
             {
                 LastJoinErrorCode = (ex as FaultException<ServiceFault>)?.Detail?.ErrorCode;
-                WasJoinOutcomeUnconfirmed = CommunicationFailureClassifier.HasUnconfirmedOutcome(ex);
+                IsJoinOutcomeUnconfirmed = CommunicationFailureClassifier.HasUnconfirmedOutcome(ex);
                 HandleServiceFailure(ex, session, "Lobby.JoinFailed");
             }
         }

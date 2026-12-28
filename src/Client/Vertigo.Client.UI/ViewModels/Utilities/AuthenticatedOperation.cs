@@ -10,7 +10,7 @@ using Vertigo.Contracts.Models;
 
 namespace Vertigo.Client.UI.ViewModels.Utilities;
 
-internal static class AuthenticatedRequest
+internal static class AuthenticatedOperation
 {
     internal static Task<ClientResult<T>> RunAsync<T>(this PlayerSession session, long generation,
         Func<string, ClientResult<T>> operation)

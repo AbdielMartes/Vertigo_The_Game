@@ -12,8 +12,22 @@
         Icon="/Assets/avalonia-logo.ico"
         Title="Vertigo.Client.UI">
 
-    <Grid>
-        <ContentControl IsVisible="{Binding IsAccessPage}"
+    <Grid RowDefinitions="Auto,*">
+        <Panel Grid.Row="0" IsVisible="{Binding !IsAccessPage}">
+            <ContentControl Classes="vertigo-message info"
+                            IsVisible="{Binding Access.Connection.HasAvailabilityError}">
+                <StackPanel Spacing="4">
+                    <TextBlock Classes="vertigo-message-text"
+                               TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite"
+                               Text="{Binding Access.Connection.AvailabilityErrorText}"/>
+                    <TextBlock Classes="vertigo-message-text" TextWrapping="Wrap"
+                               IsVisible="{Binding Access.Connection.IsReconnecting}"
+                               Text="{Binding Access.Connection.ReconnectingText}"/>
+                </StackPanel>
+            </ContentControl>
+        </Panel>
+        <ContentControl Grid.Row="1" IsVisible="{Binding IsAccessPage}"
                         Content="{Binding AccessContent}">
             <ContentControl.ContentTemplate>
                 <DataTemplate x:DataType="vm:AccessViewModel">
@@ -21,6 +35,6 @@
                 </DataTemplate>
             </ContentControl.ContentTemplate>
         </ContentControl>
-        <ContentControl Content="{Binding TemplatedContent}"/>
+        <ContentControl Grid.Row="1" Content="{Binding TemplatedContent}"/>
     </Grid>
 </Window>

@@ -705,3 +705,32 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [dbo].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261220060239_AccountSignInVerification'
+)
+BEGIN
+    DROP TABLE [dbo].[TrustedDevices];
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [dbo].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261220060239_AccountSignInVerification'
+)
+BEGIN
+    ALTER TABLE [dbo].[Players] ADD [LastSignInVerifiedAtUtc] datetimeoffset NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [dbo].[__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261220060239_AccountSignInVerification'
+)
+BEGIN
+    INSERT INTO [dbo].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261220060239_AccountSignInVerification', N'11.0.0');
+END;
+
+COMMIT;
+GO
+

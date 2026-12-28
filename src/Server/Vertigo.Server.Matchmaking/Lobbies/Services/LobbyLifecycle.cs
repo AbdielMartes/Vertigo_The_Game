@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using Vertigo.Contracts.Internal;
+using Vertigo.Contracts.Models;
 
 namespace Vertigo.Server.Matchmaking.Lobbies.Services;
 
@@ -7,23 +9,24 @@ public sealed class LobbyLifecycle
     private static readonly TimeSpan HostReconnectGrace = TimeSpan.FromSeconds(30);
     private readonly TimeProvider _timeProvider;
     private readonly IFriendshipNotifier _notifier;
-    private readonly Func<Guid, bool>? _hasMatchResultExpired;
+    private readonly Func<string> _generateLobbyCode;
 
     public LobbyLifecycle(TimeProvider timeProvider, IFriendshipNotifier notifier,
-        Func<Guid, bool>? hasMatchResultExpired = null)
+        Func<string>? generateLobbyCode = null)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(notifier);
         _timeProvider = timeProvider;
         _notifier = notifier;
-        _hasMatchResultExpired = hasMatchResultExpired;
+        _generateLobbyCode = generateLobbyCode
+            ?? (() => RandomNumberGenerator.GetString(LobbyCodeRules.Alphabet, LobbyCodeRules.Length));
     }
 
     internal DateTimeOffset UtcNow => _timeProvider.GetUtcNow();
 
-    internal bool HasMatchResultExpired(Guid matchId)
+    internal string GenerateLobbyCode()
     {
-        return _hasMatchResultExpired?.Invoke(matchId) == true;
+        return _generateLobbyCode();
     }
 
     internal LobbyCreation PrepareCreation(bool isPublic, int maxPlayers)

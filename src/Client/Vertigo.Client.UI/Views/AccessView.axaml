@@ -66,7 +66,7 @@
                                 OverlayDismissEventPassThrough="True"
                                 Opened="HandleSettingsOpened"
                                 Closed="HandleSettingsClosed">
-                            <Grid x:Name="grdAccessSettings" Width="360" RowDefinitions="Auto,*" RowSpacing="10"
+                            <Grid Width="360" RowDefinitions="Auto,*" RowSpacing="10"
                                   DataContext="{Binding Settings}" x:DataType="vm:SettingsViewModel">
                                 <TextBlock Classes="vertigo-section" Text="{Binding HeadingText}"/>
                                 <ScrollViewer x:Name="scrollAccessSettings" Grid.Row="1"
@@ -91,7 +91,7 @@
                                                 Command="{Binding ResetGeneralCommand}"
                                                 Content="{Binding ResetGeneralText}"/>
                                         <Separator/>
-                                        <views:AudioVolumeSettings x:Name="accessAudioVolumes"/>
+                                        <views:AudioVolumeSettings/>
                                         <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"
                                                    AutomationProperties.LiveSetting="Assertive"
                                                    IsVisible="{Binding ErrorMessage,
@@ -154,24 +154,33 @@
                                                           IsVisible="{Binding IsVerificationOpen}"/>
                             <TextBlock AutomationProperties.HeadingLevel="1"
                                        Classes="vertigo-title access-title"
-                                       IsVisible="{Binding ShowSignIn}"
+                                       IsVisible="{Binding IsSignInVisible}"
                                        Text="{Binding SignInTitleText}"/>
                             <TextBlock AutomationProperties.HeadingLevel="1"
                                        Classes="vertigo-title access-title"
-                                       IsVisible="{Binding ShowRegistrationForm}"
+                                       IsVisible="{Binding IsRegistrationFormVisible}"
                                        Text="{Binding RegisterHeadingText}"/>
-                            <ContentControl Classes="vertigo-message info" IsVisible="{Binding Connection.ShowSetup}">
+                            <ContentControl Classes="vertigo-message info"
+                                            IsVisible="{Binding Connection.HasAvailabilityError}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="vertigo-message-text" TextWrapping="Wrap"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               Text="{Binding Connection.AvailabilityErrorText}"/>
+                                </StackPanel>
+                            </ContentControl>
+                            <ContentControl Classes="vertigo-message info"
+                                                    IsVisible="{Binding Connection.IsSetupVisible}">
                                 <StackPanel Spacing="4">
                                     <TextBlock Classes="vertigo-message-text" TextWrapping="Wrap"
                                                Text="{Binding Connection.SetupText}"/>
                                     <TextBlock Classes="vertigo-message-text" TextWrapping="Wrap"
                                                AutomationProperties.LiveSetting="Polite"
-                                               Text="{Binding Connection.ErrorText}"
-                                               IsVisible="{Binding Connection.ErrorText,
+                                               Text="{Binding Connection.SetupErrorText}"
+                                               IsVisible="{Binding Connection.SetupErrorText,
                                                  Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
                                 </StackPanel>
                             </ContentControl>
-                            <StackPanel IsVisible="{Binding ShowSignIn}" Spacing="{DynamicResource Space12}">
+                            <StackPanel IsVisible="{Binding IsSignInVisible}" Spacing="{DynamicResource Space12}">
                                 <StackPanel Spacing="{DynamicResource Space4}">
                                     <TextBlock Classes="vertigo-label" Text="{Binding UsernameLabel}"/>
                                     <controls:LimitedTextBox x:Name="txtAccessUsername"
@@ -214,7 +223,8 @@
                                     </controls:LimitedTextBox>
                                 </StackPanel>
                             </StackPanel>
-                            <StackPanel IsVisible="{Binding ShowRegistrationForm}" Spacing="{DynamicResource Space12}">
+                            <StackPanel IsVisible="{Binding IsRegistrationFormVisible}"
+                                                Spacing="{DynamicResource Space12}">
                                 <StackPanel Spacing="{DynamicResource Space4}">
                                     <TextBlock Classes="vertigo-label" Text="{Binding UsernameLabel}"/>
                                     <controls:LimitedTextBox x:Name="txtRegisterUsername"
@@ -329,7 +339,7 @@
                             </ContentControl>
                             <ContentControl AutomationProperties.LiveSetting="Polite"
                                             Classes="vertigo-message status"
-                                            IsVisible="{Binding ShowProgress}">
+                                            IsVisible="{Binding IsProgressVisible}">
                                 <TextBlock Classes="vertigo-message-text" Text="{Binding ProgressText}"/>
                             </ContentControl>
                             <ContentControl AutomationProperties.LiveSetting="Polite"
@@ -338,7 +348,7 @@
                                                 Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
                                 <TextBlock Classes="vertigo-message-text" Text="{Binding RegistrationMessage}"/>
                             </ContentControl>
-                            <StackPanel IsVisible="{Binding ShowSignIn}" Spacing="{DynamicResource Space8}">
+                            <StackPanel IsVisible="{Binding IsSignInVisible}" Spacing="{DynamicResource Space8}">
                                 <Button Classes="vertigo-button access-primary"
                                         IsEnabled="{Binding CanAuthenticate}"
                                         HorizontalAlignment="Stretch"
@@ -355,7 +365,8 @@
                                         Command="{Binding ShowRegistrationCommand}"
                                         Content="{Binding RegisterHeadingText}"/>
                             </StackPanel>
-                            <StackPanel IsVisible="{Binding ShowRegistrationForm}" Spacing="{DynamicResource Space8}">
+                            <StackPanel IsVisible="{Binding IsRegistrationFormVisible}"
+                                               Spacing="{DynamicResource Space8}">
                                 <Button Classes="vertigo-button access-primary"
                                         IsEnabled="{Binding CanAuthenticate}"
                                         HorizontalAlignment="Stretch"

@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using CoreWCF;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -20,8 +19,11 @@ using Vertigo.Server.PlayerManagement.Pagination;
 namespace Vertigo.Server.Matchmaking.Lobbies.Services;
 
 [ServiceBehavior(InstanceContextMode = InstanceContextMode.Single, ConcurrencyMode = ConcurrencyMode.Multiple)]
-public sealed class LobbyService : ILobbyService, ILobbyDirectory
+public sealed class LobbyService : ILobbyService, ILobbyDirectory, IDisposable
 {
+    private const int MaximumLobbyCodeAttempts = 32;
+    private static readonly TimeSpan DepartureReceiptRetention = TimeSpan.FromMinutes(5);
+
     private static readonly IComparer<LobbyState> PublicLobbyOrder =
         Comparer<LobbyState>.Create(ComparePublicLobbies);
     private static readonly IComparer<LobbyState> PendingInvitationOrder =
@@ -33,13 +35,17 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
     private static readonly EventId InvalidSessionHeaderEvent = new(2104, "InvalidLobbySessionHeader");
 
     private readonly Dictionary<string, LobbyState> _lobbies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string Code, Guid MatchId, Guid PlayerId), DateTimeOffset> _departureReceipts = new();
     private readonly HashSet<Guid> _turnClockWriteFailures = new();
     private readonly object _lobbyLock = new();
-    private readonly HashSet<string> _watchedSessions = new();
+    private readonly Dictionary<string, IContextChannel> _watchedSessions = new();
     private readonly LobbyLifecycle _lifecycle;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<LobbyService> _logger;
     private readonly LobbyGameOperations _gameOperations;
     private readonly CancellationToken _stopping;
+    private readonly CancellationTokenRegistration _stopRegistration;
+    private bool _isChannelWatchingStopped;
 
     public LobbyService(LobbyLifecycle lifecycle, IServiceScopeFactory scopeFactory,
         LobbyGameOperations gameOperations)
@@ -51,12 +57,21 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         _scopeFactory = scopeFactory;
         _gameOperations = gameOperations;
         using IServiceScope scope = scopeFactory.CreateScope();
+        _logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
         _stopping = scope.ServiceProvider.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? default;
         IMatchRecovery? recovery = scope.ServiceProvider.GetService<IMatchRecovery>();
         if (recovery is not null)
         {
             RestoreLobbies(recovery);
         }
+
+        _stopRegistration = _stopping.Register(StopWatchingChannels);
+    }
+
+    public void Dispose()
+    {
+        _stopRegistration.Dispose();
+        StopWatchingChannels();
     }
 
     public string CreateLobby(bool isPublic, int maxPlayers, string? sessionToken)
@@ -83,8 +98,8 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
                 throw CreateFault(ServiceErrorCodes.PlayerAlreadyInLobby, ServiceMessageKeys.PlayerAlreadyInLobby);
             }
 
-            LobbyConnection hostConnection = new(host, GetCurrentCallback(), WatchCurrentSession());
             lobbyCode = GenerateUniqueLobbyCode();
+            LobbyConnection hostConnection = new(host, GetCurrentCallback(), WatchCurrentSession());
             LobbyState lobby = LobbyLifecycle.CreateLobby(lobbyCode, hostConnection, creation);
             _lobbies.Add(lobbyCode, lobby);
         }
@@ -96,14 +111,14 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
     {
         bool requiresMembership = OperationContext.Current?.IncomingMessageHeaders
             .FindHeader(SessionHeader.RecoverLobby, SessionHeader.Namespace) >= 0;
-        return JoinLobby((lobbyCode, sessionToken), null, requiresMembership);
+        return JoinLobby((lobbyCode, sessionToken), new(null, requiresMembership));
     }
 
     public LobbyAdmission ReconnectMatch(MatchPresenceRequest request)
     {
         RequireRequest(request);
         RequireMatchId(request.MatchId);
-        return JoinLobby((request.LobbyCode, request.SessionToken), request.MatchId);
+        return JoinLobby((request.LobbyCode, request.SessionToken), new(request.MatchId));
     }
 
     public bool LeaveLobby(string lobbyCode, string sessionToken)
@@ -143,25 +158,30 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
         lock (_lobbyLock)
         {
-            if (!_lobbies.TryGetValue(lobbyCode, out LobbyState? lobby) || !lobby.HasMember(identity.PlayerId))
+            var receipt = (lobbyCode, request.MatchId, identity.PlayerId);
+            DateTimeOffset now = _lifecycle.UtcNow;
+            left = _departureReceipts.TryGetValue(receipt, out DateTimeOffset expires) && now < expires;
+            if (!left)
             {
-                left = true;
-            }
-            else if (lobby.Status == LobbyStatus.InGame && request.MatchId == lobby.MatchId)
-            {
-                MatchDepartureResult departure = _gameOperations.TryLeaveMatch(lobby, identity.PlayerId);
-                if (departure.IsAccepted)
+                LobbyState lobby = RequireMatchDepartureLobby(receipt);
+                left = !lobby.HasMember(identity.PlayerId);
+                if (!left)
                 {
-                    left = lobby.Remove(identity.PlayerId);
-                    if (lobby.IsEmpty)
+                    MatchDepartureResult departure = _gameOperations.TryLeaveMatch(lobby, identity.PlayerId);
+                    left = departure.IsAccepted && lobby.Remove(identity.PlayerId);
+                    if (left)
                     {
-                        withdrawnInvitedIds = lobby.GetInvitedPlayerIds();
-                        _lobbies.Remove(lobby.LobbyCode);
-                    }
-                    else if (departure.HasBoardChanged)
-                    {
-                        callbacks = lobby.GetCallbacksExcept(Guid.Empty);
-                        notice = CreateDepartureNotice(lobby);
+                        _departureReceipts[receipt] = now + DepartureReceiptRetention;
+                        if (lobby.IsEmpty)
+                        {
+                            withdrawnInvitedIds = lobby.GetInvitedPlayerIds();
+                            _lobbies.Remove(lobby.LobbyCode);
+                        }
+                        else if (departure.HasBoardChanged)
+                        {
+                            callbacks = lobby.GetCallbacksExcept(Guid.Empty);
+                            notice = CreateDepartureNotice(lobby);
+                        }
                     }
                 }
             }
@@ -174,6 +194,17 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
         _lifecycle.WithdrawInvitations(lobbyCode, withdrawnInvitedIds);
         return left;
+    }
+
+    private LobbyState RequireMatchDepartureLobby((string Code, Guid MatchId, Guid PlayerId) request)
+    {
+        if (!_lobbies.TryGetValue(request.Code, out LobbyState? lobby) || lobby.Status != LobbyStatus.InGame
+            || lobby.MatchId != request.MatchId || !lobby.MatchPlayers.ContainsKey(request.PlayerId))
+        {
+            throw CreateFault(ServiceErrorCodes.LobbyNotMember, ServiceMessageKeys.LobbyNotMember);
+        }
+
+        return lobby;
     }
 
     public LobbyPreparation GetPreparation(string lobbyCode, string sessionToken)
@@ -231,7 +262,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         lock (_lobbyLock)
         {
             LobbyState lobby = RequireLobbyMember(request.LobbyCode, identity.PlayerId);
-            EnsureReconnectMatchesLobby(lobby, identity.PlayerId, request.MatchId);
+            EnsureReconnectMatchesLobby(lobby, identity.PlayerId, new(request.MatchId));
             EnsureResultIsAvailable(lobby, identity.PlayerId);
             return _gameOperations.ReadUpdate(lobby, identity.PlayerId, request.Known)
                 ?? throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
@@ -417,6 +448,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         List<(string Code, List<Guid> Invited)> closed = new();
         lock (_lobbyLock)
         {
+            PruneDepartureReceipts();
             _turnClockWriteFailures.RemoveWhere(matchId =>
                 !_lobbies.Values.Any(lobby => lobby.MatchId == matchId));
             AdvanceMatchClocks(database, notifications, closed);
@@ -433,6 +465,18 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
+    private void PruneDepartureReceipts()
+    {
+        DateTimeOffset now = _lifecycle.UtcNow;
+        foreach (var receipt in _departureReceipts)
+        {
+            if (receipt.Value <= now)
+            {
+                _departureReceipts.Remove(receipt.Key);
+            }
+        }
+    }
+
     private void AdvanceMatchClocks((bool Available, DateTimeOffset ObservedAt)? database,
         List<(List<ILobbyCallback> Callbacks, MatchBoardChanged Notice)> notifications,
         List<(string Code, List<Guid> Invited)> closed)
@@ -441,7 +485,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         {
             if (lobby.Status == LobbyStatus.InGame)
             {
-                if (lobby.HasDisconnectedMembers && _lifecycle.HasMatchResultExpired(lobby.MatchId))
+                if (lobby.HasDisconnectedMembers && _gameOperations.HasResultExpired(lobby.MatchId))
                 {
                     ExpireResultObservers(lobby);
                     if (lobby.IsEmpty)
@@ -687,8 +731,8 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         }
     }
 
-    private LobbyAdmission JoinLobby((string LobbyCode, string SessionToken) access, Guid? matchId,
-        bool requiresMembership = false, [CallerMemberName] string operation = "")
+    private LobbyAdmission JoinLobby((string LobbyCode, string SessionToken) access, AdmissionRequirement requirement,
+        [CallerMemberName] string operation = "")
     {
         SessionIdentity identity = ResolveIdentity(access.SessionToken, operation);
         string normalizedCode = RequireLobbyCode(access.LobbyCode);
@@ -705,7 +749,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
                 throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
             }
 
-            EnsureReconnectMatchesLobby(lobby, player.PlayerId, matchId, requiresMembership);
+            EnsureReconnectMatchesLobby(lobby, player.PlayerId, requirement);
             if (lobby.Status == LobbyStatus.InGame)
             {
                 EnsureResultIsAvailable(lobby, player.PlayerId);
@@ -723,7 +767,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
                 {
                     if (!_gameOperations.TryReconnect(lobby, player.PlayerId))
                     {
-                        if (matchId.HasValue)
+                        if (requirement.MatchId.HasValue)
                         {
                             throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
                         }
@@ -748,7 +792,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             }
             preparationCallbacks = lobby.GetCallbacksExcept(Guid.Empty);
             preparation = lobby.ToPreparation();
-            if (requiresMembership)
+            if (requirement.RequiresMembership)
             {
                 LogLobbyLifecycle(lobby.LobbyInstanceId, "ChannelRecovered", operation);
             }
@@ -760,16 +804,17 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         return response;
     }
 
-    private static void EnsureReconnectMatchesLobby(LobbyState lobby, Guid playerId, Guid? matchId,
-        bool requiresMembership = false)
+    private readonly record struct AdmissionRequirement(Guid? MatchId, bool RequiresMembership = false);
+
+    private static void EnsureReconnectMatchesLobby(LobbyState lobby, Guid playerId, AdmissionRequirement requirement)
     {
-        if (requiresMembership && !lobby.HasMember(playerId))
+        if (requirement.RequiresMembership && !lobby.HasMember(playerId))
         {
             throw CreateFault(ServiceErrorCodes.LobbyNotMember, ServiceMessageKeys.LobbyNotMember);
         }
 
-        if (matchId.HasValue && (lobby.Status != LobbyStatus.InGame
-            || lobby.MatchId != matchId.Value || !lobby.HasMember(playerId)))
+        if (requirement.MatchId is Guid matchId && (lobby.Status != LobbyStatus.InGame
+            || lobby.MatchId != matchId || !lobby.HasMember(playerId)))
         {
             throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
         }
@@ -777,7 +822,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
     private void EnsureResultIsAvailable(LobbyState lobby, Guid playerId)
     {
-        if (lobby.IsDisconnected(playerId) && _lifecycle.HasMatchResultExpired(lobby.MatchId))
+        if (lobby.IsDisconnected(playerId) && _gameOperations.HasResultExpired(lobby.MatchId))
         {
             throw CreateFault(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound);
         }
@@ -834,11 +879,9 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
     private void LogLobbyLifecycle(Guid room, string result, string operation)
     {
-        using IServiceScope scope = _scopeFactory.CreateScope();
-        ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
-        if (logger.IsEnabled(LogLevel.Information))
+        if (_logger.IsEnabled(LogLevel.Information))
         {
-            logger.LogInformation(LobbyLifecycleEvent, "ILobbyService {Operation}: {Result}. Lobby {LobbyInstanceId}.",
+            _logger.LogInformation(LobbyLifecycleEvent, "ILobbyService {Operation}: {Result}. Lobby {LobbyInstanceId}.",
                 operation, result, room);
         }
     }
@@ -1020,9 +1063,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
     {
         if (_turnClockWriteFailures.Add(matchId))
         {
-            using IServiceScope scope = _scopeFactory.CreateScope();
-            ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
-            logger.LogWarning(TurnStorageFailedEvent,
+            _logger.LogWarning(TurnStorageFailedEvent,
                 "Could not persist the clock update for match {MatchId}. Cause: {ErrorType}. The clock will retry.",
                 matchId, ex.GetType().Name);
         }
@@ -1163,11 +1204,9 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             OperationContext.Current?.IncomingMessageHeaders, bodyToken);
         if (rejection is not null)
         {
-            using IServiceScope scope = _scopeFactory.CreateScope();
-            ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
             Dictionary<string, object> properties = new() { ["EventCategory"] = "Security" };
-            using IDisposable? logScope = logger.BeginScope(properties);
-            logger.LogWarning(InvalidSessionHeaderEvent,
+            using IDisposable? logScope = _logger.BeginScope(properties);
+            _logger.LogWarning(InvalidSessionHeaderEvent,
                 "Operation {Operation} rejected credentials. Reason: {Reason}.",
                 nameof(CreateLobby), rejection);
             throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
@@ -1232,7 +1271,12 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
         lock (_lobbyLock)
         {
-            if (_watchedSessions.Add(sessionId))
+            if (_isChannelWatchingStopped || _stopping.IsCancellationRequested)
+            {
+                throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
+            }
+
+            if (_watchedSessions.TryAdd(sessionId, channel))
             {
                 channel.Closed += HandleChannelClosedOrFaulted;
                 channel.Faulted += HandleChannelClosedOrFaulted;
@@ -1240,14 +1284,46 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
             if (channel.State is CommunicationState.Closing or CommunicationState.Closed or CommunicationState.Faulted)
             {
-                _watchedSessions.Remove(sessionId);
-                channel.Closed -= HandleChannelClosedOrFaulted;
-                channel.Faulted -= HandleChannelClosedOrFaulted;
+                UnwatchChannel(channel);
                 throw CreateFault(ServiceErrorCodes.InvalidData, ServiceMessageKeys.InvalidData);
             }
         }
 
         return sessionId;
+    }
+
+    private void StopWatchingChannels()
+    {
+        lock (_lobbyLock)
+        {
+            _isChannelWatchingStopped = true;
+            foreach (IContextChannel channel in _watchedSessions.Values)
+            {
+                RemoveChannelHandlers(channel);
+            }
+
+            _watchedSessions.Clear();
+        }
+    }
+
+    private bool UnwatchChannel(IContextChannel channel)
+    {
+        string sessionId = channel.SessionId ?? string.Empty;
+        bool isWatched = _watchedSessions.TryGetValue(sessionId, out IContextChannel? watched)
+            && ReferenceEquals(watched, channel);
+        if (isWatched)
+        {
+            _watchedSessions.Remove(sessionId);
+            RemoveChannelHandlers(channel);
+        }
+
+        return isWatched;
+    }
+
+    private void RemoveChannelHandlers(IContextChannel channel)
+    {
+        channel.Closed -= HandleChannelClosedOrFaulted;
+        channel.Faulted -= HandleChannelClosedOrFaulted;
     }
 
     private void HandleChannelClosedOrFaulted(object? sender, EventArgs eventArgs)
@@ -1257,31 +1333,18 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             return;
         }
 
-        channel.Closed -= HandleChannelClosedOrFaulted;
-        channel.Faulted -= HandleChannelClosedOrFaulted;
         string sessionId = channel.SessionId ?? string.Empty;
         List<(List<ILobbyCallback> Callbacks, List<Guid> LeftIds, LobbyPreparation State)> notifications = new();
         List<LobbyState> reconnectingHosts = new();
 
         lock (_lobbyLock)
         {
-            _watchedSessions.Remove(sessionId);
-
-            foreach (LobbyState lobby in _lobbies.Values.ToList())
+            if (!UnwatchChannel(channel) || _isChannelWatchingStopped || _stopping.IsCancellationRequested)
             {
-                bool waitingHost = lobby.Status == LobbyStatus.Waiting && lobby.RetainDisconnectedHost(sessionId);
-                List<Guid> leftIds = DetachSessionMembers(lobby, sessionId);
-                if (waitingHost)
-                {
-                    LogLobbyLifecycle(lobby.LobbyInstanceId, "HostChannelLost", nameof(HandleChannelClosedOrFaulted));
-                    reconnectingHosts.Add(lobby);
-                }
-
-                if (waitingHost || leftIds.Count > 0)
-                {
-                    notifications.Add((lobby.GetCallbacksExcept(Guid.Empty), leftIds, lobby.ToPreparation()));
-                }
+                return;
             }
+
+            CollectSessionDepartures(sessionId, notifications, reconnectingHosts);
         }
 
         foreach ((List<ILobbyCallback> callbacks, List<Guid> leftIds, LobbyPreparation state) in notifications)
@@ -1292,6 +1355,27 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         foreach (LobbyState lobby in reconnectingHosts)
         {
             _ = ExpireWaitingHostAsync(lobby, sessionId);
+        }
+    }
+
+    private void CollectSessionDepartures(string sessionId,
+        List<(List<ILobbyCallback> Callbacks, List<Guid> LeftIds, LobbyPreparation State)> notifications,
+        List<LobbyState> reconnectingHosts)
+    {
+        foreach (LobbyState lobby in _lobbies.Values.ToList())
+        {
+            bool waitingHost = lobby.Status == LobbyStatus.Waiting && lobby.RetainDisconnectedHost(sessionId);
+            List<Guid> leftIds = DetachSessionMembers(lobby, sessionId);
+            if (waitingHost)
+            {
+                LogLobbyLifecycle(lobby.LobbyInstanceId, "HostChannelLost", nameof(HandleChannelClosedOrFaulted));
+                reconnectingHosts.Add(lobby);
+            }
+
+            if (waitingHost || leftIds.Count > 0)
+            {
+                notifications.Add((lobby.GetCallbacksExcept(Guid.Empty), leftIds, lobby.ToPreparation()));
+            }
         }
     }
 
@@ -1310,7 +1394,8 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
         Guid playerId;
         lock (_lobbyLock)
         {
-            if (!_lobbies.TryGetValue(lobby.LobbyCode, out LobbyState? current) || current != lobby
+            if (_isChannelWatchingStopped || _stopping.IsCancellationRequested
+                || !_lobbies.TryGetValue(lobby.LobbyCode, out LobbyState? current) || current != lobby
                 || lobby.Status != LobbyStatus.Waiting || !lobby.IsHostDisconnectedFrom(sessionId))
             {
                 return;
@@ -1360,15 +1445,16 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
 
     private string GenerateUniqueLobbyCode()
     {
-        string lobbyCode;
-
-        do
+        for (int attempt = 0; attempt < MaximumLobbyCodeAttempts; attempt++)
         {
-            lobbyCode = RandomNumberGenerator.GetString(LobbyCodeRules.Alphabet, LobbyCodeRules.Length);
+            string lobbyCode = _lifecycle.GenerateLobbyCode();
+            if (!_lobbies.ContainsKey(lobbyCode))
+            {
+                return lobbyCode;
+            }
         }
-        while (_lobbies.ContainsKey(lobbyCode));
 
-        return lobbyCode;
+        throw CreateFault(ServiceErrorCodes.LobbyCodeUnavailable, ServiceMessageKeys.LobbyCodeUnavailable);
     }
 
     private static LobbyAdmission CreateJoinResponse(LobbyState lobby, Guid joiningPlayerId)
@@ -1420,9 +1506,7 @@ public sealed class LobbyService : ILobbyService, ILobbyDirectory
             }
             catch (Exception ex) when (ex is CommunicationException or TimeoutException or ObjectDisposedException)
             {
-                using IServiceScope scope = _scopeFactory.CreateScope();
-                ILogger<LobbyService> logger = scope.ServiceProvider.GetRequiredService<ILogger<LobbyService>>();
-                logger.LogWarning(CallbackInterruptedEvent, "Lobby callback interrupted. Cause: {ErrorType}.",
+                _logger.LogWarning(CallbackInterruptedEvent, "Lobby callback interrupted. Cause: {ErrorType}.",
                     ex.GetBaseException().GetType().Name);
             }
         }

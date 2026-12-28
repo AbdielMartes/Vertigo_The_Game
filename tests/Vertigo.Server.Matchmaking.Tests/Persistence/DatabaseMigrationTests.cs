@@ -14,6 +14,7 @@ public sealed class DatabaseMigrationTests
     private const string VerificationMigration = "20261203060623_EmailVerificationChallenges";
     private const string VerifiedAccessMigration = "20261203070720_VerifiedAccountAccess";
     private const string AccountSecurityMigration = "20261203075028_AccountSecurityChanges";
+    private const string SignInVerificationMigration = "20261220060239_AccountSignInVerification";
     private const int LoginFailed = 18456;
     private const string DataDigest = """
         SELECT CONCAT(
@@ -27,12 +28,58 @@ public sealed class DatabaseMigrationTests
             (SELECT * FROM dbo.MatchHistory ORDER BY MatchId FOR JSON PATH, INCLUDE_NULL_VALUES));
         """;
 
+    [SqlServerFact]
+    public void Prepare_PreviousReleaseWithDeviceRows_PreservesBusinessData()
+    {
+        using MigrationDatabase lab = new();
+        SeedPreviousRelease(lab);
+        object? before = lab.Execute(DataDigest);
+
+        lab.Prepare();
+
+        Assert.Equal(before, lab.Execute(DataDigest));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousReleaseWithDeviceRows_DoesNotGrantVerification()
+    {
+        using MigrationDatabase lab = new();
+        SeedPreviousRelease(lab);
+
+        lab.Prepare();
+
+        Assert.Equal(0, lab.Execute("SELECT COUNT(*) FROM dbo.Players WHERE LastSignInVerifiedAtUtc IS NOT NULL;"));
+    }
+
+    [SqlServerFact]
+    public void Prepare_PreviousReleaseWithDeviceRows_DropsDeviceTable()
+    {
+        using MigrationDatabase lab = new();
+        SeedPreviousRelease(lab);
+
+        lab.Prepare();
+
+        Assert.Equal(DBNull.Value, lab.Execute("SELECT OBJECT_ID(N'dbo.TrustedDevices');"));
+    }
+
+    private static void SeedPreviousRelease(MigrationDatabase lab)
+    {
+        using VertigoDatabaseContext previous = lab.Open();
+        previous.GetService<IMigrator>().Migrate(AccountSecurityMigration);
+        SeedHistoricalData(lab, hasCountry: true);
+        lab.Execute("""
+            INSERT INTO dbo.TrustedDevices (PlayerId, CredentialKey, ExpiresAtUtc, SecurityBinding)
+            SELECT PlayerId, REPLICATE('0', 64), DATEADD(day, 7, SYSUTCDATETIME()), CONVERT(binary(32), 0x00)
+            FROM dbo.Players;
+            """);
+    }
+
     [Fact]
     public void Model_CurrentVersion_MatchesGetMigrations()
     {
         using VertigoDatabaseContext database = new VertigoDatabaseContextFactory().CreateDbContext([]);
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, database.Database.GetMigrations());
+            AccountSecurityMigration, SignInVerificationMigration }, database.Database.GetMigrations());
     }
 
     [Fact]
@@ -52,7 +99,7 @@ public sealed class DatabaseMigrationTests
         DatabaseSchemaManager.VerifyReady(runtime);
 
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+            AccountSecurityMigration, SignInVerificationMigration }, runtime.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
@@ -115,7 +162,7 @@ public sealed class DatabaseMigrationTests
         lab.Prepare();
 
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+            AccountSecurityMigration, SignInVerificationMigration }, runtime.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
@@ -152,7 +199,7 @@ public sealed class DatabaseMigrationTests
         DatabaseSchemaManager.VerifyReady(runtime);
 
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+            AccountSecurityMigration, SignInVerificationMigration }, runtime.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
@@ -262,7 +309,7 @@ public sealed class DatabaseMigrationTests
     }
 
     [SqlServerFact]
-    public void Prepare_EmailVerificationMigration_ThrowsSqlException()
+    public void Prepare_EmailVerificationMigration_RemovesTrustedDevices()
     {
         using MigrationDatabase lab = new();
         using (VertigoDatabaseContext previous = lab.Open())
@@ -281,8 +328,7 @@ public sealed class DatabaseMigrationTests
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
         DatabaseSchemaManager.VerifyReady(runtime);
 
-        Assert.Throws<SqlException>(() => lab.Execute("UPDATE dbo.TrustedDevices SET ExpiresAtUtc = SYSUTCDATETIME();",
-            runtime: true));
+        Assert.Equal(DBNull.Value, lab.Execute("SELECT OBJECT_ID(N'dbo.TrustedDevices');"));
     }
 
     [SqlServerFact]
@@ -494,7 +540,7 @@ public sealed class DatabaseMigrationTests
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
 
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+            AccountSecurityMigration, SignInVerificationMigration }, runtime.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
@@ -662,7 +708,7 @@ public sealed class DatabaseMigrationTests
         using VertigoDatabaseContext runtime = lab.Open(runtime: true);
 
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+            AccountSecurityMigration, SignInVerificationMigration }, runtime.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
@@ -1038,7 +1084,7 @@ public sealed class DatabaseMigrationTests
         DatabaseSchemaManager.VerifyReady(runtime);
 
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+            AccountSecurityMigration, SignInVerificationMigration }, runtime.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
@@ -1181,7 +1227,7 @@ public sealed class DatabaseMigrationTests
         DatabaseSchemaManager.VerifyReady(runtime);
 
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, runtime.Database.GetAppliedMigrations());
+            AccountSecurityMigration, SignInVerificationMigration }, runtime.Database.GetAppliedMigrations());
     }
 
     [SqlServerFact]
@@ -1388,7 +1434,7 @@ public sealed class DatabaseMigrationTests
         lab.Prepare();
 
         Assert.Equal(new[] { InitialMigration, VerificationMigration, VerifiedAccessMigration,
-            AccountSecurityMigration }, database.Database.GetAppliedMigrations());
+            AccountSecurityMigration, SignInVerificationMigration }, database.Database.GetAppliedMigrations());
     }
 
     private static void SeedHistoricalData(MigrationDatabase lab, bool hasCountry)

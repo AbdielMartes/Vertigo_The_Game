@@ -34,22 +34,22 @@ public sealed partial class SettingsViewModel
         set => ChangeAudio(_audio with { NotificationVolume = SliderVolume(value) });
     }
 
-    public bool OwnTurnSound
+    public bool IsOwnTurnSoundEnabled
     {
-        get => _audio.OwnTurnSound;
-        set => ChangeAudio(_audio with { OwnTurnSound = value });
+        get => _audio.IsOwnTurnSoundEnabled;
+        set => ChangeAudio(_audio with { IsOwnTurnSoundEnabled = value });
     }
 
-    public bool FriendRequestSound
+    public bool IsFriendRequestSoundEnabled
     {
-        get => _audio.FriendRequestSound;
-        set => ChangeAudio(_audio with { FriendRequestSound = value });
+        get => _audio.IsFriendRequestSoundEnabled;
+        set => ChangeAudio(_audio with { IsFriendRequestSoundEnabled = value });
     }
 
-    public bool LobbyInvitationSound
+    public bool IsLobbyInvitationSoundEnabled
     {
-        get => _audio.LobbyInvitationSound;
-        set => ChangeAudio(_audio with { LobbyInvitationSound = value });
+        get => _audio.IsLobbyInvitationSoundEnabled;
+        set => ChangeAudio(_audio with { IsLobbyInvitationSoundEnabled = value });
     }
 
     public string AudioText => _text.Get("Settings.Audio");

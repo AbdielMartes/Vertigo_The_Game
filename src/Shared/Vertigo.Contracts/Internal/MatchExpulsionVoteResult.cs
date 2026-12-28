@@ -10,5 +10,6 @@ public enum MatchExpulsionVoteResult
     InvalidVoter,
     InvalidTarget,
     TooFewPlayers,
-    AlreadyVoted
+    AlreadyVoted,
+    Cooldown
 }

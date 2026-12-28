@@ -15,7 +15,7 @@ public sealed class CommunicationFailureClassifierTests
     [Theory]
     [InlineData(ServiceErrorCodes.DependencyUnavailable, FailureKind.DependencyUnavailable)]
     [InlineData(ServiceErrorCodes.Unauthorized, FailureKind.Unexpected)]
-    [InlineData(ServiceErrorCodes.Unexpected, FailureKind.Unexpected)]
+    [InlineData(ServiceErrorCodes.UnexpectedError, FailureKind.Unexpected)]
     public void Classify_ServiceFault_MatchesResult(string code, FailureKind expected)
     {
         FaultException<ServiceFault> fault = new(new ServiceFault
@@ -32,7 +32,7 @@ public sealed class CommunicationFailureClassifierTests
     [Theory]
     [InlineData(ServiceErrorCodes.DependencyUnavailable, FailureKind.DependencyUnavailable)]
     [InlineData(ServiceErrorCodes.Unauthorized, FailureKind.Unexpected)]
-    [InlineData(ServiceErrorCodes.Unexpected, FailureKind.Unexpected)]
+    [InlineData(ServiceErrorCodes.UnexpectedError, FailureKind.Unexpected)]
     public void Classify_ServiceFault_MatchesCanReconnect(string code, FailureKind expected)
     {
         FaultException<ServiceFault> fault = new(new ServiceFault
@@ -51,7 +51,7 @@ public sealed class CommunicationFailureClassifierTests
     [Theory]
     [InlineData(ServiceErrorCodes.DependencyUnavailable)]
     [InlineData(ServiceErrorCodes.Unauthorized)]
-    [InlineData(ServiceErrorCodes.Unexpected)]
+    [InlineData(ServiceErrorCodes.UnexpectedError)]
     public void Classify_ServiceFault_RejectsIsTransportFailure(string code)
     {
         FaultException<ServiceFault> fault = new(new ServiceFault

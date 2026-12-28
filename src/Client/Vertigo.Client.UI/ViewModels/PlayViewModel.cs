@@ -90,7 +90,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
     public bool IsPrivate => !IsPublic;
 
     public bool CanCreateLobby => _session.RegisteredGeneration.HasValue;
-    public bool ShowCreationNotice => _session.IsGuest;
+    public bool IsCreationNoticeVisible => _session.IsGuest;
 
     public int MaxPlayers
     {
@@ -219,7 +219,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
         ErrorMessage = _lobby.TakeWaitingRoomExitMessage() is { } key ? _text.Get(key) : string.Empty;
         IsBusy = false;
         OnPropertyChanged(nameof(CanCreateLobby));
-        OnPropertyChanged(nameof(ShowCreationNotice));
+        OnPropertyChanged(nameof(IsCreationNoticeVisible));
         CreateCommand.NotifyCanExecuteChanged();
         RefreshLanguage();
         _ = CheckMembershipAsync();
@@ -373,7 +373,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
         bool unexpected;
         if (exception is FaultException<ServiceFault> fault)
         {
-            unexpected = fault.Detail?.ErrorCode == ServiceErrorCodes.Unexpected;
+            unexpected = fault.Detail?.ErrorCode == ServiceErrorCodes.UnexpectedError;
         }
         else
         {
@@ -429,8 +429,8 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
             ErrorMessage = string.Empty;
             try
             {
-                bool success = await _lobby.JoinAsync(code, current, () => IsCurrent(current, generation),
-                    requiresMembership);
+                bool success = await _lobby.JoinAsync((code, requiresMembership), current,
+                    () => IsCurrent(current, generation));
                 if (IsCurrent(current, generation) && !success)
                 {
                     await RecoverFromJoinRejectionAsync(current.Value, requiresMembership);
@@ -456,7 +456,7 @@ public sealed partial class PlayViewModel : ViewModelBase, INavigationAware
     private async Task RecoverFromJoinRejectionAsync(long session, bool requiresMembership)
     {
         ErrorMessage = _lobby.ErrorMessage;
-        if (_lobby.WasJoinOutcomeUnconfirmed)
+        if (_lobby.IsJoinOutcomeUnconfirmed)
         {
             await CheckMembershipAsync(replacePending: true);
             return;

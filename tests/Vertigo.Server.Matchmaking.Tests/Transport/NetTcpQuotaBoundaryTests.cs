@@ -88,7 +88,29 @@ public sealed class NetTcpQuotaBoundaryTests
             receiver => receiver.Serializer.MaxItemsInObjectGraph = limit + 1));
     }
 
-    private static async Task<int> ExchangeAsync(Func<IQuotaProbe, int> exchange,
+    [Fact]
+    public async Task ReadBytes_OverQuota_AllowsNextRequestOnSameHost()
+    {
+        int limit = NetTcpLimits.MaxArrayLength;
+        byte[] excessive = new byte[limit + 1];
+        byte[] allowed = new byte[limit];
+
+        var result = await WithReceiverAsync(call =>
+        {
+            Exception? fault = Record.Exception(() => call(probe => probe.ReadBytes(excessive)));
+            return (fault is CommunicationException, call(probe => probe.ReadBytes(allowed)));
+        });
+
+        Assert.Equal((true, limit), result);
+    }
+
+    private static Task<int> ExchangeAsync(Func<IQuotaProbe, int> exchange,
+        Action<(CoreWCF.NetTcpBinding Binding, ServerSerializer Serializer)>? adjustReceiver = null)
+    {
+        return WithReceiverAsync(call => call(exchange), adjustReceiver);
+    }
+
+    private static async Task<T> WithReceiverAsync<T>(Func<Func<Func<IQuotaProbe, int>, int>, T> exchange,
         Action<(CoreWCF.NetTcpBinding Binding, ServerSerializer Serializer)>?
             adjustReceiver = null)
     {
@@ -106,8 +128,7 @@ public sealed class NetTcpQuotaBoundaryTests
         ClientNetTcpTransport transport = new("127.0.0.1", port, material.RootPath);
         EndpointAddress address = transport.CreateEndpoint(ServiceEndpoints.StatisticsServicePath);
         ChannelFactory<IQuotaProbe> factory = new(transport.CreateBinding(), address);
-        IQuotaProbe? channel = null;
-        int result;
+        T result;
         try
         {
             transport.ConfigureFactory(factory);
@@ -119,16 +140,27 @@ public sealed class NetTcpQuotaBoundaryTests
                 serializer.MaxItemsInObjectGraph = NetTcpLimits.MaxItemsInObjectGraph + 1;
             }
 
-            channel = factory.CreateChannel();
-            result = exchange(channel);
+            result = exchange(call => CallProbe(factory, call));
         }
         finally
         {
-            (channel as IClientChannel)?.Abort();
             factory.Abort();
         }
 
         return result;
+    }
+
+    private static int CallProbe(ChannelFactory<IQuotaProbe> factory, Func<IQuotaProbe, int> call)
+    {
+        IQuotaProbe channel = factory.CreateChannel();
+        try
+        {
+            return call(channel);
+        }
+        finally
+        {
+            ((IClientChannel)channel).Abort();
+        }
     }
 
     private static void ConfigureReceiver(IServiceBuilder services, TestCertificates material,

@@ -16,7 +16,7 @@ partial class VertigoDatabaseContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203075028_AccountSecurityChanges";
+    public override string LastMigrationId => "20261220060239_AccountSignInVerification";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -137,33 +137,6 @@ partial class VertigoDatabaseContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_PendingSecurityChanges_Purpose", "([NewEmail] IS NULL AND [PasswordHash] IS NOT NULL AND [PasswordSalt] IS NOT NULL\n    AND [CurrentEmailVerifiedAtUtc] IS NULL)\nOR ([NewEmail] IS NOT NULL AND [PasswordHash] IS NULL AND [PasswordSalt] IS NULL)");
                     });
-            });
-
-        modelBuilder.Entity("Vertigo.Server.DataAccess.Access.TrustedDevice", b =>
-            {
-                b.Property<Guid>("PlayerId")
-                    .HasColumnType("uniqueidentifier");
-
-                b.Property<string>("CredentialKey")
-                    .HasMaxLength(64)
-                    .IsUnicode(false)
-                    .HasColumnType("char(64)")
-                    .IsFixedLength();
-
-                b.Property<DateTimeOffset>("ExpiresAtUtc")
-                    .HasColumnType("datetimeoffset");
-
-                b.Property<byte[]>("SecurityBinding")
-                    .IsRequired()
-                    .HasMaxLength(32)
-                    .HasColumnType("binary(32)")
-                    .IsFixedLength();
-
-                b.HasKey("PlayerId", "CredentialKey");
-
-                b.HasIndex("ExpiresAtUtc");
-
-                b.ToTable("TrustedDevices", "dbo");
             });
 
         modelBuilder.Entity("Vertigo.Server.DataAccess.Entities.Game.MatchHistory", b =>
@@ -304,6 +277,9 @@ partial class VertigoDatabaseContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("LastLoginAt")
                     .HasColumnType("datetime2");
+
+                b.Property<DateTimeOffset?>("LastSignInVerifiedAtUtc")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<string>("PasswordHash")
                     .IsRequired()
@@ -498,15 +474,6 @@ partial class VertigoDatabaseContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_EmailVerification_Times", "[ExpiresAtUtc] > [IssuedAtUtc]");
                     });
-            });
-
-        modelBuilder.Entity("Vertigo.Server.DataAccess.Access.TrustedDevice", b =>
-            {
-                b.HasOne("Vertigo.Server.DataAccess.Entities.Identity.Player", null)
-                    .WithMany()
-                    .HasForeignKey("PlayerId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
             });
 
         modelBuilder.Entity("Vertigo.Server.DataAccess.Entities.Game.MatchHistory", b =>

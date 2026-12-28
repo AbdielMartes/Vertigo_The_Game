@@ -14,11 +14,14 @@ namespace Vertigo.Server.PlayerManagement.Blocking.Services;
 public class BlockedPlayerService : IBlockedPlayerService
 {
     private readonly IBlockedPlayerRepository _blockedPlayerRepository;
+    private readonly IPlayerRepository _players;
     private readonly ISessionIdentityResolver _sessions;
 
-    public BlockedPlayerService(IBlockedPlayerRepository blockedPlayerRepository, ISessionIdentityResolver sessions)
+    public BlockedPlayerService(IBlockedPlayerRepository blockedPlayerRepository, IPlayerRepository players,
+        ISessionIdentityResolver sessions)
     {
         _blockedPlayerRepository = blockedPlayerRepository;
+        _players = players;
         _sessions = sessions;
     }
 
@@ -96,6 +99,11 @@ public class BlockedPlayerService : IBlockedPlayerService
     private bool BlockPlayerBetween(PlayerPair pair)
     {
         EnsureValidPair(pair);
+        if (_players.GetPlayerById(pair.OtherPlayerId) is null)
+        {
+            throw CreateFault(ServiceErrorCodes.UserNotFound, ServiceMessageKeys.UserNotFound);
+        }
+
         return !_blockedPlayerRepository.IsPlayerBlocked(pair.PlayerId, pair.OtherPlayerId)
             && _blockedPlayerRepository.BlockPlayer(pair.PlayerId, pair.OtherPlayerId);
     }

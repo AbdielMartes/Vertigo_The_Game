@@ -214,7 +214,7 @@ internal sealed class ServiceDispatchErrors : IServiceBehavior, IErrorHandler, I
         string? sqlCategory = sql is null ? null : GetSqlCategory(sql, socket);
         bool schemaFailure = sqlCategory is "RequiredColumnUnavailable" or "RequiredObjectUnavailable";
         bool unavailable = IsDependencyFailure(sqlCategory);
-        detail.ErrorCode = unavailable ? ServiceErrorCodes.DependencyUnavailable : ServiceErrorCodes.Unexpected;
+        detail.ErrorCode = unavailable ? ServiceErrorCodes.DependencyUnavailable : ServiceErrorCodes.UnexpectedError;
         detail.MessageKey = unavailable ? ServiceMessageKeys.DependencyUnavailable : ServiceMessageKeys.Unexpected;
         if (sqlCategory != "DatabaseConnectionUnavailable" || CanLogRejection(ref _databaseUnavailableCount))
         {

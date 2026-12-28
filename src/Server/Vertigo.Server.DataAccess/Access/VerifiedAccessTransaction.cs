@@ -95,19 +95,4 @@ public sealed class VerifiedAccessTransaction
     {
         _database.SessionTokens.Add(session);
     }
-
-    public TrustedDevice? FindTrustedDevice(Guid playerId, string key)
-    {
-        return _database.TrustedDevices.Find(playerId, key);
-    }
-
-    public void AddTrustedDevice(TrustedDevice device)
-    {
-        _database.TrustedDevices.Add(device);
-    }
-
-    public void DeleteTrustedDevices(Guid playerId)
-    {
-        _database.TrustedDevices.Where(device => device.PlayerId == playerId).ExecuteDelete();
-    }
 }

@@ -33,6 +33,7 @@ using Vertigo.Server.DataAccess.Repositories.Implementations;
 using Vertigo.Server.DataAccess.Repositories.Interfaces;
 using Vertigo.Server.Game.Matches.DependencyInjection;
 using Vertigo.Server.Game.Matches.Implementations;
+using Vertigo.Server.Host.Storage;
 using Vertigo.Server.Host.Email.Configuration;
 using Vertigo.Server.Host.Transport;
 using Vertigo.Server.Matchmaking.Chat.Services;
@@ -99,42 +100,68 @@ internal sealed class LobbyHarness : IAsyncDisposable
     public static Task<LobbyHarness> StartWithCertificateAsync(string certificateCase,
         Action<IServiceCollection>? configure = null)
     {
-        return StartAsync((null, null), (null, null, certificateCase, null), (null, null, configure));
+        return StartAsync((null, null, false), (null, null, certificateCase, null), (null, null, configure));
+    }
+
+    internal static Task<LobbyHarness> StartConfiguredAsync(Action<IServiceCollection> configure,
+        (TimeProvider? Clock, RecoveryDirectory? Recovery, DbCommandInterceptor? Interceptor) options = default,
+        string? connection = null)
+    {
+        return StartAsync((null, options.Recovery, false), (options.Clock, null, TestCertificates.Valid, null),
+            (connection, options.Interceptor, configure));
     }
 
     public static Task<LobbyHarness> StartAsync(SqliteConnection? retained = null,
         RecoveryDirectory? recovery = null, TimeProvider? clock = null)
     {
-        return StartAsync((retained, recovery), (clock, null, TestCertificates.Valid, null));
+        return StartAsync((retained, recovery, false), (clock, null, TestCertificates.Valid, null));
+    }
+
+    internal static Task<LobbyHarness> StartSqlResultLabAsync(string connection, TimeProvider clock)
+    {
+        return StartAsync((null, null, false), (clock, null, TestCertificates.Valid, null), (connection, null, null));
     }
 
     internal static Task<LobbyHarness> StartWithIndependentConnectionsAsync(TimeProvider clock)
     {
-        return StartAsync((null, null), (clock, null, TestCertificates.Valid, null), hasIndependentConnections: true);
+        return StartAsync((null, null, true), (clock, null, TestCertificates.Valid, null));
     }
 
     public static Task<LobbyHarness> StartWithTechnicalLogAsync(Serilog.ILogger logger)
     {
-        return StartAsync((null, null), (null, logger, TestCertificates.Valid, null));
+        return StartAsync((null, null, false), (null, logger, TestCertificates.Valid, null));
     }
 
     public static Task<LobbyHarness> StartWithBindingAsync(Action<CoreWCF.NetTcpBinding> configureBinding)
     {
-        return StartAsync((null, null), (null, null, TestCertificates.Valid, configureBinding));
+        return StartAsync((null, null, false), (null, null, TestCertificates.Valid, configureBinding));
     }
 
     internal static Task<LobbyHarness> StartDirectoryAsync(DbCommandInterceptor interceptor, string? connection = null)
     {
         string? sql = connection ?? Environment.GetEnvironmentVariable("VERTIGO_DIRECTORY_TEST_SQL");
-        return StartAsync((null, null), (null, null, TestCertificates.Valid, null), (sql, interceptor, null));
+        return StartAsync((null, null, false), (null, null, TestCertificates.Valid, null), (sql, interceptor, null));
     }
 
     internal static Task<LobbyHarness> StartVerifiedAccessAsync(string connection,
         (TimeProvider Clock, byte[]? HmacKey, Serilog.ILogger? Log) security, IEmailSender sender)
     {
-        return StartAsync((null, null), (security.Clock, security.Log, TestCertificates.Valid, null),
-            (connection, null, services =>
+        return StartVerifiedAccessAsync((connection, VerifySchema: false, Configure: null), security, sender);
+    }
+
+    internal static Task<LobbyHarness> StartVerifiedAccessAsync(
+        (string Connection, bool VerifySchema, Action<IServiceCollection>? Configure) endpoint,
+        (TimeProvider Clock, byte[]? HmacKey, Serilog.ILogger? Log) security, IEmailSender sender)
+    {
+        return StartAsync((null, null, false), (security.Clock, security.Log, TestCertificates.Valid, null),
+            (endpoint.Connection, null, services =>
         {
+            if (endpoint.VerifySchema)
+            {
+                ConfigureSchemaMonitor(services, endpoint.Connection, security.Clock);
+            }
+
+            endpoint.Configure?.Invoke(services);
             services.AddSingleton(sender);
             services.AddSingleton<EmailTemplates>();
             string key = Convert.ToBase64String(security.HmacKey ?? RandomNumberGenerator.GetBytes(32));
@@ -146,13 +173,25 @@ internal sealed class LobbyHarness : IAsyncDisposable
         }));
     }
 
-    private static async Task<LobbyHarness> StartAsync((SqliteConnection? Retained, RecoveryDirectory? Recovery) store,
+    private static void ConfigureSchemaMonitor(IServiceCollection services, string connection, TimeProvider clock)
+    {
+        IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["ConnectionStrings:VertigoDb"] = connection }).Build();
+        services.AddSingleton(provider => new DatabaseAvailability(configuration, clock,
+            provider.GetRequiredService<ILogger<DatabaseAvailability>>()));
+        services.AddSingleton<IDatabaseAvailability>(provider => provider.GetRequiredService<DatabaseAvailability>());
+        services.AddHostedService(provider => provider.GetRequiredService<DatabaseAvailability>());
+        services.AddDbContext<VertigoDatabaseContext>((provider, options) => options.AddInterceptors(
+            new DatabaseAvailability.ConnectionGuard(provider.GetRequiredService<IDatabaseAvailability>())));
+    }
+
+    private static async Task<LobbyHarness> StartAsync(
+        (SqliteConnection? Retained, RecoveryDirectory? Recovery, bool HasIndependentConnections) store,
         (TimeProvider? Clock, Serilog.ILogger? TechnicalLog, string CertificateCase,
             Action<CoreWCF.NetTcpBinding>? ConfigureBinding) options,
-        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory = null,
-        bool hasIndependentConnections = false)
+        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory = null)
     {
-        (SqliteConnection? retained, RecoveryDirectory? recovery) = store;
+        (SqliteConnection? retained, RecoveryDirectory? recovery, bool hasIndependentConnections) = store;
         int port = FindAvailablePort();
         SqliteConnection connection = retained ?? OpenSqliteConnection(hasIndependentConnections);
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
@@ -173,7 +212,7 @@ internal sealed class LobbyHarness : IAsyncDisposable
         });
         ServerNetworkSettings network = ServerNetworkSettings.Read(builder.Configuration);
         ServerNetTcpTransport.ConfigureListener(builder.WebHost, network);
-        RegisterServices(builder.Services, connection, directory, hasIndependentConnections);
+        RegisterServices(builder.Services, (connection, hasIndependentConnections), directory);
         directory?.Configure?.Invoke(builder.Services);
         builder.Services.AddSingleton<TimeProvider>(options.Clock ?? TimeProvider.System);
         if (recovery is not null)
@@ -232,10 +271,11 @@ internal sealed class LobbyHarness : IAsyncDisposable
         return connection;
     }
 
-    private static void RegisterServices(IServiceCollection services, SqliteConnection connection,
-        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory,
-        bool hasIndependentConnections)
+    private static void RegisterServices(IServiceCollection services,
+        (SqliteConnection Connection, bool HasIndependentConnections) sqlite,
+        (string? Sql, DbCommandInterceptor? Interceptor, Action<IServiceCollection>? Configure)? directory)
     {
+        (SqliteConnection connection, bool hasIndependentConnections) = sqlite;
         services.AddServiceModelServices();
         services.AddDbContext<VertigoDatabaseContext>(ConfigureDatabase);
 
@@ -398,9 +438,6 @@ internal sealed class LobbyHarness : IAsyncDisposable
 internal sealed class RecordingLogger : ILoggerProvider
 {
     private readonly ConcurrentQueue<(int Id, string Message)> _entries = new();
-    private readonly ConcurrentQueue<string> _exceptionTypes = new();
-
-    public IEnumerable<string> ExceptionTypes => _exceptionTypes.ToArray();
 
     public IEnumerable<string> Messages(int id)
     {
@@ -409,7 +446,7 @@ internal sealed class RecordingLogger : ILoggerProvider
 
     public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName)
     {
-        return new Capture(_entries, _exceptionTypes);
+        return new Capture(_entries);
     }
 
     public void Dispose()
@@ -419,12 +456,10 @@ internal sealed class RecordingLogger : ILoggerProvider
     private sealed class Capture : Microsoft.Extensions.Logging.ILogger
     {
         private readonly ConcurrentQueue<(int Id, string Message)> _messages;
-        private readonly ConcurrentQueue<string> _exceptionTypes;
 
-        public Capture(ConcurrentQueue<(int Id, string Message)> messages, ConcurrentQueue<string> exceptionTypes)
+        public Capture(ConcurrentQueue<(int Id, string Message)> messages)
         {
             _messages = messages;
-            _exceptionTypes = exceptionTypes;
         }
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull
@@ -443,11 +478,6 @@ internal sealed class RecordingLogger : ILoggerProvider
             if (logLevel >= LogLevel.Warning)
             {
                 _messages.Enqueue((eventId.Id, formatter(state, exception)));
-            }
-
-            for (Exception? cause = exception; cause is not null; cause = cause.InnerException)
-            {
-                _exceptionTypes.Enqueue(cause.GetType().Name);
             }
         }
     }

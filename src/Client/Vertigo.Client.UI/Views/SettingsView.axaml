@@ -47,10 +47,10 @@
             <Border Classes="vertigo-card">
                 <StackPanel Spacing="{DynamicResource Space8}">
                     <TextBlock Classes="vertigo-section" Text="{Binding NotificationText}"/>
-                    <CheckBox IsChecked="{Binding OwnTurnSound, Mode=TwoWay}" Content="{Binding OwnTurnText}"/>
-                    <CheckBox IsChecked="{Binding FriendRequestSound, Mode=TwoWay}"
+                    <CheckBox IsChecked="{Binding IsOwnTurnSoundEnabled, Mode=TwoWay}" Content="{Binding OwnTurnText}"/>
+                    <CheckBox IsChecked="{Binding IsFriendRequestSoundEnabled, Mode=TwoWay}"
                               Content="{Binding FriendRequestText}"/>
-                    <CheckBox IsChecked="{Binding LobbyInvitationSound, Mode=TwoWay}"
+                    <CheckBox IsChecked="{Binding IsLobbyInvitationSoundEnabled, Mode=TwoWay}"
                               Content="{Binding LobbyInvitationText}"/>
                 </StackPanel>
             </Border>

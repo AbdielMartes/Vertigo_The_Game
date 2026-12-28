@@ -630,7 +630,7 @@ public sealed class LobbyInvitationsViewModelTests
         test.Navigator.NavigateTo(NavigationPage.Play);
         test.Play.OnNavigatedTo();
 
-        Assert.False(test.Play.ShowCreationNotice);
+        Assert.False(test.Play.IsCreationNoticeVisible);
     }
 
     [Fact]
@@ -678,7 +678,7 @@ public sealed class LobbyInvitationsViewModelTests
         });
         test.Play.OnNavigatedTo();
 
-        Assert.True(test.Play.ShowCreationNotice);
+        Assert.True(test.Play.IsCreationNoticeVisible);
     }
 
     [Fact]
@@ -2226,6 +2226,17 @@ public sealed class LobbyInvitationsViewModelTests
         Assert.Equal(0, test.LobbyClient.Creations);
     }
 
+    [Fact]
+    public async Task RefreshPublic_InitiallyEmptyDirectory_ConfirmsEmptyState()
+    {
+        TestContext test = Create();
+        test.Navigator.NavigateTo(NavigationPage.Play);
+
+        await test.Play.RefreshPublicCommand.ExecuteAsync(null);
+
+        Assert.True(test.Play.IsPublicListEmpty);
+    }
+
     [Theory]
     [InlineData(ServiceErrorCodes.LobbyNotFound, ServiceMessageKeys.LobbyNotFound)]
     [InlineData(ServiceErrorCodes.LobbyFull, ServiceMessageKeys.LobbyFull)]
@@ -3285,7 +3296,7 @@ public sealed class LobbyInvitationsViewModelTests
         {
             return key switch
             {
-                "ROOM_NOT_FOUND" => "No se encontró la sala.",
+                ServiceMessageKeys.LobbyNotFound => "No se encontró la sala.",
                 "Lobby.JoinFailed" => "No se pudo entrar a la sala.",
                 _ => key
             };
@@ -3303,10 +3314,12 @@ public sealed class LobbyInvitationsViewModelTests
     {
         public Func<string, ClientResult<bool>>? OnSend { get; set; }
         public int Sends { get; private set; }
+        public int MatchSends { get; private set; }
 
         public ClientResult<bool> SendMatchMessage(MatchChatRequest request)
         {
-            throw new NotSupportedException();
+            MatchSends++;
+            return OnSend?.Invoke(request.Text) ?? throw new NotSupportedException();
         }
 
         public ClientResult<bool> SendMessage(string lobbyCode, string text, string sessionToken)
@@ -3327,6 +3340,9 @@ public sealed class LobbyInvitationsViewModelTests
         public Exception? JoinFailure { get; set; }
         public Func<string, LobbyAdmission>? OnJoin { get; set; }
         public Func<string, LobbyAdmission>? OnRecover { get; set; }
+        public Func<MatchPresenceRequest, LobbyAdmission>? OnReconnectMatch { get; set; }
+        public Func<MatchLeaveRequest, bool>? OnLeaveMatch { get; set; }
+        public Func<LobbyPreparation?>? OnReadMembership { get; set; }
         public Func<string, bool>? OnLeave { get; set; }
         public Func<MatchSyncRequest, MatchSyncUpdate>? OnReadMatch { get; set; }
         public Func<MatchPlaceRequest, MatchActionReceipt>? OnPlaceMatchCard { get; set; }
@@ -3393,7 +3409,7 @@ public sealed class LobbyInvitationsViewModelTests
 
         public LobbyAdmission ReconnectMatch(MatchPresenceRequest request)
         {
-            throw new NotSupportedException();
+            return OnReconnectMatch?.Invoke(request) ?? throw new NotSupportedException();
         }
 
         public MatchActionReceipt ConfirmMatchPresence(MatchPresenceRequest request)
@@ -3431,7 +3447,7 @@ public sealed class LobbyInvitationsViewModelTests
 
         public LobbyPreparation? GetCurrentLobby(string sessionToken)
         {
-            return CurrentRoom;
+            return OnReadMembership is { } read ? read() : CurrentRoom;
         }
 
         public MatchActionReceipt VoteToExpelMatchPlayer(MatchExpulsionVoteRequest request)
@@ -3441,7 +3457,7 @@ public sealed class LobbyInvitationsViewModelTests
 
         public bool LeaveMatch(MatchLeaveRequest request)
         {
-            throw new NotSupportedException();
+            return OnLeaveMatch?.Invoke(request) ?? throw new NotSupportedException();
         }
 
         public MatchActionReceipt RecycleMatchModule(MatchRecycleRequest request)

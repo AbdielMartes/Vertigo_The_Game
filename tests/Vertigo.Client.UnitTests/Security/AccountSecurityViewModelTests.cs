@@ -2,8 +2,6 @@ using System.Security.Cryptography;
 using Vertigo.Client.Core.Sessions;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
-using Vertigo.Client.Networking.Sessions.Trust;
-using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Utilities.Localization.Services;
 using Vertigo.Client.UI.Utilities.Sessions.Interfaces;
 using Vertigo.Client.UI.ViewModels.Dependencies;
@@ -191,27 +189,7 @@ public sealed class AccountSecurityViewModelTests
         fixture.View.PasswordConfirmation = fixture.View.NewPassword;
         await fixture.View.ContinueCommand.ExecuteAsync(null);
 
-        Assert.True(fixture.View.ShowVerification);
-    }
-
-    [Fact]
-    public async Task Password_InvalidFieldsThenChallenge_RejectsCanOfferTrust()
-    {
-        Fixture fixture = new();
-        await fixture.OpenAsync();
-        fixture.View.OpenPasswordCommand.Execute(null);
-        await fixture.View.ContinueCommand.ExecuteAsync(null);
-        fixture.View.CurrentPassword = fixture.Password;
-        fixture.View.NewPassword = "short";
-        await fixture.View.ContinueCommand.ExecuteAsync(null);
-        fixture.View.NewPassword = NewPassword();
-        fixture.View.PasswordConfirmation = "different";
-        await fixture.View.ContinueCommand.ExecuteAsync(null);
-
-        fixture.View.PasswordConfirmation = fixture.View.NewPassword;
-        await fixture.View.ContinueCommand.ExecuteAsync(null);
-
-        Assert.False(fixture.View.CanOfferTrust);
+        Assert.True(fixture.View.IsVerificationVisible);
     }
 
     [Fact]
@@ -454,25 +432,7 @@ public sealed class AccountSecurityViewModelTests
         fixture.View.VerificationCode = "012345";
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
 
-        Assert.True(fixture.View.ShowVerification);
-    }
-
-    [Fact]
-    public async Task Email_TwoVerificationStages_RejectsCanOfferTrust()
-    {
-        Fixture fixture = new();
-        await fixture.OpenAsync();
-        fixture.View.OpenEmailCommand.Execute(null);
-        fixture.View.CurrentPassword = fixture.Password;
-        fixture.View.NewEmail = "invalid";
-        await fixture.View.ContinueCommand.ExecuteAsync(null);
-        await fixture.BeginEmailAsync();
-
-        fixture.View.VerificationCode = "１２３４５６";
-        fixture.View.VerificationCode = "012345";
-        await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
-
-        Assert.False(fixture.View.CanOfferTrust);
+        Assert.True(fixture.View.IsVerificationVisible);
     }
 
     [Fact]
@@ -566,7 +526,7 @@ public sealed class AccountSecurityViewModelTests
         fixture.View.VerificationCode = "012345";
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
 
-        Assert.True(fixture.View.ShowVerification);
+        Assert.True(fixture.View.IsVerificationVisible);
     }
 
     [Fact]
@@ -682,7 +642,7 @@ public sealed class AccountSecurityViewModelTests
 
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
 
-        Assert.True(fixture.View.ShowVerification);
+        Assert.True(fixture.View.IsVerificationVisible);
     }
 
     [Fact]
@@ -818,7 +778,7 @@ public sealed class AccountSecurityViewModelTests
         fixture.View.VerificationCode = "012345";
         await fixture.View.VerifyCodeCommand.ExecuteAsync(null);
 
-        Assert.True(fixture.View.ShowVerification);
+        Assert.True(fixture.View.IsVerificationVisible);
     }
 
     [Fact]
@@ -863,7 +823,7 @@ public sealed class AccountSecurityViewModelTests
         }
         await begin;
 
-        Assert.True(fixture.View.ShowSummary);
+        Assert.True(fixture.View.IsSummaryVisible);
     }
 
     [Fact]
@@ -893,7 +853,7 @@ public sealed class AccountSecurityViewModelTests
         }
         await begin;
 
-        Assert.False(fixture.View.ShowVerification);
+        Assert.False(fixture.View.IsVerificationVisible);
     }
 
     [Fact]
@@ -999,70 +959,6 @@ public sealed class AccountSecurityViewModelTests
     }
 
     [Fact]
-    public async Task RevokeTrust_Confirmed_ConfirmsShowRevoke()
-    {
-        Fixture fixture = new();
-        await fixture.OpenAsync();
-        fixture.View.OpenRevokeCommand.Execute(null);
-
-        Assert.True(fixture.View.ShowRevoke);
-    }
-
-    [Fact]
-    public async Task RevokeTrust_Confirmed_RetainsRevokeConfirmation()
-    {
-        Fixture fixture = new();
-        await fixture.OpenAsync();
-        fixture.View.OpenRevokeCommand.Execute(null);
-
-        Assert.NotEmpty(fixture.View.RevokeConfirmation);
-    }
-
-    [Fact]
-    public async Task RevokeTrust_Confirmed_MatchesRevokedTrust()
-    {
-        Fixture fixture = new();
-        await fixture.OpenAsync();
-        fixture.View.OpenRevokeCommand.Execute(null);
-        await fixture.View.RevokeCommand.ExecuteAsync(null);
-
-        Assert.Equal(1, fixture.Client.RevokedTrust);
-    }
-
-    [Fact]
-    public async Task RevokeTrust_Confirmed_ConfirmsShowSummary()
-    {
-        Fixture fixture = new();
-        await fixture.OpenAsync();
-        fixture.View.OpenRevokeCommand.Execute(null);
-        await fixture.View.RevokeCommand.ExecuteAsync(null);
-
-        Assert.True(fixture.View.ShowSummary);
-    }
-
-    [Fact]
-    public async Task RevokeTrust_Confirmed_ConfirmsIsAuthenticated()
-    {
-        Fixture fixture = new();
-        await fixture.OpenAsync();
-        fixture.View.OpenRevokeCommand.Execute(null);
-        await fixture.View.RevokeCommand.ExecuteAsync(null);
-
-        Assert.True(fixture.Session.IsAuthenticated);
-    }
-
-    [Fact]
-    public async Task RevokeTrust_Confirmed_RetainsError()
-    {
-        Fixture fixture = new();
-        await fixture.OpenAsync();
-        fixture.View.OpenRevokeCommand.Execute(null);
-        await fixture.View.RevokeCommand.ExecuteAsync(null);
-
-        Assert.NotEmpty(fixture.View.Error);
-    }
-
-    [Fact]
     public async Task UnauthorizedStatus_CurrentAndReplacementSessions_RejectsIsAuthenticated()
     {
         Fixture fixture = new();
@@ -1112,8 +1008,7 @@ public sealed class AccountSecurityViewModelTests
             Session.SetSession(NewSession(guest));
             Guard = new GuardStub(Session);
             TextLocalizer text = new();
-            View = new AccountSecurityViewModel(Client, new SecurityClientSession(Session,
-                new ActiveServerConnection(Session), new DeviceTrustStore(null)),
+            View = new AccountSecurityViewModel(Client, new SecurityClientSession(Session),
                 new UiServices(new ClientErrorText(text), text, Guard));
         }
 
@@ -1184,7 +1079,6 @@ public sealed class AccountSecurityViewModelTests
         internal int BeginCalls { get; private set; }
         internal int ConfirmCalls { get; private set; }
         internal int StatusReads { get; private set; }
-        internal int RevokedTrust { get; private set; }
         internal int Resends { get; private set; }
         internal AccessConfirmation? LastProof { get; private set; }
         internal bool HasSecondDeliveryFailure { get; set; }
@@ -1258,11 +1152,6 @@ public sealed class AccountSecurityViewModelTests
             return ClientResult<bool>.Success(true);
         }
 
-        public ClientResult<bool> RevokeDeviceTrust(string token)
-        {
-            RevokedTrust++;
-            return ClientResult<bool>.Success(true);
-        }
 
         private ClientResult<AccountSecurityStep> Step(bool failed = false)
         {

@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Results;
-using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.ViewModels.Dependencies;
 using Vertigo.Client.UI.ViewModels.Verification;
 using Vertigo.Contracts.Models;
@@ -23,7 +22,6 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
     private AccountSecurityStage _stage;
     private AccountSecurityStatus? _status;
     private long? _generation;
-    private ServerDestination? _destination;
     private int _revision;
     private bool _busy;
     private string _error = string.Empty;
@@ -35,35 +33,21 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
 
     public IRelayCommand OpenPasswordCommand { get; }
     public IRelayCommand OpenEmailCommand { get; }
-    public IRelayCommand OpenRevokeCommand { get; }
     public IAsyncRelayCommand ContinueCommand { get; }
     public IAsyncRelayCommand VerifyCodeCommand { get; }
     public IAsyncRelayCommand ResendCodeCommand { get; }
     public IAsyncRelayCommand CancelVerificationCommand { get; }
-    public IAsyncRelayCommand RevokeCommand { get; }
     public IAsyncRelayCommand RefreshCommand { get; }
 
     public bool IsVisible => _generation.HasValue;
-    public bool ShowSummary => _panel == Panel.Summary;
-    public bool ShowPassword => _panel == Panel.Password;
-    public bool ShowEmail => _panel == Panel.Email;
-    public bool ShowChange => ShowPassword || ShowEmail;
-    public bool ShowVerification => _panel == Panel.Verify;
-    public bool ShowRevoke => _panel == Panel.Revoke;
+    public bool IsSummaryVisible => _panel == Panel.Summary;
+    public bool IsPasswordPanelVisible => _panel == Panel.Password;
+    public bool IsEmailPanelVisible => _panel == Panel.Email;
+    public bool IsCredentialChangeVisible => IsPasswordPanelVisible || IsEmailPanelVisible;
+    public bool IsVerificationVisible => _panel == Panel.Verify;
     public bool CanStart => CanAct && _status is { IsEmailVerified: true };
     public bool CanAct => !_busy && _generation is long generation && _session.IsCurrent(generation);
-    public bool CanRefresh => CanAct && ShowSummary;
-    public bool CanOfferTrust => false;
-    public bool HasDeviceTrustConsent
-    {
-        get
-        {
-            return false;
-        }
-        set
-        {
-        }
-    }
+    public bool CanRefresh => CanAct && IsSummaryVisible;
     public bool CanVerifyCode => CanAct && _countdown.CanVerify(VerificationCode);
     public bool CanResendCode => CanAct && _countdown.CanResend;
 
@@ -144,13 +128,11 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
         : Text(_status.IsEmailVerified ? "Security.Verified" : "Security.Unverified");
     public string PasswordAction => Text("Security.ChangePassword");
     public string EmailAction => Text("Security.ChangeEmail");
-    public string RevokeAction => Text("Security.RevokeTrust");
     public string CurrentPasswordText => Text("Security.CurrentPassword");
     public string NewPasswordText => Text("Security.NewPassword");
     public string ConfirmationText => Text("Security.Confirmation");
     public string NewEmailText => Text("Security.NewEmail");
     public string ConsequenceText => Text("Security.ChangeConsequence");
-    public string RevokeConfirmation => Text("Security.RevokeConfirmation");
     public string ContinueText => Text("Security.Continue");
     public string RefreshText => Text("Security.Refresh");
     public string TogglePasswordText => Text("Access.TogglePassword");
@@ -165,7 +147,6 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
     public string VerifyCodeText => Text("Access.Verification.Verify");
     public string ResendCodeText => Text("Access.Verification.Resend");
     public string CancelVerificationText => Text("Access.Verification.Cancel");
-    public string TrustDeviceText => string.Empty;
     public string ExpiryText => _countdown.ExpiryText;
     public string ResendStatusText => _countdown.ResendText;
 
@@ -177,19 +158,16 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
         _countdown = new VerificationCountdown(ui.Text, RefreshCountdown);
         OpenPasswordCommand = new RelayCommand(() => Select(Panel.Password));
         OpenEmailCommand = new RelayCommand(() => Select(Panel.Email));
-        OpenRevokeCommand = new RelayCommand(() => Select(Panel.Revoke));
         ContinueCommand = new AsyncRelayCommand(ContinueAsync);
         VerifyCodeCommand = new AsyncRelayCommand(VerifyAsync);
         ResendCodeCommand = new AsyncRelayCommand(ResendAsync);
         CancelVerificationCommand = new AsyncRelayCommand(CancelAsync);
-        RevokeCommand = new AsyncRelayCommand(RevokeAsync);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
     }
 
     public void Open()
     {
         _generation = _session.Generation;
-        _destination = _session.Destination;
         _status = null;
         OnPropertyChanged(nameof(IsVisible));
         Select(Panel.Summary);
@@ -219,8 +197,8 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
         foreach (string property in new[]
         {
             nameof(Heading), nameof(MaskedEmail), nameof(EmailStatus), nameof(PasswordAction), nameof(EmailAction),
-            nameof(RevokeAction), nameof(CurrentPasswordText), nameof(NewPasswordText), nameof(ConfirmationText),
-            nameof(NewEmailText), nameof(ConsequenceText), nameof(RevokeConfirmation), nameof(ContinueText),
+            nameof(CurrentPasswordText), nameof(NewPasswordText), nameof(ConfirmationText),
+            nameof(NewEmailText), nameof(ConsequenceText), nameof(ContinueText),
             nameof(RefreshText), nameof(TogglePasswordText), nameof(VerificationTitle), nameof(VerificationAddress),
             nameof(CodeText), nameof(VerifyCodeText), nameof(ResendCodeText), nameof(CancelVerificationText)
         })
@@ -251,7 +229,7 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
 
     private Task ContinueAsync()
     {
-        if (!CanAct || !ShowChange || _generation is not long generation)
+        if (!CanAct || !IsCredentialChangeVisible || _generation is not long generation)
         {
             return Task.CompletedTask;
         }
@@ -275,7 +253,7 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
         {
             key = "Security.MissingCurrent";
         }
-        else if (ShowEmail)
+        else if (IsEmailPanelVisible)
         {
             if (RegistrationRules.ValidateEmail(NewEmail) != FieldValidationError.None)
             {
@@ -298,7 +276,7 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
     {
         string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
         Func<string, ClientResult<AccountSecurityStep>> request;
-        if (ShowPassword)
+        if (IsPasswordPanelVisible)
         {
             PasswordChange change = new()
             {
@@ -347,11 +325,10 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
         bool finalConfirmation)
     {
         int revision = _revision;
-        ServerDestination? destination = _destination;
         Error = string.Empty;
         SetBusy(true);
         ClientResult<AccountSecurityStep> result = await _session.Run(generation, request);
-        if (RetireIfNeeded(result, (generation, destination), finalConfirmation))
+        if (RetireIfNeeded(result, generation, finalConfirmation))
         {
             return;
         }
@@ -379,17 +356,16 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
     }
 
     private bool RetireIfNeeded(ClientResult<AccountSecurityStep> result,
-        (long Generation, ServerDestination? Destination) session, bool finalConfirmation)
+        long generation, bool finalConfirmation)
     {
         bool completed = result.Value?.Stage == AccountSecurityStage.Completed;
-        if (!_session.IsCurrentOrEnded(session.Generation)
+        if (!_session.IsCurrentOrEnded(generation)
             || (!completed && !(finalConfirmation && result.HasUnconfirmedOutcome)))
         {
             return false;
         }
 
-        _session.ForgetTrust(session.Destination);
-        _ui.SessionGuard.Invalidate(session.Generation, completed ? "Security.Changed" : "Security.OutcomeUnknown");
+        _ui.SessionGuard.Invalidate(generation, completed ? "Security.Changed" : "Security.OutcomeUnknown");
         return true;
     }
 
@@ -415,31 +391,6 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
         }
     }
 
-    private async Task RevokeAsync()
-    {
-        if (!CanAct || !ShowRevoke || _generation is not long generation)
-        {
-            return;
-        }
-
-        int revision = _revision;
-        SetBusy(true);
-        ClientResult<bool> result = await _session.Run(generation, _account.RevokeDeviceTrust);
-        if (IsCurrent(generation, revision))
-        {
-            SetBusy(false);
-            if (result.IsSuccess && result.Value)
-            {
-                _session.ForgetTrust(_destination);
-                Select(Panel.Summary);
-                Error = Text("Security.TrustRevoked");
-            }
-            else
-            {
-                HandleFailure(result, generation);
-            }
-        }
-    }
 
     private void HandleFailure<T>(ClientResult<T> result, long generation)
     {
@@ -488,12 +439,11 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
 
     private void RefreshPanels()
     {
-        OnPropertyChanged(nameof(ShowSummary));
-        OnPropertyChanged(nameof(ShowChange));
-        OnPropertyChanged(nameof(ShowPassword));
-        OnPropertyChanged(nameof(ShowEmail));
-        OnPropertyChanged(nameof(ShowVerification));
-        OnPropertyChanged(nameof(ShowRevoke));
+        OnPropertyChanged(nameof(IsSummaryVisible));
+        OnPropertyChanged(nameof(IsCredentialChangeVisible));
+        OnPropertyChanged(nameof(IsPasswordPanelVisible));
+        OnPropertyChanged(nameof(IsEmailPanelVisible));
+        OnPropertyChanged(nameof(IsVerificationVisible));
         OnPropertyChanged(nameof(CanRefresh));
     }
 
@@ -511,6 +461,6 @@ public sealed partial class AccountSecurityViewModel : ViewModelBase, IVerificat
     }
     private enum Panel
     {
-        Summary, Password, Email, Verify, Revoke
+        Summary, Password, Email, Verify
     }
 }

@@ -1,8 +1,6 @@
 using System.Data;
 using System.Net;
-using System.Security.Cryptography;
 using Vertigo.Contracts.Models;
-using Vertigo.Server.CrossCutting.Security;
 using Vertigo.Server.DataAccess.Access;
 using Vertigo.Server.DataAccess.Entities.Identity;
 using Vertigo.Server.DataAccess.Verification;
@@ -11,6 +9,7 @@ namespace Vertigo.Server.PlayerManagement.Authentication.Verification;
 
 public sealed class VerifiedAccessService
 {
+    private static readonly TimeSpan VerificationLifetime = TimeSpan.FromDays(7);
     private static readonly TimeSpan PendingLifetime = TimeSpan.FromMinutes(30);
 
     private readonly AccessChallengeFlow _challenges;
@@ -67,8 +66,8 @@ public sealed class VerifiedAccessService
                 ExpiresAtUtc = _challenges.GetUtcNow() + PendingLifetime
             };
 
-            SignInStep? trusted = TryTrustedSignIn(pending, input.DeviceCredential);
-            return trusted ?? new SignInStep
+            SignInStep? verified = TryIssueVerifiedSession(pending);
+            return verified ?? new SignInStep
             {
                 Challenge = _challenges.Send(pending, source, database =>
                 {
@@ -120,29 +119,22 @@ public sealed class VerifiedAccessService
             {
                 Player player = _credentials.RequireCurrentPlayer(database, pending);
                 player.IsEmailVerified = true;
-                byte[] binding = AccessCredentials.RequireBinding(pending);
-                step = _sessions.Issue(database, player, (confirmation.HasDeviceTrustConsent, binding));
+                player.LastSignInVerifiedAtUtc = _challenges.GetUtcNow();
+                step = _sessions.Issue(database, player);
             });
             return step ?? throw AccessFaults.Context();
         });
     }
 
-    private SignInStep? TryTrustedSignIn(PendingAccess pending, string? credential)
+    private SignInStep? TryIssueVerifiedSession(PendingAccess pending)
     {
-        if (!SessionTokenRules.HasValidFormat(credential))
-        {
-            return null;
-        }
-
-        string key = _credentials.DeviceKey(credential);
         return _challenges.Atomically(database =>
         {
             Player player = _credentials.RequireCurrentPlayer(database, pending);
-            byte[] binding = AccessCredentials.RequireBinding(pending);
-            TrustedDevice? trust = database.FindTrustedDevice(player.PlayerId, key);
-            return player.IsEmailVerified && trust is not null && trust.ExpiresAtUtc > _challenges.GetUtcNow()
-                && CryptographicOperations.FixedTimeEquals(trust.SecurityBinding, binding)
-                ? _sessions.Issue(database, player, (false, binding)) : null;
+            DateTimeOffset now = _challenges.GetUtcNow();
+            bool isVerificationCurrent = player.IsEmailVerified && player.LastSignInVerifiedAtUtc is { } verifiedAt
+                && verifiedAt <= now && now - verifiedAt < VerificationLifetime;
+            return isVerificationCurrent ? _sessions.Issue(database, player) : null;
         }, IsolationLevel.Serializable);
     }
 

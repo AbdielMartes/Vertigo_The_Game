@@ -11,7 +11,6 @@ using Vertigo.Client.UI.Utilities.Audio;
 using Vertigo.Client.Networking;
 using Vertigo.Client.Networking.Interfaces;
 using Vertigo.Client.Networking.Sessions.Interfaces;
-using Vertigo.Client.Networking.Sessions.Trust;
 using Vertigo.Client.Networking.Transport;
 using Vertigo.Client.UI.Utilities.Localization.Interfaces;
 using Vertigo.Client.UI.Utilities.Localization.Services;
@@ -95,10 +94,7 @@ public partial class App : Application
         registrations.AddTransient<UiServices>();
         registrations.AddSingleton<UiNavigationContext>();
         registrations.AddTransient(provider => new AccessContext(provider.GetRequiredService<ISessionCoordinator>(),
-            provider.GetRequiredService<UiNavigationContext>(), provider.GetRequiredService<PlayerSession>())
-        {
-            DeviceTrust = provider.GetRequiredService<DeviceTrustStore>()
-        });
+            provider.GetRequiredService<UiNavigationContext>(), provider.GetRequiredService<PlayerSession>()));
         registrations.AddTransient<LobbyContext>(provider =>
             new LobbyContext(provider.GetRequiredService<PlayerSession>(),
                 provider.GetRequiredService<UiNavigationContext>(), provider.GetRequiredService<MatchViewModel>())

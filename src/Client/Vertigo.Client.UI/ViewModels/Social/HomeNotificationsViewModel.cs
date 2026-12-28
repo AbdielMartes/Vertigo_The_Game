@@ -30,7 +30,7 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
     public IReadOnlyList<HomeNotification> Items => _items;
     public int Count => _items.Count;
     public bool HasItems => Count > 0;
-    public bool ShowStatus => _state != LoadState.Ready || !HasItems;
+    public bool IsStatusVisible => _state != LoadState.Ready || !HasItems;
     public string Title => Text("Home.Notifications");
     public string RefreshText => Text("Home.NotificationsRefresh");
     public string AutomationName
@@ -39,7 +39,7 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
         {
             string label = HasItems
                 ? string.Format(CultureInfo.CurrentUICulture, Text("Home.NotificationsCount"), Count) : Title;
-            return ShowStatus ? string.Concat(label, ". ", StatusText) : label;
+            return IsStatusVisible ? string.Concat(label, ". ", StatusText) : label;
         }
     }
     public string StatusText => Text(_state switch
@@ -205,7 +205,7 @@ public sealed partial class HomeNotificationsViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(Items));
         OnPropertyChanged(nameof(Count));
         OnPropertyChanged(nameof(HasItems));
-        OnPropertyChanged(nameof(ShowStatus));
+        OnPropertyChanged(nameof(IsStatusVisible));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(AutomationName));
     }

@@ -102,10 +102,6 @@ public sealed class EmailVerificationCode
                 $"{player.PlayerId:N}|{player.PasswordHash}|{player.PasswordSalt}|{player.Email}"));
     }
 
-    internal string DeviceKey(string credential)
-    {
-        return Convert.ToHexString(Digest("trusted-device", credential));
-    }
 
     private static bool IsValidIdentity(EmailVerificationIntent intent)
     {
